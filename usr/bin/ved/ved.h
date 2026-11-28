@@ -111,6 +111,36 @@ struct key_state {
 	size_t n;
 };
 
+
+enum ved_command_id {
+	VED_CMD_MOVE_LEFT,
+	VED_CMD_MOVE_RIGHT,
+	VED_CMD_MOVE_UP,
+	VED_CMD_MOVE_DOWN,
+	VED_CMD_MOVE_HOME,
+	VED_CMD_MOVE_END,
+	VED_CMD_KILL,
+	VED_CMD_SAVE,
+	VED_CMD_QUIT,
+	VED_CMD_FIND,
+	VED_CMD_REPLACE,
+	VED_CMD_GOTO,
+	VED_CMD_TOGGLE_LINE_NUMBERS,
+	VED_CMD_COPY,
+	VED_CMD_CUT,
+	VED_CMD_PASTE,
+	VED_CMD_UNDO,
+	VED_CMD_REDO,
+	VED_CMD_MARK,
+};
+
+struct ved_command {
+	const char *name;
+	void (*run)(struct ved_editor *ed);
+};
+
+extern const struct ved_command ved_commands[];
+
 extern struct termios saved_termios;
 extern volatile int termios_saved;
 extern volatile int winch_flag;
@@ -194,6 +224,7 @@ void handle_prompt_key(struct ved_editor *ed, unsigned char c);
 
 /* ---- input ---- */
 void reset_escape(struct key_state *keys);
+void request_quit(struct ved_editor *ed);
 void handle_key(struct ved_editor *ed, unsigned char c);
 void feed_byte(struct ved_editor *ed, struct key_state *keys, unsigned char c);
 

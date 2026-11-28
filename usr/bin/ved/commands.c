@@ -172,3 +172,69 @@ void kill_to_eol(struct ved_editor *ed)
 	mark_dirty(ed);
 }
 
+
+
+static void cmd_save(struct ved_editor *ed)
+{
+	save_file(ed);
+}
+
+static void cmd_find(struct ved_editor *ed)
+{
+	prompt_start(ed, PROMPT_FIND);
+}
+
+static void cmd_replace(struct ved_editor *ed)
+{
+	prompt_start(ed, PROMPT_REPLACE_FIND);
+}
+
+static void cmd_goto(struct ved_editor *ed)
+{
+	prompt_start(ed, PROMPT_GOTO);
+}
+
+static void cmd_toggle_line_numbers(struct ved_editor *ed)
+{
+	ed->view.line_numbers = !ed->view.line_numbers;
+	ed->typing = 0;
+	snprintf(ed->status, sizeof(ed->status), "line numbers %s",
+		 ed->view.line_numbers ? "on" : "off");
+}
+
+static void cmd_copy(struct ved_editor *ed)
+{
+	copy_selection(ed);
+}
+
+static void cmd_kill(struct ved_editor *ed)
+{
+	if (ed->view.mark_active)
+		cut_selection(ed);
+	else
+		kill_to_eol(ed);
+}
+
+const struct ved_command ved_commands[] = {
+	[VED_CMD_MOVE_LEFT] = { "move-left", move_left },
+	[VED_CMD_MOVE_RIGHT] = { "move-right", move_right },
+	[VED_CMD_MOVE_UP] = { "move-up", move_up },
+	[VED_CMD_MOVE_DOWN] = { "move-down", move_down },
+	[VED_CMD_MOVE_HOME] = { "move-home", move_home },
+	[VED_CMD_MOVE_END] = { "move-end", move_end },
+	[VED_CMD_KILL] = { "kill", cmd_kill },
+	[VED_CMD_SAVE] = { "save", cmd_save },
+	[VED_CMD_QUIT] = { "quit", request_quit },
+	[VED_CMD_FIND] = { "find", cmd_find },
+	[VED_CMD_REPLACE] = { "replace", cmd_replace },
+	[VED_CMD_GOTO] = { "goto", cmd_goto },
+	[VED_CMD_TOGGLE_LINE_NUMBERS] = {
+		"toggle-line-numbers", cmd_toggle_line_numbers
+	},
+	[VED_CMD_COPY] = { "copy", cmd_copy },
+	[VED_CMD_CUT] = { "cut", cut_selection },
+	[VED_CMD_PASTE] = { "paste", paste_clipboard },
+	[VED_CMD_UNDO] = { "undo", undo_edit },
+	[VED_CMD_REDO] = { "redo", redo_edit },
+	[VED_CMD_MARK] = { "mark", toggle_mark },
+};

@@ -2,7 +2,7 @@
 
 /* ---- key handling ---- */
 
-static void request_quit(struct ved_editor *ed)
+void request_quit(struct ved_editor *ed)
 {
 	if (ed->document.dirty && !ed->quit_armed) {
 		snprintf(ed->status, sizeof(ed->status),
@@ -139,70 +139,39 @@ void handle_key(struct ved_editor *ed, unsigned char c)
 		return;
 	}
 
+	static const struct {
+		unsigned char key;
+		enum ved_command_id cmd;
+	} keymap[] = {
+		{ 0x00, VED_CMD_MARK },
+		{ 0x01, VED_CMD_MOVE_HOME },
+		{ 0x02, VED_CMD_MOVE_LEFT },
+		{ 0x03, VED_CMD_COPY },
+		{ 0x05, VED_CMD_MOVE_END },
+		{ 0x06, VED_CMD_FIND },
+		{ 0x07, VED_CMD_GOTO },
+		{ 0x0b, VED_CMD_KILL },
+		{ 0x0c, VED_CMD_TOGGLE_LINE_NUMBERS },
+		{ 0x0e, VED_CMD_MOVE_DOWN },
+		{ 0x10, VED_CMD_MOVE_UP },
+		{ 0x11, VED_CMD_QUIT },
+		{ 0x12, VED_CMD_REPLACE },
+		{ 0x13, VED_CMD_SAVE },
+		{ 0x14, VED_CMD_MARK },
+		{ 0x16, VED_CMD_PASTE },
+		{ 0x18, VED_CMD_CUT },
+		{ 0x19, VED_CMD_REDO },
+		{ 0x1a, VED_CMD_UNDO },
+	};
+
+	for (size_t i = 0; i < sizeof(keymap) / sizeof(keymap[0]); i++) {
+		if (c == keymap[i].key) {
+			ved_commands[keymap[i].cmd].run(ed);
+			return;
+		}
+	}
+
 	switch (c) {
-	case 0x00: /* ^Space */
-		toggle_mark(ed);
-		break;
-	case 0x01: /* ^A */
-		move_home(ed);
-		break;
-	case 0x02: /* ^B */
-		move_left(ed);
-		break;
-	case 0x03: /* ^C */
-		copy_selection(ed);
-		break;
-	case 0x05: /* ^E */
-		move_end(ed);
-		break;
-	case 0x06: /* ^F */
-		prompt_start(ed, PROMPT_FIND);
-		break;
-	case 0x07: /* ^G */
-		prompt_start(ed, PROMPT_GOTO);
-		break;
-	case 0x0b: /* ^K */
-		if (ed->view.mark_active)
-			cut_selection(ed);
-		else
-			kill_to_eol(ed);
-		break;
-	case 0x0c: /* ^L */
-		ed->view.line_numbers = !ed->view.line_numbers;
-		ed->typing = 0;
-		snprintf(ed->status, sizeof(ed->status), "line numbers %s",
-			 ed->view.line_numbers ? "on" : "off");
-		break;
-	case 0x0e: /* ^N */
-		move_down(ed);
-		break;
-	case 0x10: /* ^P */
-		move_up(ed);
-		break;
-	case 0x11: /* ^Q */
-		request_quit(ed);
-		break;
-	case 0x12: /* ^R */
-		prompt_start(ed, PROMPT_REPLACE_FIND);
-		break;
-	case 0x13: /* ^S */
-		save_file(ed);
-		break;
-	case 0x14: /* ^T */
-		toggle_mark(ed);
-		break;
-	case 0x16: /* ^V */
-		paste_clipboard(ed);
-		break;
-	case 0x18: /* ^X */
-		cut_selection(ed);
-		break;
-	case 0x19: /* ^Y */
-		redo_edit(ed);
-		break;
-	case 0x1a: /* ^Z */
-		undo_edit(ed);
-		break;
 	case 0x0a:
 	case 0x0d:
 		insert_newline(ed);
