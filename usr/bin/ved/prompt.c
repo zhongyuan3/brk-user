@@ -1,6 +1,6 @@
 #include "ved.h"
 
-void prompt_start(struct editor *ed, enum prompt_kind kind)
+void prompt_start(struct ved_editor *ed, enum prompt_kind kind)
 {
 	ed->prompt = kind;
 	ed->prompt_len = 0;
@@ -9,7 +9,7 @@ void prompt_start(struct editor *ed, enum prompt_kind kind)
 	ed->status[0] = '\0';
 }
 
-static void prompt_accept(struct editor *ed)
+static void prompt_accept(struct ved_editor *ed)
 {
 	char *end;
 	unsigned long line;
@@ -38,10 +38,10 @@ static void prompt_accept(struct editor *ed)
 				 "invalid line");
 			break;
 		}
-		if (line > ed->nlines)
-			line = ed->nlines;
-		ed->row = (size_t)line - 1;
-		ed->col = 0;
+		if (line > ed->document.nlines)
+			line = ed->document.nlines;
+		ed->view.row = (size_t)line - 1;
+		ed->view.col = 0;
 		snprintf(ed->status, sizeof(ed->status), "line %lu",
 			 line);
 		break;
@@ -52,7 +52,7 @@ static void prompt_accept(struct editor *ed)
 	ed->typing = 0;
 }
 
-void handle_prompt_key(struct editor *ed, unsigned char c)
+void handle_prompt_key(struct ved_editor *ed, unsigned char c)
 {
 	if (c == 0x1b) {
 		ed->prompt = PROMPT_NONE;

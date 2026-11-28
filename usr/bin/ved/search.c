@@ -2,20 +2,20 @@
 
 /* ---- search and replace ---- */
 
-int find_next(struct editor *ed, int advance)
+int find_next(struct ved_editor *ed, int advance)
 {
 	size_t len = strlen(ed->search);
 
 	ed->typing = 0;
-	if (len == 0 || ed->nlines == 0) {
+	if (len == 0 || ed->document.nlines == 0) {
 		snprintf(ed->status, sizeof(ed->status), "no search string");
 		return 0;
 	}
-	for (size_t k = 0; k < ed->nlines; k++) {
-		size_t r = (ed->row + k) % ed->nlines;
-		struct line *line = &ed->lines[r];
+	for (size_t k = 0; k < ed->document.nlines; k++) {
+		size_t r = (ed->view.row + k) % ed->document.nlines;
+		struct line *line = &ed->document.lines[r];
 		size_t from = (k == 0) ?
-			ed->col + (advance ? 1 : 0) : 0;
+			ed->view.col + (advance ? 1 : 0) : 0;
 		const char *data = line->data ? line->data : "";
 		char *hit;
 
@@ -23,8 +23,8 @@ int find_next(struct editor *ed, int advance)
 			continue;
 		hit = strstr((char *)data + from, ed->search);
 		if (hit) {
-			ed->row = r;
-			ed->col = (size_t)(hit - data);
+			ed->view.row = r;
+			ed->view.col = (size_t)(hit - data);
 			snprintf(ed->status, sizeof(ed->status),
 				 "found");
 			return 1;
@@ -34,7 +34,7 @@ int find_next(struct editor *ed, int advance)
 	return 0;
 }
 
-int replace_all(struct editor *ed, const char *needle,
+int replace_all(struct ved_editor *ed, const char *needle,
 		       const char *with)
 {
 	size_t needle_len = strlen(needle);
@@ -44,8 +44,8 @@ int replace_all(struct editor *ed, const char *needle,
 	if (needle_len == 0)
 		return 0;
 	begin_edit(ed, 0);
-	for (size_t r = 0; r < ed->nlines; r++) {
-		struct line *line = &ed->lines[r];
+	for (size_t r = 0; r < ed->document.nlines; r++) {
+		struct line *line = &ed->document.lines[r];
 		size_t pos = 0;
 
 		while (pos <= line->len) {

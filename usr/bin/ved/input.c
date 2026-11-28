@@ -2,9 +2,9 @@
 
 /* ---- key handling ---- */
 
-static void request_quit(struct editor *ed)
+static void request_quit(struct ved_editor *ed)
 {
-	if (ed->dirty && !ed->quit_armed) {
+	if (ed->document.dirty && !ed->quit_armed) {
 		snprintf(ed->status, sizeof(ed->status),
 			 "unsaved changes - ^Q again to discard");
 		ed->quit_armed = 1;
@@ -21,7 +21,7 @@ void reset_escape(struct key_state *keys)
 }
 
 /* Return 0: need more bytes, 1: handled, -1: invalid sequence. */
-static int parse_escape(struct editor *ed, struct key_state *keys)
+static int parse_escape(struct ved_editor *ed, struct key_state *keys)
 {
 	char tmp[sizeof(keys->seq) + 1];
 	size_t n = keys->n;
@@ -127,7 +127,7 @@ static int parse_escape(struct editor *ed, struct key_state *keys)
 	return -1;
 }
 
-void handle_key(struct editor *ed, unsigned char c)
+void handle_key(struct ved_editor *ed, unsigned char c)
 {
 	if (ed->help) {
 		ed->help = 0;
@@ -162,16 +162,16 @@ void handle_key(struct editor *ed, unsigned char c)
 		prompt_start(ed, PROMPT_GOTO);
 		break;
 	case 0x0b: /* ^K */
-		if (ed->mark_active)
+		if (ed->view.mark_active)
 			cut_selection(ed);
 		else
 			kill_to_eol(ed);
 		break;
 	case 0x0c: /* ^L */
-		ed->line_numbers = !ed->line_numbers;
+		ed->view.line_numbers = !ed->view.line_numbers;
 		ed->typing = 0;
 		snprintf(ed->status, sizeof(ed->status), "line numbers %s",
-			 ed->line_numbers ? "on" : "off");
+			 ed->view.line_numbers ? "on" : "off");
 		break;
 	case 0x0e: /* ^N */
 		move_down(ed);
@@ -221,7 +221,7 @@ void handle_key(struct editor *ed, unsigned char c)
 	}
 }
 
-void feed_byte(struct editor *ed, struct key_state *keys,
+void feed_byte(struct ved_editor *ed, struct key_state *keys,
 		      unsigned char c)
 {
 	if (ed->debug_keys) {

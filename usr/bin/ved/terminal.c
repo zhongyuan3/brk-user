@@ -6,23 +6,23 @@ volatile int winch_flag;
 
 /* ---- terminal setup / teardown ---- */
 
-void get_winsize(struct editor *ed)
+void get_winsize(struct ved_editor *ed)
 {
 	struct winsize ws;
 
 	if (ioctl(STDOUT_FILENO, TIOCGWINSZ, &ws) == 0 && ws.ws_row &&
 	    ws.ws_col) {
-		ed->rows = ws.ws_row;
-		ed->cols = ws.ws_col;
+		ed->view.rows = ws.ws_row;
+		ed->view.cols = ws.ws_col;
 	} else {
-		ed->rows = 24;
-		ed->cols = 80;
+		ed->view.rows = 24;
+		ed->view.cols = 80;
 	}
 
-	if (ed->rows < 3)
-		ed->rows = 3;
-	if (ed->cols < 20)
-		ed->cols = 20;
+	if (ed->view.rows < 3)
+		ed->view.rows = 3;
+	if (ed->view.cols < 20)
+		ed->view.cols = 20;
 }
 
 void restore_terminal(void)

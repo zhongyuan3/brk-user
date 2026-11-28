@@ -10,19 +10,19 @@ static void snapshot_destroy(struct snapshot *snap)
 	memset(snap, 0, sizeof(*snap));
 }
 
-static int snapshot_save(struct editor *ed, struct snapshot *snap)
+static int snapshot_save(struct ved_editor *ed, struct snapshot *snap)
 {
 	struct line *lines = NULL;
 	size_t bytes = 0;
 
 	memset(snap, 0, sizeof(*snap));
-	if (ed->nlines) {
-		lines = calloc(ed->nlines, sizeof(*lines));
+	if (ed->document.nlines) {
+		lines = calloc(ed->document.nlines, sizeof(*lines));
 		if (!lines)
 			return -1;
 	}
-	for (size_t i = 0; i < ed->nlines; i++) {
-		struct line *src = &ed->lines[i];
+	for (size_t i = 0; i < ed->document.nlines; i++) {
+		struct line *src = &ed->document.lines[i];
 
 		if (line_assign(&lines[i], src->data ? src->data : "",
 				src->len)) {
@@ -34,11 +34,11 @@ static int snapshot_save(struct editor *ed, struct snapshot *snap)
 		bytes += src->len + 1;
 	}
 	snap->lines = lines;
-	snap->nlines = ed->nlines;
-	snap->row = ed->row;
-	snap->col = ed->col;
-	snap->dirty = ed->dirty;
-	snap->bytes = bytes + ed->nlines * sizeof(*lines);
+	snap->nlines = ed->document.nlines;
+	snap->row = ed->view.row;
+	snap->col = ed->view.col;
+	snap->dirty = ed->document.dirty;
+	snap->bytes = bytes + ed->document.nlines * sizeof(*lines);
 	return 0;
 }
 
@@ -50,7 +50,7 @@ void history_clear(struct history *h)
 	memset(h, 0, sizeof(*h));
 }
 
-static void history_push(struct editor *ed, struct history *h,
+static void history_push(struct ved_editor *ed, struct history *h,
 			 struct snapshot *snap)
 {
 	if (snap->bytes > MAX_HISTORY_BYTES) {
@@ -82,7 +82,7 @@ static void history_push(struct editor *ed, struct history *h,
 	}
 }
 
-void begin_edit(struct editor *ed, int coalesce)
+void begin_edit(struct ved_editor *ed, int coalesce)
 {
 	struct snapshot snap;
 
@@ -93,62 +93,62 @@ void begin_edit(struct editor *ed, int coalesce)
 			 "out of memory saving undo state");
 		return;
 	}
-	history_push(ed, &ed->undo, &snap);
-	history_clear(&ed->redo);
+	history_push(ed, &ed->document.undo, &snap);
+	history_clear(&ed->document.redo);
 	ed->typing = coalesce;
 }
 
-static void restore_snapshot(struct editor *ed, struct snapshot *snap)
+static void restore_snapshot(struct ved_editor *ed, struct snapshot *snap)
 {
-	for (size_t i = 0; i < ed->nlines; i++)
-		free(ed->lines[i].data);
-	free(ed->lines);
-	ed->lines = snap->lines;
-	ed->nlines = snap->nlines;
-	ed->cap = snap->nlines;
-	ed->row = snap->row;
-	ed->col = snap->col;
-	ed->dirty = snap->dirty;
-	ed->mark_active = 0;
+	for (size_t i = 0; i < ed->document.nlines; i++)
+		free(ed->document.lines[i].data);
+	free(ed->document.lines);
+	ed->document.lines = snap->lines;
+	ed->document.nlines = snap->nlines;
+	ed->document.cap = snap->nlines;
+	ed->view.row = snap->row;
+	ed->view.col = snap->col;
+	ed->document.dirty = snap->dirty;
+	ed->view.mark_active = 0;
 	ed->typing = 0;
 	memset(snap, 0, sizeof(*snap));
 	clamp_cursor(ed);
 }
 
-void undo_edit(struct editor *ed)
+void undo_edit(struct ved_editor *ed)
 {
 	struct snapshot current;
 	struct snapshot previous;
 
-	if (!ed->undo.len) {
+	if (!ed->document.undo.len) {
 		snprintf(ed->status, sizeof(ed->status), "nothing to undo");
 		ed->typing = 0;
 		return;
 	}
 	if (snapshot_save(ed, &current))
 		return;
-	previous = ed->undo.items[--ed->undo.len];
-	ed->undo.bytes -= previous.bytes;
-	history_push(ed, &ed->redo, &current);
+	previous = ed->document.undo.items[--ed->document.undo.len];
+	ed->document.undo.bytes -= previous.bytes;
+	history_push(ed, &ed->document.redo, &current);
 	restore_snapshot(ed, &previous);
 	snprintf(ed->status, sizeof(ed->status), "undo");
 }
 
-void redo_edit(struct editor *ed)
+void redo_edit(struct ved_editor *ed)
 {
 	struct snapshot current;
 	struct snapshot next;
 
-	if (!ed->redo.len) {
+	if (!ed->document.redo.len) {
 		snprintf(ed->status, sizeof(ed->status), "nothing to redo");
 		ed->typing = 0;
 		return;
 	}
 	if (snapshot_save(ed, &current))
 		return;
-	next = ed->redo.items[--ed->redo.len];
-	ed->redo.bytes -= next.bytes;
-	history_push(ed, &ed->undo, &current);
+	next = ed->document.redo.items[--ed->document.redo.len];
+	ed->document.redo.bytes -= next.bytes;
+	history_push(ed, &ed->document.undo, &current);
 	restore_snapshot(ed, &next);
 	snprintf(ed->status, sizeof(ed->status), "redo");
 }

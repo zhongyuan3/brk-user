@@ -93,20 +93,20 @@ static size_t line_width(const struct line *line, size_t col)
 	return width;
 }
 
-void clamp_cursor(struct editor *ed)
+void clamp_cursor(struct ved_editor *ed)
 {
 	struct line *line;
 
-	if (ed->nlines == 0)
+	if (ed->document.nlines == 0)
 		return;
-	if (ed->row >= ed->nlines)
-		ed->row = ed->nlines - 1;
-	if (ed->top > ed->row)
-		ed->top = ed->row;
+	if (ed->view.row >= ed->document.nlines)
+		ed->view.row = ed->document.nlines - 1;
+	if (ed->view.top > ed->view.row)
+		ed->view.top = ed->view.row;
 
-	line = &ed->lines[ed->row];
-	if (ed->col > line->len)
-		ed->col = line->len;
+	line = &ed->document.lines[ed->view.row];
+	if (ed->view.col > line->len)
+		ed->view.col = line->len;
 }
 
 static int digit_count(size_t n)
@@ -120,36 +120,36 @@ static int digit_count(size_t n)
 	return digits;
 }
 
-static int text_cols(const struct editor *ed)
+static int text_cols(const struct ved_editor *ed)
 {
-	int used = ed->line_numbers ? digit_count(ed->nlines) + 1 : 0;
-	int cols = ed->cols - used;
+	int used = ed->view.line_numbers ? digit_count(ed->document.nlines) + 1 : 0;
+	int cols = ed->view.cols - used;
 
 	if (cols < 1)
 		cols = 1;
 	return cols;
 }
 
-static void ensure_visible(struct editor *ed)
+static void ensure_visible(struct ved_editor *ed)
 {
-	int text_rows = ed->rows > 1 ? ed->rows - 1 : 1;
+	int text_rows = ed->view.rows > 1 ? ed->view.rows - 1 : 1;
 	struct line *line;
 	size_t width;
 
 	clamp_cursor(ed);
 
-	if (ed->row >= ed->top + (size_t)text_rows)
-		ed->top = ed->row - (size_t)text_rows + 1;
-	if (ed->row < ed->top)
-		ed->top = ed->row;
+	if (ed->view.row >= ed->view.top + (size_t)text_rows)
+		ed->view.top = ed->view.row - (size_t)text_rows + 1;
+	if (ed->view.row < ed->view.top)
+		ed->view.top = ed->view.row;
 
-	line = &ed->lines[ed->row];
-	width = line_width(line, ed->col);
+	line = &ed->document.lines[ed->view.row];
+	width = line_width(line, ed->view.col);
 
-	if (width < ed->left)
-		ed->left = width;
-	else if (width >= ed->left + (size_t)text_cols(ed))
-		ed->left = width - (size_t)text_cols(ed) + 1;
+	if (width < ed->view.left)
+		ed->view.left = width;
+	else if (width >= ed->view.left + (size_t)text_cols(ed))
+		ed->view.left = width - (size_t)text_cols(ed) + 1;
 }
 
 static const char *prompt_label(enum prompt_kind kind)
@@ -253,7 +253,7 @@ static const char *const help_lines[] = {
 	"Press any key to return.",
 };
 
-static int draw_help(struct outbuf *out, const struct editor *ed)
+static int draw_help(struct outbuf *out, const struct ved_editor *ed)
 {
 	size_t n = sizeof(help_lines) / sizeof(help_lines[0]);
 
@@ -265,23 +265,23 @@ static int draw_help(struct outbuf *out, const struct editor *ed)
 	}
 	if (out_str(out, "\033[7m  ved help  "))
 		return -1;
-	for (int i = 12; i < ed->cols - 1; i++)
+	for (int i = 12; i < ed->view.cols - 1; i++)
 		if (out_char(out, ' '))
 			return -1;
 	return out_str(out, "\033[0m\033[K");
 }
 
-int draw(struct editor *ed)
+int draw(struct ved_editor *ed)
 {
 	struct outbuf out = { .len = 0 };
 	char status[256];
-	int text_rows = ed->rows > 1 ? ed->rows - 1 : 1;
+	int text_rows = ed->view.rows > 1 ? ed->view.rows - 1 : 1;
 	int tcols = text_cols(ed);
-	int numwidth = ed->line_numbers ? digit_count(ed->nlines) + 1 : 0;
+	int numwidth = ed->view.line_numbers ? digit_count(ed->document.nlines) + 1 : 0;
 	size_t width;
 	size_t crow;
 	size_t ccol;
-	bool highlight = has_c_syntax(ed->path);
+	bool highlight = has_c_syntax(ed->document.path);
 
 	ensure_visible(ed);
 
@@ -292,12 +292,12 @@ int draw(struct editor *ed)
 		return -1;
 
 	for (int r = 0; r < text_rows; r++) {
-		size_t idx = ed->top + (size_t)r;
+		size_t idx = ed->view.top + (size_t)r;
 
-		if (ed->line_numbers) {
-			if (idx < ed->nlines) {
+		if (ed->view.line_numbers) {
+			if (idx < ed->document.nlines) {
 				if (out_fmt(&out, "%*lu ",
-					    digit_count(ed->nlines),
+					    digit_count(ed->document.nlines),
 					    (unsigned long)(idx + 1)))
 					return -1;
 			} else {
@@ -306,8 +306,8 @@ int draw(struct editor *ed)
 						return -1;
 			}
 		}
-		if (idx < ed->nlines &&
-		    render_line(&out, &ed->lines[idx], ed->left,
+		if (idx < ed->document.nlines &&
+		    render_line(&out, &ed->document.lines[idx], ed->view.left,
 				(size_t)tcols, highlight))
 			return -1;
 		if (out_str(&out, "\033[K\r\n"))
@@ -322,10 +322,10 @@ int draw(struct editor *ed)
 			 prompt_label(ed->prompt), ed->prompt_buf);
 	} else {
 		snprintf(status, sizeof(status), " %s%s  %lu:%lu%s  %s%s%s",
-			 ed->path, ed->dirty ? " [modified]" : "",
-			 (unsigned long)(ed->row + 1),
-			 (unsigned long)(ed->col + 1),
-			 ed->mark_active ? " [mark]" : "",
+			 ed->document.path, ed->document.dirty ? " [modified]" : "",
+			 (unsigned long)(ed->view.row + 1),
+			 (unsigned long)(ed->view.col + 1),
+			 ed->view.mark_active ? " [mark]" : "",
 			 ed->debug_keys ? "keys: " : "",
 			 ed->debug_keys ? ed->keylog : "",
 			 ed->status);
@@ -336,7 +336,7 @@ int draw(struct editor *ed)
 	if (out_str(&out, "\033[7m"))
 		return -1;
 	/* Avoid writing the very last cell: it can trigger terminal wrap. */
-	for (int i = 0; i < ed->cols - 1; i++) {
+	for (int i = 0; i < ed->view.cols - 1; i++) {
 		char c = i < (int)status_len ? status[i] : ' ';
 
 		if (out_char(&out, c))
@@ -349,20 +349,20 @@ int draw(struct editor *ed)
 		size_t pcol = strlen(prompt_label(ed->prompt)) +
 			      ed->prompt_len + 2;
 
-		if (pcol >= (size_t)ed->cols)
-			pcol = (size_t)ed->cols - 1;
-		if (out_fmt(&out, "\033[%d;%luH\033[?25h", ed->rows,
+		if (pcol >= (size_t)ed->view.cols)
+			pcol = (size_t)ed->view.cols - 1;
+		if (out_fmt(&out, "\033[%d;%luH\033[?25h", ed->view.rows,
 			    (unsigned long)pcol))
 			return -1;
 		return out_flush(&out);
 	}
 
-	width = line_width(&ed->lines[ed->row], ed->col);
-	crow = ed->row - ed->top + 1;
-	ccol = (width >= ed->left ? width - ed->left + 1 : 1) +
+	width = line_width(&ed->document.lines[ed->view.row], ed->view.col);
+	crow = ed->view.row - ed->view.top + 1;
+	ccol = (width >= ed->view.left ? width - ed->view.left + 1 : 1) +
 	       (size_t)numwidth;
-	if (ccol >= (size_t)ed->cols)
-		ccol = (size_t)ed->cols - 1;
+	if (ccol >= (size_t)ed->view.cols)
+		ccol = (size_t)ed->view.cols - 1;
 	if (out_fmt(&out, "\033[%lu;%luH\033[?25h", (unsigned long)crow,
 		    (unsigned long)ccol))
 		return -1;

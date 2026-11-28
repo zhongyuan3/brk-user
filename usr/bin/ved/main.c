@@ -1,21 +1,21 @@
 #include "ved.h"
 
-static void free_editor(struct editor *ed)
+static void free_editor(struct ved_editor *ed)
 {
-	for (size_t i = 0; i < ed->nlines; i++)
-		free(ed->lines[i].data);
-	free(ed->lines);
-	free(ed->path);
-	free(ed->dir);
+	for (size_t i = 0; i < ed->document.nlines; i++)
+		free(ed->document.lines[i].data);
+	free(ed->document.lines);
+	free(ed->document.path);
+	free(ed->document.dir);
 	free(ed->clipboard);
-	history_clear(&ed->undo);
-	history_clear(&ed->redo);
+	history_clear(&ed->document.undo);
+	history_clear(&ed->document.redo);
 }
 
 int main(int argc, char *argv[])
 {
 	struct cmdfw_optctx ctx;
-	struct editor ed;
+	struct ved_editor ed;
 	struct key_state keys = { 0 };
 	char buf[128];
 	int err = 0;
@@ -55,18 +55,19 @@ int main(int argc, char *argv[])
 
 	memset(&ed, 0, sizeof(ed));
 	ed.debug_keys = debug_keys;
-	ed.line_numbers = 1;
-	ed.path = strdup(cmdfw_operand(&ctx, 0));
-	if (!ed.path)
+	ed.view.line_numbers = 1;
+	ed.document.path = strdup(cmdfw_operand(&ctx, 0));
+	if (!ed.document.path)
 		cmdfw_fail("out of memory");
-	ed.dir = parent_dir(ed.path);
-	if (!ed.dir)
+	ed.document.dir = parent_dir(ed.document.path);
+	if (!ed.document.dir)
 		cmdfw_fail("out of memory");
-	ed.rows = 24;
-	ed.cols = 80;
+	ed.view.rows = 24;
+	ed.view.cols = 80;
 
 	if (load_file(&ed)) {
-		cmdfw_error("cannot load %s: %s", ed.path, strerror(errno));
+		cmdfw_error("cannot load %s: %s", ed.document.path,
+			    strerror(errno));
 		free_editor(&ed);
 		return CMDFW_EXIT_FAIL;
 	}

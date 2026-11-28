@@ -52,39 +52,46 @@ enum prompt_kind {
 	PROMPT_GOTO,
 };
 
-struct editor {
+struct ved_document {
 	struct line *lines;
 	size_t nlines;
 	size_t cap;
-
 	char *path;
 	char *dir;
+	int dirty;
 
+	struct history undo;
+	struct history redo;
+};
+
+struct ved_view {
 	size_t row;
 	size_t col;
 	size_t top;
 	size_t left;
-
 	int rows;
 	int cols;
-	int dirty;
+	int line_numbers;
+
+	size_t mark_row;
+	size_t mark_col;
+	int mark_active;
+};
+
+struct ved_editor {
+	struct ved_document document;
+	struct ved_view view;
+
 	int quit;
 	int quit_armed;
 	int debug_keys;
 	char keylog[64];
 	char status[192];
 
-	size_t mark_row;
-	size_t mark_col;
-	int mark_active;
 	char *clipboard;
 	size_t clipboard_len;
 
-	struct history undo;
-	struct history redo;
 	int typing;
-
-	int line_numbers;
 	int help;
 	enum prompt_kind prompt;
 	char prompt_buf[PROMPT_MAX];
@@ -115,24 +122,24 @@ int line_reserve(struct line *line, size_t need);
 int line_assign(struct line *line, const char *s, size_t n);
 int line_insert_bytes(struct line *line, size_t pos, const char *s, size_t n);
 void line_delete_bytes(struct line *line, size_t pos, size_t n);
-int ed_reserve_lines(struct editor *ed, size_t n);
-int ed_insert_line(struct editor *ed, size_t idx);
-void ed_remove_line(struct editor *ed, size_t idx);
-int ed_append_line(struct editor *ed, const char *s, size_t n);
+int ed_reserve_lines(struct ved_editor *ed, size_t n);
+int ed_insert_line(struct ved_editor *ed, size_t idx);
+void ed_remove_line(struct ved_editor *ed, size_t idx);
+int ed_append_line(struct ved_editor *ed, const char *s, size_t n);
 char *parent_dir(const char *path);
-int load_file(struct editor *ed);
-int save_file(struct editor *ed);
+int load_file(struct ved_editor *ed);
+int save_file(struct ved_editor *ed);
 
 /* ---- terminal/output ---- */
 int write_all(int fd, const char *buf, size_t len);
-void get_winsize(struct editor *ed);
+void get_winsize(struct ved_editor *ed);
 void restore_terminal(void);
 void on_winch(int sig);
 void on_fatal(int sig);
 int set_raw_mode(void);
 
 /* ---- view/render ---- */
-void clamp_cursor(struct editor *ed);
+void clamp_cursor(struct ved_editor *ed);
 enum hl_style {
 	HL_NORMAL,
 	HL_KEYWORD,
@@ -148,46 +155,46 @@ bool has_c_syntax(const char *path);
 int render_line(struct outbuf *out, const struct line *line,
 		size_t left, size_t cols, bool highlight);
 int print_highlight_line(const char *text);
-int draw(struct editor *ed);
+int draw(struct ved_editor *ed);
 
 /* ---- history ---- */
 void history_clear(struct history *h);
-void begin_edit(struct editor *ed, int coalesce);
-void undo_edit(struct editor *ed);
-void redo_edit(struct editor *ed);
+void begin_edit(struct ved_editor *ed, int coalesce);
+void undo_edit(struct ved_editor *ed);
+void redo_edit(struct ved_editor *ed);
 
 /* ---- editing commands ---- */
-void mark_dirty(struct editor *ed);
-void move_up(struct editor *ed);
-void move_down(struct editor *ed);
-void move_left(struct editor *ed);
-void move_right(struct editor *ed);
-void move_home(struct editor *ed);
-void move_end(struct editor *ed);
-void move_page(struct editor *ed, int direction);
-void insert_byte(struct editor *ed, unsigned char c);
-void insert_newline(struct editor *ed);
-void backspace(struct editor *ed);
-void delete_forward(struct editor *ed);
-void kill_to_eol(struct editor *ed);
+void mark_dirty(struct ved_editor *ed);
+void move_up(struct ved_editor *ed);
+void move_down(struct ved_editor *ed);
+void move_left(struct ved_editor *ed);
+void move_right(struct ved_editor *ed);
+void move_home(struct ved_editor *ed);
+void move_end(struct ved_editor *ed);
+void move_page(struct ved_editor *ed, int direction);
+void insert_byte(struct ved_editor *ed, unsigned char c);
+void insert_newline(struct ved_editor *ed);
+void backspace(struct ved_editor *ed);
+void delete_forward(struct ved_editor *ed);
+void kill_to_eol(struct ved_editor *ed);
 
 /* ---- selection and clipboard ---- */
-int copy_selection(struct editor *ed);
-void cut_selection(struct editor *ed);
-void delete_current_line(struct editor *ed);
-void insert_text(struct editor *ed, const char *text, size_t len);
-void paste_clipboard(struct editor *ed);
-void toggle_mark(struct editor *ed);
+int copy_selection(struct ved_editor *ed);
+void cut_selection(struct ved_editor *ed);
+void delete_current_line(struct ved_editor *ed);
+void insert_text(struct ved_editor *ed, const char *text, size_t len);
+void paste_clipboard(struct ved_editor *ed);
+void toggle_mark(struct ved_editor *ed);
 
 /* ---- search and prompts ---- */
-int find_next(struct editor *ed, int advance);
-int replace_all(struct editor *ed, const char *needle, const char *with);
-void prompt_start(struct editor *ed, enum prompt_kind kind);
-void handle_prompt_key(struct editor *ed, unsigned char c);
+int find_next(struct ved_editor *ed, int advance);
+int replace_all(struct ved_editor *ed, const char *needle, const char *with);
+void prompt_start(struct ved_editor *ed, enum prompt_kind kind);
+void handle_prompt_key(struct ved_editor *ed, unsigned char c);
 
 /* ---- input ---- */
 void reset_escape(struct key_state *keys);
-void handle_key(struct editor *ed, unsigned char c);
-void feed_byte(struct editor *ed, struct key_state *keys, unsigned char c);
+void handle_key(struct ved_editor *ed, unsigned char c);
+void feed_byte(struct ved_editor *ed, struct key_state *keys, unsigned char c);
 
 #endif
