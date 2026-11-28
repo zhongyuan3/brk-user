@@ -152,21 +152,6 @@ static void ensure_visible(struct ved_editor *ed)
 		ed->view.left = width - (size_t)text_cols(ed) + 1;
 }
 
-static const char *prompt_label(enum prompt_kind kind)
-{
-	switch (kind) {
-	case PROMPT_FIND:
-		return "Find: ";
-	case PROMPT_REPLACE_FIND:
-		return "Replace: ";
-	case PROMPT_REPLACE_WITH:
-		return "With: ";
-	case PROMPT_GOTO:
-		return "Go to line: ";
-	default:
-		return "";
-	}
-}
 
 int render_line(struct outbuf *out, const struct line *line,
 		       size_t left, size_t cols,
@@ -320,7 +305,7 @@ int draw(struct ved_editor *ed)
 
 	if (ed->prompt != PROMPT_NONE) {
 		snprintf(status, sizeof(status), " %s%s",
-			 prompt_label(ed->prompt), ed->prompt_buf);
+			 ved_prompt_label(ed->prompt), ed->prompt_buf);
 	} else {
 		snprintf(status, sizeof(status), " %s%s  %lu:%lu%s  %s%s%s",
 			 ed->document.path, ed->document.dirty ? " [modified]" : "",
@@ -347,7 +332,7 @@ int draw(struct ved_editor *ed)
 		return -1;
 
 	if (ed->prompt != PROMPT_NONE) {
-		size_t pcol = strlen(prompt_label(ed->prompt)) +
+		size_t pcol = strlen(ved_prompt_label(ed->prompt)) +
 			      ed->prompt_len + 2;
 
 		if (pcol >= (size_t)ed->view.cols)

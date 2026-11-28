@@ -226,6 +226,7 @@ void toggle_mark(struct ved_editor *ed);
 /* ---- search and prompts ---- */
 int find_next(struct ved_editor *ed, int advance);
 int replace_all(struct ved_editor *ed, const char *needle, const char *with);
+const char *ved_prompt_label(enum prompt_kind kind);
 void prompt_start(struct ved_editor *ed, enum prompt_kind kind);
 void handle_prompt_key(struct ved_editor *ed, unsigned char c);
 
