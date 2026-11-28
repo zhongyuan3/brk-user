@@ -1,4 +1,4 @@
-#include "brkcc.h"
+#include <libbrkcc.h>
 
 #include <sys/wait.h>
 

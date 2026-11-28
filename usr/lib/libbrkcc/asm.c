@@ -1,4 +1,4 @@
-#include "brkcc.h"
+#include <libbrkcc.h>
 
 /*
  * Structured assembler: instruction records live in emit.c, next to the

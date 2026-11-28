@@ -315,8 +315,9 @@ These limitations exist to keep the implementation sufficiently small:
 ## Implementation Structure
 
 The commands mirror the pipeline. `usr/bin/brk-cc/main.c` is the driver only; the
-compiler core lives in `usr/lib/cc/` and is built into the build-only
-`libcc.a`, which all five commands link:
+compiler core lives in `usr/lib/libbrkcc/` and is built into the build-only
+`libbrkcc.a`, which all five commands link.  Its public header is
+`usr/include/libbrkcc.h`:
 
 - `usr/bin/brk-cpp/main.c`: standalone preprocessor entry point
 - `usr/bin/brk-cc1/main.c`: C front end / code generator entry point
@@ -327,21 +328,21 @@ compiler core lives in `usr/lib/cc/` and is built into the build-only
 
 Shared core:
 
-- `usr/lib/cc/brkcc.h`: shared types, symbol tables, and function declarations
-- `usr/lib/cc/util.c`: memory allocation, error handling, and byte buffers
-- `usr/lib/cc/lexer.c`: integer/character/string literals, identifiers, operators, comments, escapes
-- `usr/lib/cc/preprocess.c`: macro tables, include search, conditional compilation, `#if` expression evaluation, and GCC-compatible predefined macros
-- `usr/lib/cc/types.c`: `struct type`, `struct node`, global/local symbols, and scopes
-- `usr/lib/cc/emit.c`: instruction encoding, pseudo-instructions, labels, relocations and the structured instruction-record list
-- `usr/lib/cc/asm.c`: text assembly writer (`.text`/`.data`/`.bss`, symbols,
+- `usr/include/libbrkcc.h`: public shared types, symbol tables, and function declarations
+- `usr/lib/libbrkcc/util.c`: memory allocation, error handling, and byte buffers
+- `usr/lib/libbrkcc/lexer.c`: integer/character/string literals, identifiers, operators, comments, escapes
+- `usr/lib/libbrkcc/preprocess.c`: macro tables, include search, conditional compilation, `#if` expression evaluation, and GCC-compatible predefined macros
+- `usr/lib/libbrkcc/types.c`: `struct type`, `struct node`, global/local symbols, and scopes
+- `usr/lib/libbrkcc/emit.c`: instruction encoding, pseudo-instructions, labels, relocations and the structured instruction-record list
+- `usr/lib/libbrkcc/asm.c`: text assembly writer (`.text`/`.data`/`.bss`, symbols,
   data, and `%hi`/`%lo` relocations)
-- `usr/lib/cc/asmparse.c`: text assembler parsing assembly into `struct unit`
-- `usr/lib/cc/parser.c`: declaration, initializer, statement, and expression parsing; ignores GCC `__attribute__` annotations and supports flexible array members
-- `usr/lib/cc/codegen.c`: stack-based evaluation; expression results are placed in `a0`, and lvalue addresses are placed in `a0`
-- `usr/lib/cc/link.c`: merges text/data/bss from multiple units, resolves symbols, patches relocations and writes the executable; also archive search for `brk-ld`
-- `usr/lib/cc/elf.c`: standard ELF64 `ET_REL` writer and general ELF input reader
-- `usr/lib/cc/archive.c`: static `ar` archive reader and on-demand member extraction
-- `usr/lib/cc/obj.c`: legacy CCO2 object serialization/deserialization (CCO1 reader compatible)
+- `usr/lib/libbrkcc/asmparse.c`: text assembler parsing assembly into `struct unit`
+- `usr/lib/libbrkcc/parser.c`: declaration, initializer, statement, and expression parsing; ignores GCC `__attribute__` annotations and supports flexible array members
+- `usr/lib/libbrkcc/codegen.c`: stack-based evaluation; expression results are placed in `a0`, and lvalue addresses are placed in `a0`
+- `usr/lib/libbrkcc/link.c`: merges text/data/bss from multiple units, resolves symbols, patches relocations and writes the executable; also archive search for `brk-ld`
+- `usr/lib/libbrkcc/elf.c`: standard ELF64 `ET_REL` writer and general ELF input reader
+- `usr/lib/libbrkcc/archive.c`: static `ar` archive reader and on-demand member extraction
+- `usr/lib/libbrkcc/obj.c`: legacy CCO2 object serialization/deserialization (CCO1 reader compatible)
 - `usr/include/`: the standard C and POSIX header tree installed by the rootfs build
 
 To avoid the RISC-V `B-type` branch's ±4KB range limitation, conditional jumps are uniformly generated as:

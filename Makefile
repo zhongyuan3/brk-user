@@ -134,7 +134,7 @@ $(error Unknown build type '$(BUILD)')
 endif
 
 HOST_CFLAGS ?= -std=gnu11 -O2 -Wall -Wextra -Werror
-HOST_CFLAGS += -I$(BUILD_ROOT)/include -Iusr/lib/cc
+HOST_CFLAGS += -I$(BUILD_ROOT)/include -idirafter usr/include
 
 USER_LD_SOURCE := user.ld.S
 USER_LD := $(USER_BUILD_ROOT)/user.ld
@@ -181,19 +181,13 @@ endif
 
 # The compiler suite shares one internal library between the brk-cc driver
 # and the four stage executables (brk-cpp, brk-cc1, brk-as, brk-ld).  The
-# core is build-only; the rootfs installs just the commands.
-CC_CORE_DIR := usr/lib/cc
+# core is build-only; the public header is installed from usr/include.
+CC_CORE_DIR := usr/lib/libbrkcc
 CC_CORE_SRCS := $(sort $(wildcard $(CC_CORE_DIR)/*.c))
 CC_CORE_OBJS := $(patsubst %.c,$(OBJDIR)/%.o,$(CC_CORE_SRCS))
-CC_CORE_A := $(USER_BUILD_ROOT)/libcc.a
+CC_CORE_A := $(USER_BUILD_ROOT)/libbrkcc.a
 CC_PROGS := brk-cc brk-cpp brk-cc1 brk-as brk-ld
 CC_PROG_BINS := $(addprefix $(BINDIR)/,$(CC_PROGS))
-CFLAGS_brk-cc := -I$(CC_CORE_DIR)
-CFLAGS_brk-cpp := -I$(CC_CORE_DIR)
-CFLAGS_brk-cc1 := -I$(CC_CORE_DIR)
-CFLAGS_brk-as := -I$(CC_CORE_DIR)
-CFLAGS_brk-ld := -I$(CC_CORE_DIR)
-
 # Per-program flag escape hatch: CFLAGS_<prog> is appended when compiling
 # any object of that program and when linking it, so a single program can
 # opt out of a global flag without weakening the rest of the tree.
@@ -220,9 +214,7 @@ FLAGS_DEP := $(FLAGS_STAMP)
 FLAGS_SIGNATURE := BUILD=$(BUILD) CC=$(CC) AR=$(AR) RANLIB=$(RANLIB) \
 	CFLAGS=$(CFLAGS) LDFLAGS=$(LDFLAGS) LDLIBS=$(LDLIBS) \
 	HOSTCC=$(HOSTCC) HOST_CFLAGS=$(HOST_CFLAGS) \
-	CFLAGS_lua=$(CFLAGS_lua) CFLAGS_brk-cc=$(CFLAGS_brk-cc) \
-	CFLAGS_brk-cpp=$(CFLAGS_brk-cpp) CFLAGS_brk-cc1=$(CFLAGS_brk-cc1) \
-	CFLAGS_brk-as=$(CFLAGS_brk-as) CFLAGS_brk-ld=$(CFLAGS_brk-ld)
+	CFLAGS_lua=$(CFLAGS_lua)
 
 USER_PROGS := $(sort $(USER_SINGLE_PROGS) $(USER_DIR_PROGS)) lua
 USER_BINS := $(addprefix $(BINDIR)/,$(USER_PROGS))
@@ -245,7 +237,7 @@ DEPS += $(TEST_OBJS:.o=.d) $(ABI_GCC_OBJ:.o=.d)
 CC_HOST := $(BUILD_ROOT)/cc-host
 CC_HOST_OBJDIR := $(BUILD_ROOT)/cc-host-obj
 CC_HOST_CORE_OBJS := $(patsubst %.c,$(CC_HOST_OBJDIR)/%.o,$(CC_CORE_SRCS))
-CC_HOST_CORE_A := $(CC_HOST_OBJDIR)/libcc.a
+CC_HOST_CORE_A := $(CC_HOST_OBJDIR)/libbrkcc.a
 CC_HOST_TOOL_DIR := $(BUILD_ROOT)/cc-host-tools
 CC_HOST_TOOLS := $(addprefix $(CC_HOST_TOOL_DIR)/,brk-cpp brk-cc1 brk-as brk-ld)
 CC_HOST_MAIN_OBJS := $(patsubst %.c,$(CC_HOST_OBJDIR)/%.o,\
@@ -477,7 +469,7 @@ help:
 	@echo "  usr/include/        public headers"
 	@echo "  usr/lib/libc/       BRK C library"
 	@echo "  usr/lib/libcmdfw/   BRK command helpers"
-	@echo "  usr/lib/cc/         compiler stage core"
+	@echo "  usr/lib/libbrkcc/   compiler core library sources"
 	@echo "  vendor/lua-5.5.1/   vendored Lua 5.5.1 (installed as lua)"
 	@echo ""
 	@echo "Configurable variables:"

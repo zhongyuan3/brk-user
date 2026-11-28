@@ -1,4 +1,4 @@
-#include "brkcc.h"
+#include <libbrkcc.h>
 
 /*
  * brk-cc1: C front end and code generator.

@@ -1,5 +1,5 @@
-#ifndef _BRKCC_H
-#define _BRKCC_H
+#ifndef _LIBBRKCC_H
+#define _LIBBRKCC_H
 
 #include <fcntl.h>
 #include <stdarg.h>

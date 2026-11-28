@@ -1,4 +1,4 @@
-#include "brkcc.h"
+#include <libbrkcc.h>
 
 /*
  * brk-ld: simple static linker.

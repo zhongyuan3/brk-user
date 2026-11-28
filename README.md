@@ -12,10 +12,11 @@ bin/                    # single-file commands installed under /bin (*.c)
 sbin/                   # commands installed under /sbin (init/)
 usr/
 ├── bin/                # complex commands installed under /usr/bin
-├── include/            # public headers (libcmdfw.h, POSIX headers)
+├── include/            # public headers (libcmdfw.h, libbrkcc.h, POSIX headers)
 └── lib/
     ├── libc/           # BRK C library (libc API; math/ written from scratch)
-    └── libcmdfw/       # command helper library (cmdfw_* API)
+    ├── libcmdfw/       # command helper library (cmdfw_* API)
+    └── libbrkcc/       # compiler core (build-only libbrkcc.a)
 vendor/
 └── lua-5.5.1/          # upstream Lua 5.5.1 tree, copied verbatim (installed as lua)
 tests/                  # host float validation + cc/libc/lua suites

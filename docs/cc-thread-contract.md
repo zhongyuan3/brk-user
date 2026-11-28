@@ -1,13 +1,13 @@
 # cc thread contract
 
 This document is the coordination contract for the four component threads that
-extend `usr/lib/cc` and `usr/bin/brk-cc`.  It is intentionally stricter than the user-facing README:
+extend `usr/lib/libbrkcc` and `usr/bin/brk-cc`.  It is intentionally stricter than the user-facing README:
 the README describes what the compiler does, this file describes how the
 implementation is allowed to change.
 
 ## 1. Goal
 
-Complete the self-contained C toolchain in `usr/lib/cc` and `usr/bin/brk-cc`:
+Complete the self-contained C toolchain in `usr/lib/libbrkcc` and `usr/bin/brk-cc`:
 
 - preprocessor: `lexer.c`, `preprocess.c`
 - front end: `types.c`, `parser.c`
@@ -59,13 +59,13 @@ component.
 
 | Thread | Owned files | May add tests under |
 | --- | --- | --- |
-| `pp` | `usr/lib/cc/lexer.c`, `usr/lib/cc/preprocess.c` | `tests/cc/pp_*.c` |
-| `front` | `usr/lib/cc/types.c`, `usr/lib/cc/parser.c` | `tests/cc/front_*.c` |
-| `back` | `usr/lib/cc/codegen.c`, `usr/lib/cc/emit.c`, `usr/lib/cc/asm.c` | `tests/cc/back_*.c` |
-| `link` | `usr/lib/cc/link.c`, `usr/lib/cc/obj.c` | `tests/cc/link_*.c` |
-| `coord` | `usr/lib/cc/brkcc.h`, `usr/bin/brk-cc/main.c`, `Makefile`, `usr/bin/brk-cc/README.md`, `docs/**`, `tests/cc/README.md`, shared test fixtures | everything |
+| `pp` | `usr/lib/libbrkcc/lexer.c`, `usr/lib/libbrkcc/preprocess.c` | `tests/cc/pp_*.c` |
+| `front` | `usr/lib/libbrkcc/types.c`, `usr/lib/libbrkcc/parser.c` | `tests/cc/front_*.c` |
+| `back` | `usr/lib/libbrkcc/codegen.c`, `usr/lib/libbrkcc/emit.c`, `usr/lib/libbrkcc/asm.c` | `tests/cc/back_*.c` |
+| `link` | `usr/lib/libbrkcc/link.c`, `usr/lib/libbrkcc/obj.c` | `tests/cc/link_*.c` |
+| `coord` | `usr/include/libbrkcc.h`, `usr/bin/brk-cc/main.c`, `Makefile`, `usr/bin/brk-cc/README.md`, `docs/**`, `tests/cc/README.md`, shared test fixtures | everything |
 
-`usr/lib/cc/brkcc.h` is the shared ABI.  Only the coordinator edits it.  If a
+`usr/include/libbrkcc.h` is the shared ABI.  Only the coordinator edits it.  If a
 thread needs a new field or helper, it must:
 
 1. state the exact declaration and why it is needed in its handoff report;
@@ -73,7 +73,7 @@ thread needs a new field or helper, it must:
 3. keep the branch buildable with the frozen header, or clearly mark the
    branch as blocked on that interface request.
 
-New `.c` files in `usr/lib/cc/` are picked up automatically by the Makefile
+New `.c` files in `usr/lib/libbrkcc/` are picked up automatically by the Makefile
 wildcard.  Do not edit `main.c` from a component thread; the coordinator
 wires the CLI.
 
@@ -150,7 +150,7 @@ no implicit libc or libgcc.
 - Each component thread works in its own git worktree/branch named
   `cc/<component>`.
 - Base all work on the freeze commit that contains this contract and the
-  extended `brkcc.h`.
+  extended `libbrkcc.h`.
 - Do not rebase or force-push shared branches.  The coordinator merges.
 - Keep commits focused: one logical change per commit, message
   `feat(cc/<component>): ...` or `fix(cc/<component>): ...`.
@@ -166,7 +166,7 @@ no implicit libc or libgcc.
 
 ## 6. Integration order and gates
 
-1. coordinator freezes `brkcc.h`, `types.c` base types and docs;
+1. coordinator freezes `libbrkcc.h`, `types.c` base types and docs;
 2. `pp` merge;
 3. `front` merge;
 4. `back` merge;

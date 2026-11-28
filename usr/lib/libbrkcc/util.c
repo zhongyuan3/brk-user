@@ -1,4 +1,4 @@
-#include "brkcc.h"
+#include <libbrkcc.h>
 
 void fatal(const char *fmt, ...)
 	__attribute__((noreturn, format(printf, 1, 2)));

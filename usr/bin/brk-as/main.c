@@ -1,4 +1,4 @@
-#include "brkcc.h"
+#include <libbrkcc.h>
 
 /*
  * brk-as: RISC-V text assembler.
