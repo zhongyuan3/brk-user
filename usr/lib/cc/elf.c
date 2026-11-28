@@ -339,6 +339,12 @@ void write_elf_object(const char *path, struct unit *u)
 		case R_JAL:
 			type = R_RISCV_JAL;
 			break;
+		case R_BRANCH:
+			type = R_RISCV_BRANCH;
+			break;
+		case R_LO12S:
+			type = R_RISCV_LO12_S;
+			break;
 		default:
 			fatal("internal error: bad relocation kind");
 		}

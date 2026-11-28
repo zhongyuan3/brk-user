@@ -5,8 +5,9 @@
 #   scripts/run-cc-tests.sh [source.c ...]
 #
 # With no arguments, every tests/cc/*.c that looks like a standalone test is
-# used.  The host queues the commands, the guest reports completion with a
-# marker, and only then does the host terminate QEMU.
+# used.  The command sequence is installed as a shell script inside the image
+# and run in one go: interactive console input is only used to start it, which
+# avoids the guest line editor dropping lines while a compile is running.
 set -eu
 
 SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
@@ -15,6 +16,11 @@ KERNEL_ROOT=${KERNEL_ROOT:-"$USER_ROOT/../brk"}
 CROSS_COMPILE=${CROSS_COMPILE:-riscv64-unknown-elf-}
 BOOT_DELAY=${BOOT_DELAY:-8}
 RUN_TIME=${RUN_TIME:-600}
+BUILD=${BUILD:-debug}
+BUILD_ROOT=${BUILD_ROOT:-"$USER_ROOT/build"}
+ROOTFS_IMG=${ROOTFS_IMG:-"$BUILD_ROOT/$BUILD/rootfs.img"}
+TOOLS_ROOT=${TOOLS_ROOT:-"$USER_ROOT/../brk-tools"}
+BRKFS=${BRKFS:-"$TOOLS_ROOT/brkfs"}
 
 cd "$USER_ROOT"
 
@@ -35,66 +41,103 @@ fi
 # Build the image before opening the serial pipe.  Otherwise the producer can
 # queue console input while the rootfs is still being generated.
 make -s -j4 KERNEL_ROOT="$KERNEL_ROOT" CROSS_COMPILE="$CROSS_COMPILE" \
+	BUILD="$BUILD" BUILD_ROOT="$BUILD_ROOT" ROOTFS_IMG="$ROOTFS_IMG" \
 	rootfs kernel >/dev/null
+
+if [ ! -x "$BRKFS" ]; then
+	echo "cc-tests: missing host tool: $BRKFS" >&2
+	exit 1
+fi
 
 LOG=$(mktemp "${TMPDIR:-/tmp}/cc-tests.XXXXXX")
 FIFO=$(mktemp -u "${TMPDIR:-/tmp}/cc-tests-fifo.XXXXXX")
-trap 'rm -f "$LOG" "$FIFO"' EXIT INT TERM
+GUEST_SCRIPT=$(mktemp "${TMPDIR:-/tmp}/cc-tests-script.XXXXXX")
+trap 'rm -f "$LOG" "$FIFO" "$GUEST_SCRIPT"' EXIT INT TERM
 mkfifo "$FIFO"
+
+{
+	echo 'echo __CC_SUITE_START__'
+	for src in $SOURCES; do
+		base=${src##*/}
+		name=${base%.c}
+		echo "echo === $name"
+		echo "cc -ffreestanding /home/tests/cc/$name.c -o /tmp/$name"
+		case "$name" in
+		io) echo "/tmp/$name hello" ;;
+		*) echo "/tmp/$name" ;;
+		esac
+	done
+	echo 'echo === multi'
+	echo 'cc -ffreestanding /home/tests/cc/multi_a.c /home/tests/cc/multi_b.c -o /tmp/multi'
+	echo '/tmp/multi'
+	echo 'cc -ffreestanding -c /home/tests/cc/multi_a.c -o /tmp/a.o'
+	echo 'cc -ffreestanding -c /home/tests/cc/multi_b.c -o /tmp/b.o'
+	echo 'cc -ffreestanding /tmp/a.o /tmp/b.o -o /tmp/multi_obj'
+	echo '/tmp/multi_obj'
+	echo 'echo === link_multi'
+	echo 'cc -ffreestanding /home/tests/cc/link_multi_a.c /home/tests/cc/link_multi_b.c -o /tmp/link_multi'
+	echo '/tmp/link_multi'
+	echo 'echo === modes'
+	echo 'cc -S /home/tests/cc/hello.c -o /tmp/hello.s'
+	echo 'cc -c /home/tests/cc/hello.c -o /tmp/hello.o'
+	echo 'echo === abi_cross'
+	echo 'cc -ffreestanding /home/tests/cc/abi_cross.c /home/tests/abi_gcc.o -o /tmp/abi_cross'
+	echo '/tmp/abi_cross'
+	echo 'echo === hosted'
+	echo 'cc /home/tests/cc/hosted.c -o /tmp/hosted'
+	echo '/tmp/hosted'
+	echo 'cc /home/tests/cc/hosted_libc.c -o /tmp/hosted_libc'
+	echo '/tmp/hosted_libc'
+	echo 'echo __CC_SUITE_DONE__'
+} >"$GUEST_SCRIPT"
+
+"$BRKFS" cp "$GUEST_SCRIPT" /tmp/cc-suite.sh "$ROOTFS_IMG"
 
 # Start QEMU with the FIFO as stdin.  Keep the output in LOG and echo it as it
 # arrives so the caller sees compiler diagnostics immediately.
 (make run CROSS_COMPILE="$CROSS_COMPILE" KERNEL_ROOT="$KERNEL_ROOT" \
+	BUILD="$BUILD" BUILD_ROOT="$BUILD_ROOT" ROOTFS_IMG="$ROOTFS_IMG" \
 	<"$FIFO" 2>&1 | tee "$LOG") &
 RUN_PID=$!
 
 exec 3>"$FIFO"
 sleep "$BOOT_DELAY"
 printf '\n' >&3
-sleep 1
-printf 'echo READY\n' >&3
-sleep 1
 
-# A short pause between console lines keeps the guest line editor from
-# dropping characters when a whole suite is queued at once.
-send()
+# Wait for a line the guest has printed, resending the command if the line
+# editor lost the final newline or the whole line.
+wait_for()
 {
-	printf '%s\n' "$1" >&3
-	sleep 0.25
+	pattern=$1
+	command=$2
+	timeout=$3
+	start=$(date +%s)
+	last_send=$start
+
+	printf '%s\n\n' "$command" >&3
+	while ! grep -q "^$pattern" "$LOG" 2>/dev/null; do
+		now=$(date +%s)
+		if ! kill -0 "$RUN_PID" 2>/dev/null; then
+			echo "cc-tests: guest exited while waiting for $pattern" >&2
+			exit 1
+		fi
+		if [ "$now" -ge $((start + timeout)) ]; then
+			echo "cc-tests: timed out waiting for $pattern" >&2
+			exit 1
+		fi
+		if [ $((now - last_send)) -ge 2 ]; then
+			printf '\n' >&3
+			if [ $((now - last_send)) -ge 6 ]; then
+				printf '%s\n\n' "$command" >&3
+				last_send=$now
+			fi
+		fi
+		sleep 0.2
+	done
 }
 
-for src in $SOURCES; do
-	base=${src##*/}
-	name=${base%.c}
-	send "echo === $name"
-	send "cc -ffreestanding /home/tests/cc/$name.c -o /tmp/$name"
-	case "$name" in
-	io) send "/tmp/$name hello" ;;
-	*) send "/tmp/$name" ;;
-	esac
-done
-send 'echo === multi'
-send 'cc -ffreestanding /home/tests/cc/multi_a.c /home/tests/cc/multi_b.c -o /tmp/multi'
-send '/tmp/multi'
-send 'cc -ffreestanding -c /home/tests/cc/multi_a.c -o /tmp/a.o'
-send 'cc -ffreestanding -c /home/tests/cc/multi_b.c -o /tmp/b.o'
-send 'cc -ffreestanding /tmp/a.o /tmp/b.o -o /tmp/multi_obj'
-send '/tmp/multi_obj'
-send 'echo === link_multi'
-send 'cc -ffreestanding /home/tests/cc/link_multi_a.c /home/tests/cc/link_multi_b.c -o /tmp/link_multi'
-send '/tmp/link_multi'
-send 'echo === modes'
-send 'cc -S /home/tests/cc/hello.c -o /tmp/hello.s'
-send 'cc -c /home/tests/cc/hello.c -o /tmp/hello.o'
-send 'echo === abi_cross'
-send 'cc -ffreestanding /home/tests/cc/abi_cross.c /home/tests/abi_gcc.o -o /tmp/abi_cross'
-send '/tmp/abi_cross'
-send 'echo === hosted'
-send 'cc /home/tests/cc/hosted.c -o /tmp/hosted'
-send '/tmp/hosted'
-send 'cc /home/tests/cc/hosted_libc.c -o /tmp/hosted_libc'
-send '/tmp/hosted_libc'
-send 'echo __CC_SUITE_DONE__'
+wait_for READY 'echo READY' 20
+wait_for __CC_SUITE_START__ 'sh /tmp/cc-suite.sh' 20
 
 DEADLINE=$(( $(date +%s) + RUN_TIME ))
 while ! grep -q '^__CC_SUITE_DONE__' "$LOG" 2>/dev/null; do

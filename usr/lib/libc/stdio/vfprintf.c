@@ -561,16 +561,14 @@ static int printf_core(FILE *stream, const char *format, va_list ap)
 		if (has_prec && prec > raw_len)
 			lzero_pad = prec - raw_len;
 
-		if (flags & PAD_POS) {
-			sign = prefixes + 2;
-			sign_len = 1;
-		}
 		if (arg.lt0) {
 			sign = prefixes + 1;
 			sign_len = 1;
-		}
-		if (flags & MARK_POS) {
+		} else if (flags & MARK_POS) {
 			sign = prefixes + 0;
+			sign_len = 1;
+		} else if (flags & PAD_POS) {
+			sign = prefixes + 2;
 			sign_len = 1;
 		}
 

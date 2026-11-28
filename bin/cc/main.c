@@ -1,61 +1,205 @@
 #include "brkcc.h"
 
-/* ------------------------------------------------------------------ */
-/* top level                                                           */
-/* ------------------------------------------------------------------ */
+#include <sys/wait.h>
 
-static char *read_source(const char *path, int *out_len)
+/*
+ * cc: compiler driver.
+ *
+ * The actual work is split into four components, following the classic
+ * compiler pipeline:
+ *
+ *   cpp  C source          -> preprocessed C
+ *   cc1  preprocessed C    -> RISC-V assembly
+ *   as   assembly          -> ELF64 relocatable object
+ *   ld   objects/archives  -> ELF executable
+ *
+ * cc only parses options, runs the stages in the right order and cleans up
+ * temporary files.  Each component is a normal executable so it can also be
+ * used on its own.
+ */
+
+struct args {
+	char **v;
+	int n;
+	int cap;
+};
+
+static void args_init(struct args *a)
 {
-	char *buf;
-
-	if (try_read_file(path, &buf, out_len) < 0)
-		fatal("cannot open '%s'", path);
-	return buf;
+	memset(a, 0, sizeof(*a));
 }
 
-static void compile_source(const char *path, const char *asm_path)
+static void args_push(struct args *a, const char *s)
 {
-	char *src;
-	char *pp;
-	int len;
-	int pplen;
-
-	reset_emit_state();
-	reset_parser_state();
-	reset_pp_state();
-	reset_codegen_state();
-	reset_lexer_state();
-	apply_cli_macros();
-
-	src = read_source(path, &len);
-	pp = preprocess(path, src, len, &pplen);
-	free(src);
-	lex_all(pp, pplen);
-	free(pp);
-	parse_translation_unit();
-
-	/* Runtime is injected once by the linker; this unit only references it. */
-	make_runtime_refs();
-
-	for (struct obj *o = globals; o; o = o->next) {
-		if (!o->is_function || !o->defined)
-			continue;
-		gen_function(o);
+	if (a->n == a->cap) {
+		a->cap = a->cap ? a->cap * 2 : 8;
+		a->v = xrealloc(a->v, (size_t)a->cap * sizeof(*a->v));
 	}
-
-	if (asm_path)
-		asm_print_unit(asm_path);
-	finalize_unit();
-	unit_id++;
+	a->v[a->n++] = (char *)s;
 }
 
-static void usage(const char *argv0)
+static char *dir_name(const char *path)
 {
-	fprintf(stderr,
-		"usage: %s [-c] [-E] [-S] [-o output] [-I dir] [-L dir] "
-		"[-D name[=value]] [-U name] [-l name] [--cco2-object] "
-		"input.c|input.o [...]\n",
-		argv0);
+	const char *slash = strrchr(path, '/');
+
+	if (!slash)
+		return xstrdup(".");
+	if (slash == path)
+		return xstrdup("/");
+	return xstrndup(path, (size_t)(slash - path));
+}
+
+static char program_path[1024];
+static char **temp_files;
+static int ntemp_files;
+static bool verbose;
+static bool keep_temps;
+
+static const char *tool_env(const char *name)
+{
+	if (!strcmp(name, "cpp"))
+		return getenv("BRK_CC_CPP");
+	if (!strcmp(name, "cc1"))
+		return getenv("BRK_CC1");
+	if (!strcmp(name, "as"))
+		return getenv("BRK_AS");
+	if (!strcmp(name, "ld"))
+		return getenv("BRK_LD");
+	return NULL;
+}
+
+static bool executable(const char *path)
+{
+	return path && access(path, X_OK) == 0;
+}
+
+static char *find_tool(const char *name)
+{
+	static char *dir;
+	const char *env = tool_env(name);
+	char *path;
+	size_t n;
+
+	if (env && executable(env))
+		return xstrdup(env);
+	if (!dir)
+		dir = dir_name(program_path);
+	n = strlen(dir) + strlen(name) + 20;
+	path = xmalloc(n);
+	snprintf(path, n, "%s/%s", dir, name);
+	if (executable(path))
+		return path;
+	free(path);
+	n = strlen(dir) + strlen(name) + 32;
+	path = xmalloc(n);
+	snprintf(path, n, "%s/cc-host-tools/%s", dir, name);
+	if (executable(path))
+		return path;
+	free(path);
+	return NULL;
+}
+
+static void cleanup_temps(void)
+{
+	int i;
+
+	if (keep_temps)
+		return;
+	for (i = 0; i < ntemp_files; i++)
+		unlink(temp_files[i]);
+	ntemp_files = 0;
+}
+
+static void fail_status(int status)
+{
+	cleanup_temps();
+	exit(status ? status : 1);
+}
+
+static void remember_temp(const char *path)
+{
+	temp_files = xrealloc(temp_files,
+			      (size_t)(ntemp_files + 1) * sizeof(*temp_files));
+	temp_files[ntemp_files++] = xstrdup(path);
+}
+
+static char *make_temp(const char *suffix)
+{
+	const char *tmp = getenv("TMPDIR");
+	char *path;
+	size_t n;
+
+	(void)suffix;
+	if (!tmp || !*tmp)
+		tmp = "/tmp";
+	n = strlen(tmp) + 16;
+	path = xmalloc(n);
+	snprintf(path, n, "%s/cc.XXXXXX", tmp);
+	if (mkstemp(path) < 0)
+		fatal("cannot create temporary file");
+	remember_temp(path);
+	return path;
+}
+
+static char *temp_for(const char *input, const char *suffix)
+{
+	const char *base;
+	size_t n;
+	char *p;
+
+	if (!keep_temps)
+		return make_temp(suffix);
+	base = strrchr(input, '/');
+	base = base ? base + 1 : input;
+	n = strlen(base) + strlen(suffix) + 2;
+	p = xmalloc(n);
+	strcpy(p, base);
+	if (strlen(p) > 2 && !strcmp(p + strlen(p) - 2, ".c"))
+		p[strlen(p) - 2] = '\0';
+	strcat(p, suffix);
+	remember_temp(p);
+	return p;
+}
+
+static int run_tool(const char *name, struct args *a)
+{
+	char *path = find_tool(name);
+	pid_t pid;
+	int status;
+	int i;
+
+	args_push(a, NULL);
+	if (verbose) {
+		fprintf(stderr, "cc:");
+		for (i = 0; i < a->n - 1; i++)
+			fprintf(stderr, " %s", a->v[i]);
+		fprintf(stderr, "\n");
+	}
+	pid = fork();
+	if (pid < 0)
+		fatal("fork failed");
+	if (pid == 0) {
+		if (path)
+			execv(path, a->v);
+		else
+			execvp(name, a->v);
+		perror(name);
+		_exit(127);
+	}
+	free(path);
+	if (waitpid(pid, &status, 0) < 0)
+		fatal("waitpid failed");
+	if (!WIFEXITED(status))
+		return 1;
+	return WEXITSTATUS(status);
+}
+
+static void run_or_die(const char *name, struct args *a)
+{
+	int st = run_tool(name, a);
+
+	if (st)
+		fail_status(st);
 }
 
 static bool ends_with(const char *s, const char *suffix)
@@ -66,253 +210,303 @@ static bool ends_with(const char *s, const char *suffix)
 	return n >= m && !strcmp(s + n - m, suffix);
 }
 
-static char *object_path(const char *input)
+static char *replace_suffix(const char *input, const char *suffix)
 {
 	const char *base = strrchr(input, '/');
-	size_t n;
 	char *p;
+	size_t base_len;
+	size_t suffix_len = strlen(suffix);
 
 	base = base ? base + 1 : input;
-	n = strlen(base);
-	p = xmalloc(n + 3);
-	if (n > 2 && !strcmp(base + n - 2, ".c")) {
-		memcpy(p, base, n - 2);
-		p[n - 2] = '\0';
-	} else {
-		memcpy(p, base, n + 1);
-	}
-	strcat(p, ".o");
+	base_len = strlen(base);
+	p = xmalloc(base_len + suffix_len + 1);
+	if (base_len > 2 && !strcmp(base + base_len - 2, ".c"))
+		base_len -= 2;
+	memcpy(p, base, base_len);
+	memcpy(p + base_len, suffix, suffix_len + 1);
 	return p;
 }
 
-static char *assembly_path(const char *input)
-{
-	const char *base = strrchr(input, '/');
-	size_t n;
-	char *p;
+struct driver {
+	bool hosted;
+	bool force_freestanding;
+	bool force_hosted;
+	bool cco2_object;
+	bool preprocess_only;
+	bool compile_only;
+	bool assembly_only;
+	bool out_given;
+	const char *out;
+	struct args cpp_opts;
+	struct args ld_dirs;
+	struct args lib_names;
+	const char **inputs;
+	int ninputs;
+};
 
-	base = base ? base + 1 : input;
-	n = strlen(base);
-	p = xmalloc(n + 3);
-	if (n > 2 && !strcmp(base + n - 2, ".c")) {
-		memcpy(p, base, n - 2);
-		p[n - 2] = '\0';
-	} else {
-		memcpy(p, base, n + 1);
-	}
-	strcat(p, ".s");
-	return p;
+static void usage(const char *argv0)
+{
+	fprintf(stderr,
+		"usage: %s [-c] [-E] [-S] [-o output] [-I dir] [-L dir] "
+		"[-D name[=value]] [-U name] [-l name] [-fhosted|-ffreestanding] "
+		"[--cco2-object] [--save-temps] [-v] input.c|input.s|input.o [...]\n",
+		argv0);
 }
 
-static void write_stdout(const char *buf, int len)
+static void run_cpp_all(struct driver *d)
 {
-	int off = 0;
-
-	while (off < len) {
-		ssize_t n = write(1, buf + off, (size_t)(len - off));
-
-		if (n <= 0)
-			fatal("write failed");
-		off += (int)n;
-	}
-}
-
-static char **lib_dirs;
-static int nlib_dirs;
-static char **lib_names;
-static int nlib_names;
-
-static void add_library_name(const char *name)
-{
-	lib_names = xrealloc(lib_names,
-			     (size_t)(nlib_names + 1) * sizeof(*lib_names));
-	lib_names[nlib_names++] = xstrdup(name);
-}
-
-static bool global_defined(const char *name)
-{
-	struct unit *u;
-
-	for (u = units; u; u = u->next) {
-		struct sym *s;
-
-		for (s = u->syms; s; s = s->next) {
-			if (s->defined && !s->is_static && s->name &&
-			    !strcmp(s->name, name))
-				return true;
-		}
-	}
-	return false;
-}
-
-static char *library_path(const char *dir, const char *name)
-{
-	size_t n = strlen(dir) + strlen(name) + 6;
-	char *path = xmalloc(n);
-
-	strcpy(path, dir);
-	strcat(path, "/lib");
-	strcat(path, name);
-	strcat(path, ".a");
-	return path;
-}
-
-static char *find_library(const char *name)
-{
-	static const char *const defaults[] = {
-		"/usr/lib",
-		"/usr/local/lib",
-		"/lib",
-	};
-	char *path;
-	int i;
-	int j;
-
-	for (j = 0; j < nlib_dirs; j++) {
-		path = library_path(lib_dirs[j], name);
-		if (open_archive(path))
-			return path;
-		free(path);
-	}
-	for (i = 0; i < (int)(sizeof(defaults) / sizeof(defaults[0])); i++) {
-		path = library_path(defaults[i], name);
-		if (open_archive(path))
-			return path;
-		free(path);
-	}
-	fatal("cannot find -l%s", name);
-	return NULL;
-}
-
-static void resolve_libraries(void)
-{
-	struct archive **ars;
-	bool progress;
+	struct args a;
 	int i;
 
-	if (nlib_names == 0)
+	args_init(&a);
+	args_push(&a, "cpp");
+	if (d->out_given) {
+		args_push(&a, "-o");
+		args_push(&a, d->out);
+	}
+	for (i = 0; i < d->cpp_opts.n; i++)
+		args_push(&a, d->cpp_opts.v[i]);
+	for (i = 0; i < d->ninputs; i++)
+		args_push(&a, d->inputs[i]);
+	run_or_die("cpp", &a);
+	free(a.v);
+}
+
+static int run_cpp(const char *input, const char *out, struct args *opts)
+{
+	struct args a;
+
+	args_init(&a);
+	args_push(&a, "cpp");
+	if (out) {
+		args_push(&a, "-o");
+		args_push(&a, out);
+	}
+	for (int i = 0; i < opts->n; i++)
+		args_push(&a, opts->v[i]);
+	args_push(&a, input);
+	run_or_die("cpp", &a);
+	free(a.v);
+	return 0;
+}
+
+static int run_cc1(const char *input, const char *out, bool hosted)
+{
+	struct args a;
+
+	args_init(&a);
+	args_push(&a, "cc1");
+	args_push(&a, "-o");
+	args_push(&a, out);
+	args_push(&a, hosted ? "-fhosted" : "-ffreestanding");
+	args_push(&a, input);
+	run_or_die("cc1", &a);
+	free(a.v);
+	return 0;
+}
+
+static int run_as(const char *input, const char *out, bool cco2)
+{
+	struct args a;
+
+	args_init(&a);
+	args_push(&a, "as");
+	args_push(&a, "-o");
+	args_push(&a, out);
+	if (cco2)
+		args_push(&a, "--cco2-object");
+	args_push(&a, input);
+	run_or_die("as", &a);
+	free(a.v);
+	return 0;
+}
+
+static void compile_to_object(const char *input, const char *obj,
+			      struct driver *d)
+{
+	char *pp;
+	char *asm_path;
+
+	if (ends_with(input, ".s")) {
+		run_as(input, obj, d->cco2_object);
 		return;
-	ars = xcalloc((size_t)nlib_names, sizeof(*ars));
-	for (i = 0; i < nlib_names; i++) {
-		char *path = find_library(lib_names[i]);
-
-		ars[i] = open_archive(path);
-		free(path);
 	}
+	pp = temp_for(input, ".i");
+	asm_path = temp_for(input, ".s");
+	run_cpp(input, pp, &d->cpp_opts);
+	run_cc1(pp, asm_path, d->hosted);
+	run_as(asm_path, obj, d->cco2_object);
+}
 
-	/*
-	 * Prefer the conventional _start when a library provides one: this is
-	 * what makes libc's exit()/stdio cleanup run.  A program that defines
-	 * its own _start keeps it, and freestanding links fall back to the
-	 * compiler-generated __cc_start.
-	 */
-	if (!global_defined("_start")) {
-		for (i = 0; i < nlib_names; i++) {
-			if (archive_load_symbol(ars[i], "_start"))
-				break;
+static void compile_each(struct driver *d, const char *suffix, bool assemble)
+{
+	int i;
+
+	for (i = 0; i < d->ninputs; i++) {
+		char *out;
+
+		if (ends_with(d->inputs[i], ".o"))
+			fatal("cannot use %s with object file '%s'",
+			      assemble ? "-c" : "-S", d->inputs[i]);
+		out = (d->out_given && d->ninputs == 1) ?
+			      (char *)d->out :
+			      replace_suffix(d->inputs[i], suffix);
+		if (ends_with(d->inputs[i], ".s")) {
+			if (!assemble)
+				fatal("cannot use -S with assembly file '%s'",
+				      d->inputs[i]);
+			run_as(d->inputs[i], out, d->cco2_object);
+		} else if (assemble) {
+			char *pp = temp_for(d->inputs[i], ".i");
+			char *asm_path = temp_for(d->inputs[i], ".s");
+
+			run_cpp(d->inputs[i], pp, &d->cpp_opts);
+			run_cc1(pp, asm_path, d->hosted);
+			run_as(asm_path, out, d->cco2_object);
+		} else {
+			char *pp = temp_for(d->inputs[i], ".i");
+
+			run_cpp(d->inputs[i], pp, &d->cpp_opts);
+			run_cc1(pp, out, d->hosted);
+		}
+		if (out != d->out)
+			free(out);
+	}
+}
+
+static void add_default_libraries(struct driver *d)
+{
+	bool has_libc = false;
+	bool has_libgcc = false;
+	int i;
+
+	for (i = 0; i < d->lib_names.n; i++) {
+		if (!strcmp(d->lib_names.v[i], "c") ||
+		    !strcmp(d->lib_names.v[i], "libc"))
+			has_libc = true;
+		if (!strcmp(d->lib_names.v[i], "gcc") ||
+		    !strcmp(d->lib_names.v[i], "libgcc"))
+			has_libgcc = true;
+	}
+	if (d->hosted && !has_libc) {
+		args_push(&d->lib_names, "c");
+		has_libc = true;
+	}
+	if (has_libc && !has_libgcc)
+		args_push(&d->lib_names, "gcc");
+}
+
+static void link_inputs(struct driver *d, const char *out)
+{
+	struct args a;
+	const char **objs = NULL;
+	int nobjs = 0;
+	int i;
+
+	for (i = 0; i < d->ninputs; i++) {
+		const char *input = d->inputs[i];
+
+		if (ends_with(input, ".o")) {
+			objs = xrealloc(objs,
+					(size_t)(nobjs + 1) * sizeof(*objs));
+			objs[nobjs++] = input;
+		} else {
+			char *obj = make_temp(".o");
+
+			compile_to_object(input, obj, d);
+			objs = xrealloc(objs,
+					(size_t)(nobjs + 1) * sizeof(*objs));
+			objs[nobjs++] = obj;
 		}
 	}
+	add_default_libraries(d);
 
-	progress = true;
-	while (progress) {
-		struct unit *u;
-
-		progress = false;
-		for (u = units; u; u = u->next) {
-			struct sym *s;
-
-			for (s = u->syms; s; s = s->next) {
-				if (s->defined || s->is_static ||
-				    global_defined(s->name))
-					continue;
-				for (i = 0; i < nlib_names; i++) {
-					if (archive_load_symbol(ars[i],
-								s->name)) {
-						progress = true;
-						goto next_pass;
-					}
-				}
-			}
-		}
-next_pass:
-		;
+	args_init(&a);
+	args_push(&a, "ld");
+	args_push(&a, "-o");
+	args_push(&a, out);
+	args_push(&a, d->hosted ? "-fhosted" : "-ffreestanding");
+	for (i = 0; i < d->ld_dirs.n; i++) {
+		args_push(&a, "-L");
+		args_push(&a, d->ld_dirs.v[i]);
 	}
+	for (i = 0; i < d->lib_names.n; i++) {
+		args_push(&a, "-l");
+		args_push(&a, d->lib_names.v[i]);
+	}
+	for (i = 0; i < nobjs; i++)
+		args_push(&a, objs[i]);
+	run_or_die("ld", &a);
+	free(a.v);
+	free(objs);
 }
 
 int main(int argc, char **argv)
 {
-	const char *out = "a.out";
-	const char **inputs = NULL;
-	int ninputs = 0;
+	struct driver d;
 	int i;
-	bool preprocess_only = false;
-	bool compile_only = false;
-	bool assembly_only = false;
-	bool cco2_object = false;
-	bool force_freestanding = false;
-	bool force_hosted = false;
-	bool out_given = false;
+
+	memset(&d, 0, sizeof(d));
+	d.hosted = true;
+	d.out = "a.out";
+	snprintf(program_path, sizeof(program_path), "%s", argv[0]);
 
 	for (i = 1; i < argc; i++) {
 		if (!strcmp(argv[i], "-o")) {
 			if (i + 1 >= argc)
 				usage(argv[0]);
-			out = argv[++i];
-			out_given = true;
+			d.out = argv[++i];
+			d.out_given = true;
 		} else if (!strcmp(argv[i], "-c")) {
-			compile_only = true;
+			d.compile_only = true;
 		} else if (!strcmp(argv[i], "--cco2-object")) {
-			cco2_object = true;
+			d.cco2_object = true;
 		} else if (!strcmp(argv[i], "-ffreestanding")) {
-			force_freestanding = true;
+			d.force_freestanding = true;
 		} else if (!strcmp(argv[i], "-fhosted")) {
-			force_hosted = true;
+			d.force_hosted = true;
 		} else if (!strcmp(argv[i], "-S")) {
-			assembly_only = true;
+			d.assembly_only = true;
+		} else if (!strcmp(argv[i], "-E")) {
+			d.preprocess_only = true;
 		} else if (!strcmp(argv[i], "-I")) {
 			if (i + 1 >= argc)
 				usage(argv[0]);
-			pp_add_inc_path(argv[++i]);
+			args_push(&d.cpp_opts, "-I");
+			args_push(&d.cpp_opts, argv[++i]);
 		} else if (!strncmp(argv[i], "-I", 2) && argv[i][2]) {
-			pp_add_inc_path(argv[i] + 2);
+			args_push(&d.cpp_opts, argv[i]);
 		} else if (!strcmp(argv[i], "-L")) {
 			if (i + 1 >= argc)
 				usage(argv[0]);
-			lib_dirs = xrealloc(lib_dirs,
-					    (size_t)(nlib_dirs + 1) *
-						    sizeof(*lib_dirs));
-			lib_dirs[nlib_dirs++] = xstrdup(argv[++i]);
+			args_push(&d.ld_dirs, argv[++i]);
 		} else if (!strncmp(argv[i], "-L", 2) && argv[i][2]) {
-			lib_dirs = xrealloc(lib_dirs,
-					    (size_t)(nlib_dirs + 1) *
-						    sizeof(*lib_dirs));
-			lib_dirs[nlib_dirs++] = xstrdup(argv[i] + 2);
+			args_push(&d.ld_dirs, argv[i] + 2);
 		} else if (!strcmp(argv[i], "-l")) {
 			if (i + 1 >= argc)
 				usage(argv[0]);
-			lib_names = xrealloc(lib_names,
-					     (size_t)(nlib_names + 1) *
-						     sizeof(*lib_names));
-			lib_names[nlib_names++] = xstrdup(argv[++i]);
+			args_push(&d.lib_names, argv[++i]);
 		} else if (!strncmp(argv[i], "-l", 2) && argv[i][2]) {
-			lib_names = xrealloc(lib_names,
-					     (size_t)(nlib_names + 1) *
-						     sizeof(*lib_names));
-			lib_names[nlib_names++] = xstrdup(argv[i] + 2);
+			args_push(&d.lib_names, argv[i] + 2);
 		} else if (!strcmp(argv[i], "-D")) {
 			if (i + 1 >= argc)
 				usage(argv[0]);
-			record_cli_macro(false, argv[++i]);
+			args_push(&d.cpp_opts, "-D");
+			args_push(&d.cpp_opts, argv[++i]);
 		} else if (!strncmp(argv[i], "-D", 2) && argv[i][2]) {
-			record_cli_macro(false, argv[i] + 2);
+			args_push(&d.cpp_opts, argv[i]);
 		} else if (!strcmp(argv[i], "-U")) {
 			if (i + 1 >= argc)
 				usage(argv[0]);
-			record_cli_macro(true, argv[++i]);
+			args_push(&d.cpp_opts, "-U");
+			args_push(&d.cpp_opts, argv[++i]);
 		} else if (!strncmp(argv[i], "-U", 2) && argv[i][2]) {
-			record_cli_macro(true, argv[i] + 2);
-		} else if (!strcmp(argv[i], "-E")) {
-			preprocess_only = true;
+			args_push(&d.cpp_opts, argv[i]);
+		} else if (!strcmp(argv[i], "-v")) {
+			verbose = true;
+		} else if (!strcmp(argv[i], "-save-temps") ||
+			   !strcmp(argv[i], "--save-temps")) {
+			keep_temps = true;
 		} else if (!strcmp(argv[i], "-h") ||
 			   !strcmp(argv[i], "--help")) {
 			usage(argv[0]);
@@ -322,127 +516,48 @@ int main(int argc, char **argv)
 			usage(argv[0]);
 			return 2;
 		} else {
-			inputs = xrealloc(inputs, (size_t)(ninputs + 1) *
-							  sizeof(*inputs));
-			inputs[ninputs++] = argv[i];
+			d.inputs =
+				xrealloc(d.inputs, (size_t)(d.ninputs + 1) *
+							   sizeof(*d.inputs));
+			d.inputs[d.ninputs++] = argv[i];
 		}
 	}
-	if (ninputs == 0) {
+	if (d.ninputs == 0) {
 		usage(argv[0]);
 		return 2;
 	}
-	if (compile_only && preprocess_only)
+	if (d.compile_only && d.preprocess_only)
 		fatal("-c and -E are mutually exclusive");
-	if (assembly_only && preprocess_only)
+	if (d.assembly_only && d.preprocess_only)
 		fatal("-S and -E are mutually exclusive");
-	if (assembly_only && compile_only)
+	if (d.assembly_only && d.compile_only)
 		fatal("-S and -c are mutually exclusive");
-	if ((compile_only || assembly_only) && ninputs > 1 && out_given)
+	if ((d.compile_only || d.assembly_only) && d.ninputs > 1 && d.out_given)
 		fatal("-o with %s requires a single input file",
-		      compile_only ? "-c" : "-S");
+		      d.compile_only ? "-c" : "-S");
 
-	pp_add_inc_path(".");
-	pp_add_inc_path("/usr/include");
-	pp_add_inc_path("/usr/local/include");
+	if (d.force_hosted)
+		d.hosted = true;
+	if (d.force_freestanding)
+		d.hosted = false;
 
-	init_types();
-	buf_init(&code);
-
-	{
-		bool hosted = !force_freestanding;
-		bool has_libc = false;
-		bool has_libgcc = false;
-		int li;
-
-		for (li = 0; li < nlib_names; li++) {
-			if (!strcmp(lib_names[li], "c") ||
-			    !strcmp(lib_names[li], "libc"))
-				has_libc = true;
-			if (!strcmp(lib_names[li], "gcc") ||
-			    !strcmp(lib_names[li], "libgcc"))
-				has_libgcc = true;
-		}
-		if (force_hosted)
-			hosted = true;
-		if (force_freestanding)
-			hosted = false;
-		set_hosted_mode(hosted);
-
-		/*
-		 * Normal programs are hosted: link libc and its companion
-		 * libgcc unless the user asked for a freestanding build.
-		 */
-		if (hosted && !has_libc) {
-			add_library_name("c");
-			has_libc = true;
-		}
-		if (has_libc && !has_libgcc)
-			add_library_name("gcc");
+	if (d.preprocess_only) {
+		run_cpp_all(&d);
+		cleanup_temps();
+		return 0;
 	}
-
-	if (preprocess_only) {
-		for (i = 0; i < ninputs; i++) {
-			char *src;
-			char *pp;
-			int len;
-			int pplen;
-
-			apply_cli_macros();
-			src = read_source(inputs[i], &len);
-			pp = preprocess(inputs[i], src, len, &pplen);
-			free(src);
-			write_stdout(pp, pplen);
-			free(pp);
-		}
+	if (d.assembly_only) {
+		compile_each(&d, ".s", false);
+		cleanup_temps();
+		return 0;
+	}
+	if (d.compile_only) {
+		compile_each(&d, ".o", true);
+		cleanup_temps();
 		return 0;
 	}
 
-	if (assembly_only) {
-		for (i = 0; i < ninputs; i++) {
-			char *asm_path;
-
-			if (ends_with(inputs[i], ".o"))
-				fatal("cannot use -S with object file '%s'",
-				      inputs[i]);
-			asm_path = (out_given && ninputs == 1) ?
-					   (char *)out :
-					   assembly_path(inputs[i]);
-			compile_source(inputs[i], asm_path);
-			if (asm_path != out)
-				free(asm_path);
-		}
-		return 0;
-	}
-
-	if (compile_only) {
-		for (i = 0; i < ninputs; i++) {
-			char *obj;
-
-			if (ends_with(inputs[i], ".o"))
-				fatal("cannot use -c with object file '%s'",
-				      inputs[i]);
-			compile_source(inputs[i], NULL);
-			obj = (out_given && ninputs == 1) ?
-				      (char *)out :
-				      object_path(inputs[i]);
-			if (cco2_object)
-				write_object(obj, unit_tail);
-			else
-				write_elf_object(obj, unit_tail);
-			if (obj != out)
-				free(obj);
-		}
-		return 0;
-	}
-
-	for (i = 0; i < ninputs; i++) {
-		if (ends_with(inputs[i], ".o"))
-			(void)read_object(inputs[i]);
-		else
-			compile_source(inputs[i], NULL);
-	}
-
-	resolve_libraries();
-	link_and_write(out);
+	link_inputs(&d, d.out);
+	cleanup_temps();
 	return 0;
 }

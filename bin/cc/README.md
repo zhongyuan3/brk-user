@@ -1,6 +1,25 @@
 # cc — A Lightweight User-Space C Compiler for BRK
 
-`bin/cc/` is a small C compiler that runs in BRK/RISC-V64 user space. It does not depend on the target machine's `as`/`ld`; instead, it performs lexing, preprocessing, parsing, code generation, linking, and ELF writing itself. Normal links are hosted and use this repository's `libc.a`/`libgcc.a`; `-ffreestanding` keeps the self-contained raw-syscall mode.
+The compiler is split into four independent executables, following the
+classic GCC pipeline:
+
+| Component | Input | Output |
+| --------- | ----- | ------ |
+| `cpp` | C source | preprocessed C |
+| `cc1` | preprocessed C | RISC-V assembly (`.s`) |
+| `as` | assembly (`.s`) | ELF64 relocatable object (`.o`) |
+| `ld` | objects and archives | ELF executable |
+
+`cc` is only a driver: it parses options, runs the components in the right
+order, manages temporary files, and adds the default hosted libraries.  The
+driver never compiles or links anything itself.  Each component can also be
+run directly (for example `cpp -E file.c`, `cc1 -o file.s file.i`, or
+`as -o file.o file.s`).
+
+The toolchain runs in BRK/RISC-V64 user space and does not depend on an
+external `as`/`ld`.  Normal links are hosted and use this repository's
+`libc.a`/`libgcc.a`; `-ffreestanding` keeps the self-contained raw-syscall
+mode.
 
 ## Quick Start
 
@@ -10,7 +29,9 @@ Build user programs (including `/bin/cc`):
 make -C brk-user
 ```
 
-Regenerate the rootfs (this installs `cc` to `/bin/cc`, the standard header tree and static archives, and copies `tests/` to `/home/tests`):
+Regenerate the rootfs (this installs `cc`, `cpp`, `cc1`, `as` and `ld` to
+`/bin`, the standard header tree and static archives, and copies `tests/` to
+`/home/tests`):
 
 ```sh
 make -C brk-user rootfs CROSS_COMPILE=riscv64-unknown-elf-
@@ -32,12 +53,13 @@ Usage:
 ```text
 cc [-c] [-E] [-S] [-o output] [-I dir] [-L dir] [-l name]
    [-fhosted|-ffreestanding] [-D name[=value]] [-U name]
-   [--cco2-object] input.c|input.o [...]
+   [--cco2-object] [-save-temps] [-v] input.c|input.s|input.o [...]
 ```
 
 - If `-o` is not specified, the output is `a.out`
 - Multiple `.c` files are compiled separately within the same invocation and then linked into a single executable
-- `-S` compiles only and writes a human-readable RISC-V assembly listing
+- `-S` compiles only and writes RISC-V assembly that `as` can assemble
+  (the output is also accepted by GNU `as` for these instructions)
 - `-c` compiles only and writes a standard ELF64 `ET_REL` object; the legacy private `CCO2` format remains available with `--cco2-object`
 - `.o` inputs are passed to the linker together with `.c` inputs
 - `-L dir` adds an archive search directory; `-l name` links `libname.a`
@@ -50,7 +72,11 @@ cc [-c] [-E] [-S] [-o output] [-I dir] [-L dir] [-l name]
 - `-ffreestanding` keeps the self-contained mode: raw-syscall builtins,
   `__cc_start`, and no implicit libc/libgcc
 - `-fhosted` is accepted to force hosted mode explicitly (useful with `-c`)
+- `-v` prints every stage command line; `-save-temps` keeps the intermediate
+  `.i`/`.s` files next to the input instead of deleting them
 - The output file is automatically set to `0755`
+- `-S` writes complete, assemblable assembly (text, data, bss, symbol
+  declarations and relocations), not just an instruction listing
 
 ## Preprocessor
 
@@ -226,7 +252,8 @@ Linking rules:
 
 - All external symbols other than `main` are resolved by name
 - `extern` declarations produce only undefined symbols, resolved by definitions in other units
-- `static` functions/global variables are suffixed with the unit name to preserve file-scope linkage
+- `static` functions/global variables are emitted as local object symbols, so
+  same-named statics in different translation units do not collide
 - Each unit can have its own typedefs, tags, enumeration constants, and macros
 - Runtime symbols `__cc_puts`, `__cc_memcpy`, and `__cc_memset` are injected uniformly by the linker
 - String literals and `static` symbols are unit-local symbols and are not resolved by name across objects
@@ -286,23 +313,34 @@ These limitations exist to keep the implementation sufficiently small:
 
 ## Implementation Structure
 
-`bin/cc/` is divided by stage:
+The commands mirror the pipeline. `bin/cc/main.c` is the driver only; the
+compiler core lives in `usr/lib/cc/` and is built into the build-only
+`libcc.a`, which all five commands link:
 
-- `brkcc.h`: shared types, symbol tables, and function declarations between modules
-- `util.c`: memory allocation, error handling, and byte buffers
-- `lexer.c`: integer/character/string literals, identifiers, operators, comments, escapes
-- `preprocess.c`: macro tables, include search, conditional compilation, `#if` expression evaluation, and GCC-compatible predefined macros
-- `types.c`: `struct type`, `struct node`, global/local symbols, and scopes
-- `emit.c`: instruction encoding, pseudo-instructions, labels, relocations and
-  the structured instruction-record list
-- `asm.c`: assembler finalization and the `-S` human-readable listing
-- `parser.c`: declaration, initializer, statement, and expression parsing; ignores GCC `__attribute__` annotations and supports flexible array members
-- `codegen.c`: stack-based evaluation; expression results are placed in `a0`, and lvalue addresses are placed in `a0`
-- `link.c`: merges text/data/bss from multiple units, resolves symbols, patches relocations and writes the executable
-- `elf.c`: standard ELF64 `ET_REL` writer and general ELF input reader
-- `archive.c`: static `ar` archive reader and on-demand member extraction
-- `obj.c`: legacy CCO2 object serialization/deserialization (CCO1 reader compatible)
-- `main.c`: command-line driver and ELF output entry point
+- `bin/cpp/main.c`: standalone preprocessor entry point
+- `bin/cc1/main.c`: C front end / code generator entry point
+- `bin/as/main.c`: assembler entry point
+- `bin/ld/main.c`: linker entry point
+- `bin/cc/main.c`: driver (option parsing, `fork`/`exec` of the stages,
+  temporary files, default libraries)
+
+Shared core:
+
+- `usr/lib/cc/brkcc.h`: shared types, symbol tables, and function declarations
+- `usr/lib/cc/util.c`: memory allocation, error handling, and byte buffers
+- `usr/lib/cc/lexer.c`: integer/character/string literals, identifiers, operators, comments, escapes
+- `usr/lib/cc/preprocess.c`: macro tables, include search, conditional compilation, `#if` expression evaluation, and GCC-compatible predefined macros
+- `usr/lib/cc/types.c`: `struct type`, `struct node`, global/local symbols, and scopes
+- `usr/lib/cc/emit.c`: instruction encoding, pseudo-instructions, labels, relocations and the structured instruction-record list
+- `usr/lib/cc/asm.c`: text assembly writer (`.text`/`.data`/`.bss`, symbols,
+  data, and `%hi`/`%lo` relocations)
+- `usr/lib/cc/asmparse.c`: text assembler parsing assembly into `struct unit`
+- `usr/lib/cc/parser.c`: declaration, initializer, statement, and expression parsing; ignores GCC `__attribute__` annotations and supports flexible array members
+- `usr/lib/cc/codegen.c`: stack-based evaluation; expression results are placed in `a0`, and lvalue addresses are placed in `a0`
+- `usr/lib/cc/link.c`: merges text/data/bss from multiple units, resolves symbols, patches relocations and writes the executable; also archive search for `ld`
+- `usr/lib/cc/elf.c`: standard ELF64 `ET_REL` writer and general ELF input reader
+- `usr/lib/cc/archive.c`: static `ar` archive reader and on-demand member extraction
+- `usr/lib/cc/obj.c`: legacy CCO2 object serialization/deserialization (CCO1 reader compatible)
 - `usr/include/`: the standard C and POSIX header tree installed by the rootfs build
 
 To avoid the RISC-V `B-type` branch's ±4KB range limitation, conditional jumps are uniformly generated as:
@@ -325,6 +363,19 @@ make -C brk-user cc-host
     -I brk-user/usr/include -o /tmp/hello.elf brk-user/tests/cc/hello.c
 riscv64-unknown-elf-readelf -h -l /tmp/hello.elf
 ```
+
+The host driver looks for its stages in `build/cc-host-tools/`; they can
+also be run directly to inspect one step, for example:
+
+```sh
+build/cc-host-tools/cpp -I... hello.c -o /tmp/hello.i
+build/cc-host-tools/cc1 -ffreestanding -o /tmp/hello.s /tmp/hello.i
+build/cc-host-tools/as -o /tmp/hello.o /tmp/hello.s
+build/cc-host-tools/ld -ffreestanding -o /tmp/hello.elf /tmp/hello.o
+```
+
+The `BRK_CC_CPP`, `BRK_CC1`, `BRK_AS` and `BRK_LD` environment variables
+override stage lookup when testing an alternative build.
 
 `make cc-tests` boots BRK in QEMU and runs the on-target sources;
 `make cc-link-tests` runs the host-side object/relocation/linker checks.

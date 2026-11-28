@@ -1,0 +1,76 @@
+#include "brkcc.h"
+
+/*
+ * ld: simple static linker.
+ *
+ * Reads ELF64/CCO2 relocatable objects and static archives, resolves
+ * symbols, patches relocations and writes the BRK ELF executable.  The cc
+ * driver passes the compiler runtime mode and the default libc/libgcc
+ * libraries; ld itself only links what it is given.
+ */
+
+static void usage(const char *argv0)
+{
+	fprintf(stderr,
+		"usage: %s [-o output] [-L dir] [-l name] "
+		"[-fhosted|-ffreestanding] input.o [...]\n",
+		argv0);
+}
+
+int main(int argc, char **argv)
+{
+	const char *out = "a.out";
+	const char **inputs = NULL;
+	int ninputs = 0;
+	bool hosted = true;
+	int i;
+
+	for (i = 1; i < argc; i++) {
+		if (!strcmp(argv[i], "-o")) {
+			if (i + 1 >= argc)
+				usage(argv[0]);
+			out = argv[++i];
+		} else if (!strcmp(argv[i], "-L")) {
+			if (i + 1 >= argc)
+				usage(argv[0]);
+			ld_add_lib_dir(argv[++i]);
+		} else if (!strncmp(argv[i], "-L", 2) && argv[i][2]) {
+			ld_add_lib_dir(argv[i] + 2);
+		} else if (!strcmp(argv[i], "-l")) {
+			if (i + 1 >= argc)
+				usage(argv[0]);
+			ld_add_library(argv[++i]);
+		} else if (!strncmp(argv[i], "-l", 2) && argv[i][2]) {
+			ld_add_library(argv[i] + 2);
+		} else if (!strcmp(argv[i], "-fhosted")) {
+			hosted = true;
+		} else if (!strcmp(argv[i], "-ffreestanding")) {
+			hosted = false;
+		} else if (!strcmp(argv[i], "-h") ||
+			   !strcmp(argv[i], "--help")) {
+			usage(argv[0]);
+			return 0;
+		} else if (argv[i][0] == '-') {
+			fprintf(stderr, "ld: unknown option '%s'\n", argv[i]);
+			usage(argv[0]);
+			return 2;
+		} else {
+			inputs = xrealloc(inputs, (size_t)(ninputs + 1) *
+							  sizeof(*inputs));
+			inputs[ninputs++] = argv[i];
+		}
+	}
+	if (ninputs == 0) {
+		usage(argv[0]);
+		return 2;
+	}
+
+	set_hosted_mode(hosted);
+	init_types();
+	buf_init(&code);
+	for (i = 0; i < ninputs; i++)
+		(void)read_object(inputs[i]);
+	ld_resolve_libraries();
+	link_and_write(out);
+	return 0;
+}

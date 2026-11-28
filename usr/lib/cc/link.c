@@ -873,3 +873,135 @@ void link_and_write(const char *path)
 	free(text);
 	free(data);
 }
+
+/* ------------------------------------------------------------------ */
+/* archive search used by the ld driver                                */
+/* ------------------------------------------------------------------ */
+
+static char **lib_dirs;
+static int nlib_dirs;
+static char **lib_names;
+static int nlib_names;
+
+void ld_add_lib_dir(const char *dir)
+{
+	lib_dirs =
+		xrealloc(lib_dirs, (size_t)(nlib_dirs + 1) * sizeof(*lib_dirs));
+	lib_dirs[nlib_dirs++] = xstrdup(dir);
+}
+
+void ld_add_library(const char *name)
+{
+	lib_names = xrealloc(lib_names,
+			     (size_t)(nlib_names + 1) * sizeof(*lib_names));
+	lib_names[nlib_names++] = xstrdup(name);
+}
+
+static bool global_defined(const char *name)
+{
+	struct unit *u;
+
+	for (u = units; u; u = u->next) {
+		struct sym *s;
+
+		for (s = u->syms; s; s = s->next) {
+			if (s->defined && !s->is_static && s->name &&
+			    !strcmp(s->name, name))
+				return true;
+		}
+	}
+	return false;
+}
+
+static char *library_path(const char *dir, const char *name)
+{
+	size_t n = strlen(dir) + strlen(name) + 6;
+	char *path = xmalloc(n);
+
+	strcpy(path, dir);
+	strcat(path, "/lib");
+	strcat(path, name);
+	strcat(path, ".a");
+	return path;
+}
+
+static char *find_library(const char *name)
+{
+	static const char *const defaults[] = {
+		"/usr/lib",
+		"/usr/local/lib",
+		"/lib",
+	};
+	char *path;
+	int i;
+	int j;
+
+	for (j = 0; j < nlib_dirs; j++) {
+		path = library_path(lib_dirs[j], name);
+		if (open_archive(path))
+			return path;
+		free(path);
+	}
+	for (i = 0; i < (int)(sizeof(defaults) / sizeof(defaults[0])); i++) {
+		path = library_path(defaults[i], name);
+		if (open_archive(path))
+			return path;
+		free(path);
+	}
+	fatal("cannot find -l%s", name);
+	return NULL;
+}
+
+void ld_resolve_libraries(void)
+{
+	struct archive **ars;
+	bool progress;
+	int i;
+
+	if (nlib_names == 0)
+		return;
+	ars = xcalloc((size_t)nlib_names, sizeof(*ars));
+	for (i = 0; i < nlib_names; i++) {
+		char *path = find_library(lib_names[i]);
+
+		ars[i] = open_archive(path);
+		free(path);
+	}
+
+	/*
+	 * Prefer the conventional _start when a library provides one: this is
+	 * what makes libc's exit()/stdio cleanup run.  A program that defines
+	 * its own _start keeps it, and freestanding links fall back to the
+	 * compiler-generated __cc_start.
+	 */
+	if (!global_defined("_start")) {
+		for (i = 0; i < nlib_names; i++) {
+			if (archive_load_symbol(ars[i], "_start"))
+				break;
+		}
+	}
+
+	progress = true;
+	while (progress) {
+		struct unit *u;
+
+		progress = false;
+		for (u = units; u; u = u->next) {
+			struct sym *s;
+
+			for (s = u->syms; s; s = s->next) {
+				if (s->defined || s->is_static ||
+				    global_defined(s->name))
+					continue;
+				for (i = 0; i < nlib_names; i++) {
+					if (archive_load_symbol(ars[i],
+								s->name)) {
+						progress = true;
+						goto next_pass;
+					}
+				}
+			}
+		}
+next_pass:;
+	}
+}

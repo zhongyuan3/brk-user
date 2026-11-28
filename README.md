@@ -223,7 +223,8 @@ cc /home/tests/cc/multi_a.c /home/tests/cc/multi_b.c -o /tmp/multi
 guest boot.
 
 See [`tests/cc/README.md`](tests/cc/README.md) for the full list and expected
-outputs.  The compiler implementation is documented in
+outputs.  The compiler is split into the `cpp`, `cc1`, `as` and `ld` stage
+executables with `cc` as the driver; the implementation is documented in
 [`bin/cc/README.md`](bin/cc/README.md).
 
 ### libc tests

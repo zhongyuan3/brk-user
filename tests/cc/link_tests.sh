@@ -174,6 +174,42 @@ else
 fi
 
 # ------------------------------------------------------------------
+# Standalone stages: cpp -> cc1 -> as -> ld must match the driver.
+# ------------------------------------------------------------------
+
+tools_dir=$(dirname "$CC")/cc-host-tools
+if [ -x "$tools_dir/cpp" ] && [ -x "$tools_dir/cc1" ] &&
+	[ -x "$tools_dir/as" ] && [ -x "$tools_dir/ld" ]; then
+	cat >"$TMP/component.c" <<'COMPONENT_EOF'
+int component_value = 7;
+int main(void)
+{
+	return component_value;
+}
+COMPONENT_EOF
+	if "$tools_dir/cpp" -I"$root/build/include" -I"$root/usr/include" \
+		-o "$TMP/component.i" "$TMP/component.c" &&
+		"$tools_dir/cc1" -ffreestanding -o "$TMP/component.s" \
+			"$TMP/component.i" &&
+		"$tools_dir/as" -o "$TMP/component.o" \
+			"$TMP/component.s" &&
+		"$tools_dir/ld" -ffreestanding -o "$TMP/component" \
+			"$TMP/component.o"; then
+		note "standalone cpp/cc1/as/ld pipeline"
+	else
+		fail "standalone cpp/cc1/as/ld pipeline"
+	fi
+	if run_cc "$TMP/component.c" -o "$TMP/component_direct" &&
+		cmp -s "$TMP/component" "$TMP/component_direct"; then
+		note "driver output matches standalone stages"
+	else
+		fail "driver output matches standalone stages"
+	fi
+else
+	note "host stage tools not found; skipping standalone pipeline"
+fi
+
+# ------------------------------------------------------------------
 # CCO2/CCO1 compatibility: --cco2-object still writes the legacy format,
 # and the body is identical to the old CCO2 layout.
 # ------------------------------------------------------------------

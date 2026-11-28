@@ -472,6 +472,9 @@ void reset_emit_state(void);
 void asm_finalize(void);
 void asm_print_unit(const char *path);
 
+/* Text assembler: .s source -> struct unit -> object file. */
+void assemble_file(const char *in_path, const char *out_path, bool cco2);
+
 /* ------------------------------------------------------------------ */
 /* parser                                                              */
 /* ------------------------------------------------------------------ */
@@ -509,5 +512,10 @@ struct archive *open_archive(const char *path);
 bool archive_has_symbol(struct archive *a, const char *name);
 bool archive_load_symbol(struct archive *a, const char *name);
 void link_and_write(const char *path);
+
+/* Linker driver helpers. */
+void ld_add_library(const char *name);
+void ld_add_lib_dir(const char *dir);
+void ld_resolve_libraries(void);
 
 #endif

@@ -134,7 +134,7 @@ $(error Unknown build type '$(BUILD)')
 endif
 
 HOST_CFLAGS ?= -std=gnu11 -O2 -Wall -Wextra -Werror
-HOST_CFLAGS += -I$(BUILD_ROOT)/include
+HOST_CFLAGS += -I$(BUILD_ROOT)/include -Iusr/lib/cc
 
 USER_LD_SOURCE := user.ld.S
 USER_LD := $(USER_BUILD_ROOT)/user.ld
@@ -153,16 +153,17 @@ LIBCMD_OBJS := $(patsubst %.c,$(OBJDIR)/%.o,$(LIBCMD_SRCS))
 # variant root and debug/release libraries never overwrite each other.
 LIBC_A := $(USER_BUILD_ROOT)/libc.a
 LIBCMD_A := $(USER_BUILD_ROOT)/libcmdfw.a
-LIBS := $(LIBCMD_A) $(LIBC_A)
+BASE_LIBS := $(LIBCMD_A) $(LIBC_A)
+LIBS := $(BASE_LIBS)
 
 # The command tree mirrors the root filesystem: a command under bin/ is
 # installed to /bin, one under usr/bin/ to /usr/bin, sbin/ to /sbin.
 # A command is either a single source file (bin/foo.c) or a directory of
 # sources (bin/foo/**/*.c), which keeps multi-file commands easy to
 # navigate.  The binary name is the basename, so command names must be
-# unique across the three roots.  The shell, the on-target compiler, the
-# test harness and init are ordinary directory commands under bin/sh,
-# bin/cc, usr/bin/brktest and sbin/init.
+# unique across the three roots.  The shell, the on-target compiler suite,
+# the test harness and init are ordinary directory commands under bin/sh,
+# bin/cc, bin/cpp, bin/cc1, bin/as, bin/ld, usr/bin/brktest and sbin/init.
 CMD_DIRS := bin usr/bin sbin
 USER_SINGLE_SRCS := $(sort $(foreach d,$(CMD_DIRS),$(wildcard $(d)/*.c)))
 USER_SINGLE_PROGS := $(basename $(notdir $(USER_SINGLE_SRCS)))
@@ -171,6 +172,21 @@ USER_DIRS := $(sort $(foreach d,$(CMD_DIRS),\
 USER_DIR_PROGS := $(notdir $(USER_DIRS))
 USER_DIR_SRCS := $(sort $(foreach d,$(USER_DIRS),\
 	$(shell find $(d) -name '*.c' -print)))
+
+# The compiler suite shares one internal library between the cc driver and
+# the four stage executables (cpp, cc1, as, ld).  The core is build-only;
+# the rootfs installs just the commands.
+CC_CORE_DIR := usr/lib/cc
+CC_CORE_SRCS := $(sort $(wildcard $(CC_CORE_DIR)/*.c))
+CC_CORE_OBJS := $(patsubst %.c,$(OBJDIR)/%.o,$(CC_CORE_SRCS))
+CC_CORE_A := $(USER_BUILD_ROOT)/libcc.a
+CC_PROGS := cc cpp cc1 as ld
+CC_PROG_BINS := $(addprefix $(BINDIR)/,$(CC_PROGS))
+CFLAGS_cc := -I$(CC_CORE_DIR)
+CFLAGS_cpp := -I$(CC_CORE_DIR)
+CFLAGS_cc1 := -I$(CC_CORE_DIR)
+CFLAGS_as := -I$(CC_CORE_DIR)
+CFLAGS_ld := -I$(CC_CORE_DIR)
 
 # Per-program flag escape hatch: CFLAGS_<prog> is appended when compiling
 # any object of that program and when linking it, so a single program can
@@ -198,14 +214,16 @@ FLAGS_DEP := $(FLAGS_STAMP)
 FLAGS_SIGNATURE := BUILD=$(BUILD) CC=$(CC) AR=$(AR) RANLIB=$(RANLIB) \
 	CFLAGS=$(CFLAGS) LDFLAGS=$(LDFLAGS) LDLIBS=$(LDLIBS) \
 	HOSTCC=$(HOSTCC) HOST_CFLAGS=$(HOST_CFLAGS) \
-	CFLAGS_lua=$(CFLAGS_lua)
+	CFLAGS_lua=$(CFLAGS_lua) CFLAGS_cc=$(CFLAGS_cc) \
+	CFLAGS_cpp=$(CFLAGS_cpp) CFLAGS_cc1=$(CFLAGS_cc1) \
+	CFLAGS_as=$(CFLAGS_as) CFLAGS_ld=$(CFLAGS_ld)
 
 USER_PROGS := $(sort $(USER_SINGLE_PROGS) $(USER_DIR_PROGS)) lua
 USER_BINS := $(addprefix $(BINDIR)/,$(USER_PROGS))
 USER_OBJS := $(patsubst %.c,$(OBJDIR)/%.o,\
 	$(USER_SINGLE_SRCS) $(USER_DIR_SRCS))
 DEPS := $(LIBC_OBJS:.o=.d) $(LIBCMD_OBJS:.o=.d) $(USER_OBJS:.o=.d) \
-	$(LUA_OBJS:.o=.d)
+	$(CC_CORE_OBJS:.o=.d) $(LUA_OBJS:.o=.d)
 
 # libc tests are normal library-linked programs under tests/libc.
 TEST_SRCS := $(sort $(wildcard tests/libc/*.c))
@@ -215,13 +233,18 @@ ABI_GCC_OBJ := $(USER_BUILD_ROOT)/tests/abi_gcc.o
 DEPS += $(TEST_OBJS:.o=.d) $(ABI_GCC_OBJ:.o=.d)
 
 # Keep object files around for debugging and incremental rebuilds.
-.SECONDARY: $(LIBC_OBJS) $(LIBCMD_OBJS) $(USER_OBJS) $(TEST_OBJS) $(LUA_OBJS)
+.SECONDARY: $(LIBC_OBJS) $(LIBCMD_OBJS) $(USER_OBJS) $(CC_CORE_OBJS) \
+	$(TEST_OBJS) $(LUA_OBJS)
 
 CC_HOST := $(BUILD_ROOT)/cc-host
 CC_HOST_OBJDIR := $(BUILD_ROOT)/cc-host-obj
-CC_HOST_SRCS := $(sort $(wildcard bin/cc/*.c))
-CC_HOST_OBJS := $(patsubst %.c,$(CC_HOST_OBJDIR)/%.o,$(CC_HOST_SRCS))
-DEPS += $(CC_HOST_OBJS:.o=.d)
+CC_HOST_CORE_OBJS := $(patsubst %.c,$(CC_HOST_OBJDIR)/%.o,$(CC_CORE_SRCS))
+CC_HOST_CORE_A := $(CC_HOST_OBJDIR)/libcc.a
+CC_HOST_TOOL_DIR := $(BUILD_ROOT)/cc-host-tools
+CC_HOST_TOOLS := $(addprefix $(CC_HOST_TOOL_DIR)/,cpp cc1 as ld)
+CC_HOST_MAIN_OBJS := $(patsubst %.c,$(CC_HOST_OBJDIR)/%.o,\
+	$(foreach p,$(CC_PROGS),bin/$(p)/main.c))
+DEPS += $(CC_HOST_CORE_OBJS:.o=.d) $(CC_HOST_MAIN_OBJS:.o=.d)
 
 .PHONY: all lib cc-host tests check check-in-system host-tests clean \
 	cc-tests cc-link-tests help hooks list-progs kernel rootfs run debug \
@@ -419,7 +442,7 @@ help:
 	@echo "Targets:"
 	@echo "  all                Build all user programs (default)"
 	@echo "  lib                Build libc.a and libcmdfw.a"
-	@echo "  cc-host            Build the host-side cc helper"
+	@echo "  cc-host            Build the host-side cc driver and stage tools"
 	@echo "  tests              Build libc tests under tests/libc"
 	@echo "  check              Build libc tests and run the host float validation"
 	@echo "  check-in-system    Boot BRK in QEMU and run the brktest suites"
@@ -441,12 +464,14 @@ help:
 	@echo "  help               Show this help"
 	@echo ""
 	@echo "Layout (mirrors the rootfs install paths):"
-	@echo "  bin/                commands installed under /bin (incl. sh/, cc/)"
+	@echo "  bin/                commands installed under /bin (incl. sh/, cc/,"
+	@echo "                      cpp/, cc1/, as/, ld/)"
 	@echo "  sbin/               commands installed under /sbin (init/)"
 	@echo "  usr/bin/            commands installed under /usr/bin (brktest/)"
 	@echo "  usr/include/        public headers"
 	@echo "  usr/lib/libc/       BRK C library"
 	@echo "  usr/lib/libcmdfw/   BRK command helpers"
+	@echo "  usr/lib/cc/         compiler stage core"
 	@echo "  vendor/lua-5.5.1/   vendored Lua 5.5.1 (installed as lua)"
 	@echo ""
 	@echo "Configurable variables:"
@@ -512,6 +537,15 @@ $(LIBCMD_A): $(LIBCMD_OBJS)
 	$(AR) rcs $@ $^
 	$(RANLIB) $@
 
+$(CC_CORE_A): $(CC_CORE_OBJS)
+	$(RM) $@
+	$(AR) rcs $@ $^
+	$(RANLIB) $@
+
+# The compiler commands link the shared core archive before the C library.
+$(CC_PROG_BINS): LIBS := $(CC_CORE_A) $(BASE_LIBS)
+$(CC_PROG_BINS): $(CC_CORE_A)
+
 # $(1) command name, $(2) source root (bin, usr/bin, sbin).  The
 # target-specific CFLAGS append is the per-program escape hatch: setting
 # CFLAGS_<name> in this file adds flags to every object of that program
@@ -519,7 +553,7 @@ $(LIBCMD_A): $(LIBCMD_OBJS)
 define ADD_SINGLE_PROGRAM
 $(OBJDIR)/$(2)/$(1).o: CFLAGS += $$(CFLAGS_$(1))
 $(BINDIR)/$(1): $(OBJDIR)/$(2)/$(1).o $(LIBS) $(USER_LD) | $(BINDIR)
-	$(CC) $(CFLAGS) $$(CFLAGS_$(1)) $(LDFLAGS) -T $(USER_LD) -o $$@ $$< $(LIBS) $(LDLIBS)
+	$(CC) $(CFLAGS) $$(CFLAGS_$(1)) $(LDFLAGS) -T $(USER_LD) -o $$@ $$< $$(LIBS) $(LDLIBS)
 endef
 
 # $(1) command name, $(2) source root.  The pattern-specific CFLAGS
@@ -528,7 +562,7 @@ endef
 define ADD_DIR_PROGRAM
 $(OBJDIR)/$(2)/$(1)/%.o: CFLAGS += $$(CFLAGS_$(1))
 $(BINDIR)/$(1): $(patsubst %.c,$(OBJDIR)/%.o,$(filter $(2)/$(1)/%,$(USER_DIR_SRCS))) $(LIBS) $(USER_LD) | $(BINDIR)
-	$(CC) $(CFLAGS) $$(CFLAGS_$(1)) $(LDFLAGS) -T $(USER_LD) -o $$@ $$(filter $(OBJDIR)/%.o,$$^) $(LIBS) $(LDLIBS)
+	$(CC) $(CFLAGS) $$(CFLAGS_$(1)) $(LDFLAGS) -T $(USER_LD) -o $$@ $$(filter $(OBJDIR)/%.o,$$^) $$(LIBS) $(LDLIBS)
 endef
 
 $(foreach d,$(CMD_DIRS),\
@@ -551,8 +585,19 @@ $(USER_BUILD_ROOT)/tests/%: $(OBJDIR)/tests/%.o $(LIBS) $(USER_LD)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) $(LDFLAGS) -T $(USER_LD) -o $@ $< $(LIBS) $(LDLIBS)
 
-$(CC_HOST): $(CC_HOST_OBJS)
-	$(HOSTCC) $(HOST_CFLAGS) -o $@ $^
+$(CC_HOST_CORE_A): $(CC_HOST_CORE_OBJS)
+	$(RM) $@
+	$(AR) rcs $@ $^
+	$(RANLIB) $@
+
+$(CC_HOST_TOOL_DIR)/%: $(CC_HOST_OBJDIR)/bin/%/main.o $(CC_HOST_CORE_A)
+	@mkdir -p $(dir $@)
+	$(HOSTCC) $(HOST_CFLAGS) -o $@ $< $(CC_HOST_CORE_A)
+
+$(CC_HOST): $(CC_HOST_OBJDIR)/bin/cc/main.o $(CC_HOST_CORE_A)
+	$(HOSTCC) $(HOST_CFLAGS) -o $@ $< $(CC_HOST_CORE_A)
+
+$(CC_HOST): $(CC_HOST_TOOLS)
 
 clean:
 	$(RM) -rf $(BUILD_ROOT)
