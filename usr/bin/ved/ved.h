@@ -52,6 +52,12 @@ enum prompt_kind {
 	PROMPT_GOTO,
 };
 
+struct ved_syntax_provider {
+	const char *name;
+	bool (*matches)(const char *path);
+	int (*token)(const char *s, size_t len, size_t i, size_t *n);
+};
+
 struct ved_document {
 	struct line *lines;
 	size_t nlines;
@@ -62,6 +68,7 @@ struct ved_document {
 
 	struct history undo;
 	struct history redo;
+	const struct ved_syntax_provider *syntax;
 };
 
 struct ved_view {
@@ -180,10 +187,10 @@ enum hl_style {
 };
 
 extern const char *const hl_sequence[];
-int hl_token(const char *s, size_t len, size_t i, size_t *n);
-bool has_c_syntax(const char *path);
+const struct ved_syntax_provider *ved_syntax_find(const char *path);
 int render_line(struct outbuf *out, const struct line *line,
-		size_t left, size_t cols, bool highlight);
+		size_t left, size_t cols,
+		const struct ved_syntax_provider *syntax);
 int print_highlight_line(const char *text);
 int draw(struct ved_editor *ed);
 

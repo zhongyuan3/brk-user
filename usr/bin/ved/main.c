@@ -62,6 +62,7 @@ int main(int argc, char *argv[])
 	ed.document.dir = parent_dir(ed.document.path);
 	if (!ed.document.dir)
 		cmdfw_fail("out of memory");
+	ed.document.syntax = ved_syntax_find(ed.document.path);
 	ed.view.rows = 24;
 	ed.view.cols = 80;
 

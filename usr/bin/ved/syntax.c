@@ -9,7 +9,7 @@ const char *const hl_sequence[] = {
 	"\033[35m",
 };
 
-static const char *const hl_keywords[] = {
+static const char *const c_keywords[] = {
 	"_Alignas", "_Alignof", "_Atomic", "_Bool", "_Complex", "_Generic",
 	"_Imaginary", "_Noreturn", "_Static_assert", "_Thread_local",
 	"auto", "break", "case", "char", "const", "continue", "default",
@@ -34,14 +34,14 @@ static bool hl_alnum(unsigned char c)
 	return hl_alpha(c) || hl_digit(c);
 }
 
-static bool hl_is_keyword(const char *s, size_t n)
+static bool c_is_keyword(const char *s, size_t n)
 {
 	size_t i;
 
-	for (i = 0; i < sizeof(hl_keywords) / sizeof(hl_keywords[0]); i++) {
-		size_t len = strlen(hl_keywords[i]);
+	for (i = 0; i < sizeof(c_keywords) / sizeof(c_keywords[0]); i++) {
+		size_t len = strlen(c_keywords[i]);
 
-		if (len == n && !memcmp(s, hl_keywords[i], n))
+		if (len == n && !memcmp(s, c_keywords[i], n))
 			return true;
 	}
 	return false;
@@ -52,7 +52,7 @@ static bool hl_is_keyword(const char *s, size_t n)
  * line-local: an unclosed block comment stops coloring at end of line and
  * strings do not carry escape state into the next line.
  */
-int hl_token(const char *s, size_t len, size_t i, size_t *n)
+static int c_token(const char *s, size_t len, size_t i, size_t *n)
 {
 	unsigned char c = (unsigned char)s[i];
 	size_t j;
@@ -118,13 +118,13 @@ int hl_token(const char *s, size_t len, size_t i, size_t *n)
 		while (j < len && hl_alnum((unsigned char)s[j]))
 			j++;
 		*n = j - i;
-		return hl_is_keyword(s + i, *n) ? HL_KEYWORD : HL_NORMAL;
+		return c_is_keyword(s + i, *n) ? HL_KEYWORD : HL_NORMAL;
 	}
 	*n = 1;
 	return HL_NORMAL;
 }
 
-bool has_c_syntax(const char *path)
+static bool c_matches(const char *path)
 {
 	const char *dot = strrchr(path, '.');
 
@@ -134,4 +134,24 @@ bool has_c_syntax(const char *path)
 	       !strcmp(dot, ".cc") || !strcmp(dot, ".cpp") ||
 	       !strcmp(dot, ".hpp") || !strcmp(dot, ".s") ||
 	       !strcmp(dot, ".S");
+}
+
+
+static const struct ved_syntax_provider c_provider = {
+	.name = "c",
+	.matches = c_matches,
+	.token = c_token,
+};
+
+static const struct ved_syntax_provider *const providers[] = {
+	&c_provider,
+};
+
+const struct ved_syntax_provider *ved_syntax_find(const char *path)
+{
+	for (size_t i = 0; i < sizeof(providers) / sizeof(providers[0]); i++) {
+		if (providers[i]->matches(path))
+			return providers[i];
+	}
+	return NULL;
 }

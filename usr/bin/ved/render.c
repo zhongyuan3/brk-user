@@ -169,7 +169,8 @@ static const char *prompt_label(enum prompt_kind kind)
 }
 
 int render_line(struct outbuf *out, const struct line *line,
-		       size_t left, size_t cols, bool highlight)
+		       size_t left, size_t cols,
+		       const struct ved_syntax_provider *syntax)
 {
 	size_t disp = 0;
 	size_t i = 0;
@@ -177,7 +178,7 @@ int render_line(struct outbuf *out, const struct line *line,
 
 	while (i < line->len && disp < left + cols) {
 		size_t n = 1;
-		int style = highlight ? hl_token(line->data, line->len, i, &n) :
+		int style = syntax ? syntax->token(line->data, line->len, i, &n) :
 					HL_NORMAL;
 		size_t end = i + n;
 
@@ -191,7 +192,7 @@ int render_line(struct outbuf *out, const struct line *line,
 				next = disp + 1;
 
 			if (next > left) {
-				if (highlight && style != cur_style) {
+				if (style != cur_style) {
 					if (out_str(out, hl_sequence[style]))
 						return -1;
 					cur_style = style;
@@ -226,8 +227,9 @@ int print_highlight_line(const char *text)
 		.len = strlen(text),
 	};
 	struct outbuf out = { .len = 0 };
+	const struct ved_syntax_provider *syntax = ved_syntax_find("console.c");
 
-	if (render_line(&out, &line, 0, 4096, true) ||
+	if (render_line(&out, &line, 0, 4096, syntax) ||
 	    out_str(&out, "\n") || out_flush(&out))
 		return -1;
 	return 0;
@@ -281,7 +283,6 @@ int draw(struct ved_editor *ed)
 	size_t width;
 	size_t crow;
 	size_t ccol;
-	bool highlight = has_c_syntax(ed->document.path);
 
 	ensure_visible(ed);
 
@@ -308,7 +309,7 @@ int draw(struct ved_editor *ed)
 		}
 		if (idx < ed->document.nlines &&
 		    render_line(&out, &ed->document.lines[idx], ed->view.left,
-				(size_t)tcols, highlight))
+				(size_t)tcols, ed->document.syntax))
 			return -1;
 		if (out_str(&out, "\033[K\r\n"))
 			return -1;
