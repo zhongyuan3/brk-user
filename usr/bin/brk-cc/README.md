@@ -1,37 +1,38 @@
-# cc — A Lightweight User-Space C Compiler for BRK
+# brk-cc — A Lightweight User-Space C Compiler for BRK
 
 The compiler is split into four independent executables, following the
 classic GCC pipeline:
 
 | Component | Input | Output |
 | --------- | ----- | ------ |
-| `cpp` | C source | preprocessed C |
-| `cc1` | preprocessed C | RISC-V assembly (`.s`) |
-| `as` | assembly (`.s`) | ELF64 relocatable object (`.o`) |
-| `ld` | objects and archives | ELF executable |
+| `brk-cpp` | C source | preprocessed C |
+| `brk-cc1` | preprocessed C | RISC-V assembly (`.s`) |
+| `brk-as` | assembly (`.s`) | ELF64 relocatable object (`.o`) |
+| `brk-ld` | objects and archives | ELF executable |
 
-`cc` is only a driver: it parses options, runs the components in the right
+`brk-cc` is only a driver: it parses options, runs the components in the right
 order, manages temporary files, and adds the default hosted libraries.  The
 driver never compiles or links anything itself.  Each component can also be
-run directly (for example `cpp -E file.c`, `cc1 -o file.s file.i`, or
-`as -o file.o file.s`).
+run directly (for example `brk-cpp -E file.c`, `brk-cc1 -o file.s file.i`, or
+`brk-as -o file.o file.s`).
 
 The toolchain runs in BRK/RISC-V64 user space and does not depend on an
-external `as`/`ld`.  Normal links are hosted and use this repository's
+external `brk-as`/`brk-ld`.  Normal links are hosted and use this repository's
 `libc.a`/`libgcc.a`; `-ffreestanding` keeps the self-contained raw-syscall
 mode.
 
 ## Quick Start
 
-Build user programs (including `/bin/cc`):
+Build user programs (including `/usr/bin/brk-cc`):
 
 ```sh
 make -C brk-user
 ```
 
-Regenerate the rootfs (this installs `cc`, `cpp`, `cc1`, `as` and `ld` to
-`/bin`, the standard header tree and static archives, and copies `tests/` to
-`/home/tests`):
+Regenerate the rootfs (this installs `brk-cc`, `brk-cpp`, `brk-cc1`, `brk-as`
+and `brk-ld` to `/usr/bin`, creates `/bin/cc`, `/bin/cpp`, `/bin/cc1`,
+`/bin/as` and `/bin/ld` symlinks, installs the standard header tree and
+static archives, and copies `tests/` to `/home/tests`):
 
 ```sh
 make -C brk-user rootfs CROSS_COMPILE=riscv64-unknown-elf-
@@ -58,7 +59,7 @@ cc [-c] [-E] [-S] [-o output] [-I dir] [-L dir] [-l name]
 
 - If `-o` is not specified, the output is `a.out`
 - Multiple `.c` files are compiled separately within the same invocation and then linked into a single executable
-- `-S` compiles only and writes RISC-V assembly that `as` can assemble
+- `-S` compiles only and writes RISC-V assembly that `brk-as` can assemble
   (the output is also accepted by GNU `as` for these instructions)
 - `-c` compiles only and writes a standard ELF64 `ET_REL` object; the legacy private `CCO2` format remains available with `--cco2-object`
 - `.o` inputs are passed to the linker together with `.c` inputs
@@ -313,15 +314,15 @@ These limitations exist to keep the implementation sufficiently small:
 
 ## Implementation Structure
 
-The commands mirror the pipeline. `bin/cc/main.c` is the driver only; the
+The commands mirror the pipeline. `usr/bin/brk-cc/main.c` is the driver only; the
 compiler core lives in `usr/lib/cc/` and is built into the build-only
 `libcc.a`, which all five commands link:
 
-- `bin/cpp/main.c`: standalone preprocessor entry point
-- `bin/cc1/main.c`: C front end / code generator entry point
-- `bin/as/main.c`: assembler entry point
-- `bin/ld/main.c`: linker entry point
-- `bin/cc/main.c`: driver (option parsing, `fork`/`exec` of the stages,
+- `usr/bin/brk-cpp/main.c`: standalone preprocessor entry point
+- `usr/bin/brk-cc1/main.c`: C front end / code generator entry point
+- `usr/bin/brk-as/main.c`: assembler entry point
+- `usr/bin/brk-ld/main.c`: linker entry point
+- `usr/bin/brk-cc/main.c`: driver (option parsing, `fork`/`exec` of the stages,
   temporary files, default libraries)
 
 Shared core:
@@ -337,7 +338,7 @@ Shared core:
 - `usr/lib/cc/asmparse.c`: text assembler parsing assembly into `struct unit`
 - `usr/lib/cc/parser.c`: declaration, initializer, statement, and expression parsing; ignores GCC `__attribute__` annotations and supports flexible array members
 - `usr/lib/cc/codegen.c`: stack-based evaluation; expression results are placed in `a0`, and lvalue addresses are placed in `a0`
-- `usr/lib/cc/link.c`: merges text/data/bss from multiple units, resolves symbols, patches relocations and writes the executable; also archive search for `ld`
+- `usr/lib/cc/link.c`: merges text/data/bss from multiple units, resolves symbols, patches relocations and writes the executable; also archive search for `brk-ld`
 - `usr/lib/cc/elf.c`: standard ELF64 `ET_REL` writer and general ELF input reader
 - `usr/lib/cc/archive.c`: static `ar` archive reader and on-demand member extraction
 - `usr/lib/cc/obj.c`: legacy CCO2 object serialization/deserialization (CCO1 reader compatible)
@@ -368,10 +369,10 @@ The host driver looks for its stages in `build/cc-host-tools/`; they can
 also be run directly to inspect one step, for example:
 
 ```sh
-build/cc-host-tools/cpp -I... hello.c -o /tmp/hello.i
-build/cc-host-tools/cc1 -ffreestanding -o /tmp/hello.s /tmp/hello.i
-build/cc-host-tools/as -o /tmp/hello.o /tmp/hello.s
-build/cc-host-tools/ld -ffreestanding -o /tmp/hello.elf /tmp/hello.o
+build/cc-host-tools/brk-cpp -I... hello.c -o /tmp/hello.i
+build/cc-host-tools/brk-cc1 -ffreestanding -o /tmp/hello.s /tmp/hello.i
+build/cc-host-tools/brk-as -o /tmp/hello.o /tmp/hello.s
+build/cc-host-tools/brk-ld -ffreestanding -o /tmp/hello.elf /tmp/hello.o
 ```
 
 The `BRK_CC_CPP`, `BRK_CC1`, `BRK_AS` and `BRK_LD` environment variables

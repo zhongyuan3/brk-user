@@ -1,7 +1,7 @@
 #include "brkcc.h"
 
 /*
- * as: RISC-V text assembler.
+ * brk-as: RISC-V text assembler.
  *
  * Consumes the .s format produced by cc1 (and a useful subset of GNU
  * assembly syntax) and writes an ELF64 ET_REL object.  The legacy CCO2
@@ -63,13 +63,13 @@ int main(int argc, char **argv)
 			usage(argv[0]);
 			return 0;
 		} else if (argv[i][0] == '-') {
-			fprintf(stderr, "as: unknown option '%s'\n", argv[i]);
+			fprintf(stderr, "brk-as: unknown option '%s'\n", argv[i]);
 			usage(argv[0]);
 			return 2;
 		} else if (!input) {
 			input = argv[i];
 		} else {
-			fprintf(stderr, "as: multiple input files\n");
+			fprintf(stderr, "brk-as: multiple input files\n");
 			usage(argv[0]);
 			return 2;
 		}

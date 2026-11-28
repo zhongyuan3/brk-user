@@ -8,14 +8,14 @@ configurable with `KERNEL_ROOT`.
 ## Layout
 
 ```text
-bin/                    # commands installed under /bin (sh/, cc/, *.c)
+bin/                    # single-file commands installed under /bin (*.c)
 sbin/                   # commands installed under /sbin (init/)
 usr/
-├── bin/                # commands installed under /usr/bin (brktest/, *.c)
+├── bin/                # complex commands installed under /usr/bin
 ├── include/            # public headers (libcmdfw.h, POSIX headers)
 └── lib/
     ├── libc/           # BRK C library (libc API; math/ written from scratch)
-    └── libcmdfw/         # command helper library (cmdfw_* API)
+    └── libcmdfw/       # command helper library (cmdfw_* API)
 vendor/
 └── lua-5.5.1/          # upstream Lua 5.5.1 tree, copied verbatim (installed as lua)
 tests/                  # host float validation + cc/libc/lua suites
@@ -27,6 +27,9 @@ user.ld.S               # user program linker script
 The command tree mirrors the root filesystem: a command under `bin/` is
 installed to `/bin`, one under `usr/bin/` to `/usr/bin`, `sbin/` to
 `/sbin`.  There is no packaging whitelist—the location *is* the rule.
+`bin/` is reserved for simple single-file commands; complex multi-file
+programs live under `usr/bin/`.  The rootfs also creates compatibility
+links such as `/bin/cc -> /usr/bin/brk-cc` and `/bin/sh -> /usr/bin/brk-sh`.
 `vendor/`, `tests/` and `scripts/` are host-side assets organized by
 role instead of install location.
 
@@ -146,7 +149,9 @@ The rootfs script builds the user commands and libc tests, then installs:
 
 - commands at their mirrored paths: `bin/` under `/bin`, `sbin/` under
   `/sbin`, `usr/bin/` under `/usr/bin`
-- `test` a second time as `/bin/[`, and vendored `lua` under `/bin/lua`
+- compatibility symlinks `/bin/cc`, `/bin/cpp`, `/bin/cc1`, `/bin/as`,
+  `/bin/ld`, `/bin/sh`, and `test` as `/bin/[`
+- vendored `lua` under `/usr/bin/lua`
 - `/etc` configuration files
 - `tests/` under `/home/tests`
 - libc test binaries under `/home/tests/libc`
@@ -175,7 +180,7 @@ The suites live in different places because they run differently:
 
 | Suite                           | Sources       | Runs        | Entry point |
 | ------------------------------- | ------------- | ----------- | ----------- |
-| libc/system functional + stress | `usr/bin/brktest/` | inside BRK | `/usr/bin/brktest all` |
+| libc/system functional + stress | `usr/bin/brk-test/` | inside BRK | `/usr/bin/brk-test all` |
 | libc unit tests                 | `tests/libc`  | inside BRK  | `/home/tests/libc/alloc` |
 | cc tests                        | `tests/cc`    | inside BRK  | compile with the on-target cc |
 | cc object/linker tests          | `tests/cc`    | on the host | `make cc-link-tests` |
@@ -184,25 +189,25 @@ The suites live in different places because they run differently:
 
 Two targets wrap these entry points: `make check` builds the libc tests,
 runs the host float validation and the host cc linker tests without booting
-anything, and `make check-in-system` boots BRK in QEMU and runs the brktest
+anything, and `make check-in-system` boots BRK in QEMU and runs the brk-test
 suites end to end (it rebuilds the kernel and rootfs as needed).
 
-### brktest
+### brk-test
 
 The libc and system test harness is installed under `/usr/bin` and runs
 TAP-style suites inside BRK:
 
 ```sh
-/usr/bin/brktest functional
-/usr/bin/brktest all
+/usr/bin/brk-test functional
+/usr/bin/brk-test all
 ```
 
-See [`usr/bin/brktest/README.md`](usr/bin/brktest/README.md) for suite names,
-options and stress-test usage.  `scripts/run-brktest.sh` boots BRK in QEMU,
+See [`usr/bin/brk-test/README.md`](usr/bin/brk-test/README.md) for suite names,
+options and stress-test usage.  `scripts/run-brk-test.sh` boots BRK in QEMU,
 runs a target inside the guest and reports whether it passed:
 
 ```sh
-scripts/run-brktest.sh all
+scripts/run-brk-test.sh all
 ```
 
 ### cc tests
@@ -223,9 +228,10 @@ cc /home/tests/cc/multi_a.c /home/tests/cc/multi_b.c -o /tmp/multi
 guest boot.
 
 See [`tests/cc/README.md`](tests/cc/README.md) for the full list and expected
-outputs.  The compiler is split into the `cpp`, `cc1`, `as` and `ld` stage
-executables with `cc` as the driver; the implementation is documented in
-[`bin/cc/README.md`](bin/cc/README.md).
+outputs.  The compiler is split into the `brk-cpp`, `brk-cc1`, `brk-as` and
+`brk-ld` stage executables with `brk-cc` as the driver; `/bin/cc` and the
+other conventional names are symlinks.  The implementation is documented in
+[`usr/bin/brk-cc/README.md`](usr/bin/brk-cc/README.md).
 
 ### libc tests
 
@@ -248,7 +254,7 @@ so it can be diffed against the tarball at any time; the sources live
 under `src/`.  The build compiles every `src/*.c` except `luac.c`, the
 standalone bytecode-compiler frontend with its own `main()`, links the
 interpreter statically against `libc.a` and `libcmdfw.a` and installs it
-as `/bin/lua`.  It exercises the whole floating-point stack: the
+as `/usr/bin/lua`.  It exercises the whole floating-point stack: the
 BRK libm, correctly rounded `strtod` and printf
 conversions, `setjmp`-based error handling and the kernel's FP context
 switching.  The in-system smoke test:

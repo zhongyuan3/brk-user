@@ -30,7 +30,7 @@ int test_skip(const char *fmt, ...)
 
 int test_tmpdir(char *buf, size_t size, const char *tag)
 {
-	int n = snprintf(buf, size, "/tmp/brktest_%s_%ld", tag, (long)getpid());
+	int n = snprintf(buf, size, "/tmp/brk-test_%s_%ld", tag, (long)getpid());
 
 	if (n < 0 || (size_t)n >= size)
 		return -1;

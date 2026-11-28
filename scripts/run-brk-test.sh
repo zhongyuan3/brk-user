@@ -1,5 +1,5 @@
 #!/bin/sh
-# Boot BRK in QEMU, run brktest, and report whether the run passed.
+# Boot BRK in QEMU, run brk-test, and report whether the run passed.
 set -eu
 
 SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
@@ -14,14 +14,14 @@ if [ "$#" -gt 0 ]; then
 	shift
 fi
 
-LOG=$(mktemp "${TMPDIR:-/tmp}/brktest.XXXXXX")
+LOG=$(mktemp "${TMPDIR:-/tmp}/brk-test.XXXXXX")
 trap 'rm -f "$LOG"' EXIT INT TERM
 
 cd "$USER_ROOT"
 set +e
 {
 	sleep "$BOOT_DELAY"
-	printf '/usr/bin/brktest %s' "$TARGET"
+	printf '/usr/bin/brk-test %s' "$TARGET"
 	for arg in "$@"; do
 		printf ' %s' "$arg"
 	done
@@ -34,11 +34,11 @@ set +e
 set -e
 
 if grep -q '^not ok ' "$LOG"; then
-	echo "brktest: TAP failure detected" >&2
+	echo "brk-test: TAP failure detected" >&2
 	exit 1
 fi
 if grep -qE '^[0-9]+ suite\(s\), 0 failed' "$LOG"; then
 	exit 0
 fi
-echo "brktest: no successful result found in QEMU output" >&2
+echo "brk-test: no successful result found in QEMU output" >&2
 exit 1

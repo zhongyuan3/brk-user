@@ -1,13 +1,13 @@
 # cc thread contract
 
 This document is the coordination contract for the four component threads that
-extend `bin/cc`.  It is intentionally stricter than the user-facing README:
+extend `usr/lib/cc` and `usr/bin/brk-cc`.  It is intentionally stricter than the user-facing README:
 the README describes what the compiler does, this file describes how the
 implementation is allowed to change.
 
 ## 1. Goal
 
-Complete the self-contained C toolchain in `bin/cc`:
+Complete the self-contained C toolchain in `usr/lib/cc` and `usr/bin/brk-cc`:
 
 - preprocessor: `lexer.c`, `preprocess.c`
 - front end: `types.c`, `parser.c`
@@ -59,13 +59,13 @@ component.
 
 | Thread | Owned files | May add tests under |
 | --- | --- | --- |
-| `pp` | `bin/cc/lexer.c`, `bin/cc/preprocess.c` | `tests/cc/pp_*.c` |
-| `front` | `bin/cc/types.c`, `bin/cc/parser.c` | `tests/cc/front_*.c` |
-| `back` | `bin/cc/codegen.c`, `bin/cc/emit.c`, `bin/cc/asm.c` | `tests/cc/back_*.c` |
-| `link` | `bin/cc/link.c`, `bin/cc/obj.c` | `tests/cc/link_*.c` |
-| `coord` | `bin/cc/brkcc.h`, `bin/cc/main.c`, `Makefile`, `bin/cc/README.md`, `docs/**`, `tests/cc/README.md`, shared test fixtures | everything |
+| `pp` | `usr/lib/cc/lexer.c`, `usr/lib/cc/preprocess.c` | `tests/cc/pp_*.c` |
+| `front` | `usr/lib/cc/types.c`, `usr/lib/cc/parser.c` | `tests/cc/front_*.c` |
+| `back` | `usr/lib/cc/codegen.c`, `usr/lib/cc/emit.c`, `usr/lib/cc/asm.c` | `tests/cc/back_*.c` |
+| `link` | `usr/lib/cc/link.c`, `usr/lib/cc/obj.c` | `tests/cc/link_*.c` |
+| `coord` | `usr/lib/cc/brkcc.h`, `usr/bin/brk-cc/main.c`, `Makefile`, `usr/bin/brk-cc/README.md`, `docs/**`, `tests/cc/README.md`, shared test fixtures | everything |
 
-`bin/cc/brkcc.h` is the shared ABI.  Only the coordinator edits it.  If a
+`usr/lib/cc/brkcc.h` is the shared ABI.  Only the coordinator edits it.  If a
 thread needs a new field or helper, it must:
 
 1. state the exact declaration and why it is needed in its handoff report;
@@ -73,7 +73,7 @@ thread needs a new field or helper, it must:
 3. keep the branch buildable with the frozen header, or clearly mark the
    branch as blocked on that interface request.
 
-New `.c` files in `bin/cc/` are picked up automatically by the Makefile
+New `.c` files in `usr/lib/cc/` are picked up automatically by the Makefile
 wildcard.  Do not edit `main.c` from a component thread; the coordinator
 wires the CLI.
 
@@ -191,7 +191,7 @@ and the QEMU/BRK suite for the tests that need a real kernel.
 - Existing tests still pass in BRK.
 - New tests cover the added features and at least one error path per
   component.
-- `bin/cc/README.md` matches reality; no stale "not supported" entries for
+- `usr/bin/brk-cc/README.md` matches reality; no stale "not supported" entries for
   features that now work.
 - The four components can be identified by file and interface without
   reaching into another component's internals.

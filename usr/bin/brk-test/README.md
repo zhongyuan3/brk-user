@@ -1,14 +1,14 @@
-# brktest
+# brk-test
 
-`brktest` is BRK's userspace test harness.  It is split into deterministic
+`brk-test` is BRK's userspace test harness.  It is split into deterministic
 functional suites and bounded stress suites.
 
 ## Usage
 
 ```sh
-brktest functional [suite|suite.case]
-brktest stress [suite|suite.case]
-brktest all
+brk-test functional [suite|suite.case]
+brk-test stress [suite|suite.case]
+brk-test all
 ```
 
 `all` runs the functional suites followed by a short stress pass.
@@ -30,11 +30,11 @@ Useful options:
 Examples:
 
 ```sh
-brktest functional
-brktest stress --iterations 20 --workers 4
-brktest stress --iterations 100 --workers 8 --timeout 60000
-brktest file.basic
-brktest all --format tap
+brk-test functional
+brk-test stress --iterations 20 --workers 4
+brk-test stress --iterations 100 --workers 8 --timeout 60000
+brk-test file.basic
+brk-test all --format tap
 ```
 
 ## Functional suites
@@ -70,7 +70,7 @@ brktest all --format tap
 | `stress_mixed` | mixed fd, pipe and memory load |
 
 Stress tests are bounded by `--workers` and `--iterations`.  The default
-values are intentionally small so `brktest all` remains usable on QEMU.
+values are intentionally small so `brk-test all` remains usable on QEMU.
 
 ## Safety
 
@@ -79,7 +79,7 @@ values are intentionally small so `brktest all` remains usable on QEMU.
   harness can kill the whole group on timeout.
 - Privileged cases are skipped when not running as root.
 - Tests tagged destructive are skipped unless `--allow-destructive` is used.
-- Temporary files are created under `/tmp/brktest_<tag>_<pid>`.
+- Temporary files are created under `/tmp/brk-test_<tag>_<pid>`.
 
 ## Output
 

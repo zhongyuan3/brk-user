@@ -75,8 +75,8 @@ static void test_string(void)
 	check_str(strsignal(SIGSEGV), "Segmentation fault", "strsignal");
 	check_str(strsignal(999), "Signal 999", "strsignal out of range");
 
-	strcpy(buf, "/usr/bin/cc");
-	check_str(basename(buf), "cc", "basename");
+	strcpy(buf, "/usr/bin/brk-cc");
+	check_str(basename(buf), "brk-cc", "basename");
 	strcpy(buf, "/usr/");
 	check_str(basename(buf), "usr", "basename trailing slash");
 	strcpy(buf, "");
@@ -84,7 +84,7 @@ static void test_string(void)
 	strcpy(buf, "/");
 	check_str(basename(buf), "/", "basename root");
 
-	strcpy(buf, "/usr/bin/cc");
+	strcpy(buf, "/usr/bin/brk-cc");
 	check_str(dirname(buf), "/usr/bin", "dirname");
 	strcpy(buf, "cc");
 	check_str(dirname(buf), ".", "dirname bare name");

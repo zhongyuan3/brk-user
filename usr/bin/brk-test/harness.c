@@ -165,7 +165,7 @@ int test_run_case(const struct test_suite *suite, const struct test_case *tc,
 
 	pid = fork();
 	if (pid < 0) {
-		perror("brktest: fork");
+		perror("brk-test: fork");
 		return TEST_FAIL;
 	}
 	if (pid == 0) {

@@ -146,7 +146,7 @@ static int run_named_case(const struct test_suite *suite, const char *name,
 	const struct test_case *tc = find_case(suite, name);
 
 	if (!tc) {
-		fprintf(stderr, "brktest: no such case: %s.%s\n", suite->name,
+		fprintf(stderr, "brk-test: no such case: %s.%s\n", suite->name,
 			name);
 		return -1;
 	}
@@ -204,13 +204,13 @@ int main(int argc, char *argv[])
 				test_config.format = TEST_FORMAT_TAP;
 			else {
 				fprintf(stderr,
-					"brktest: unknown format: %s\n\n",
+					"brk-test: unknown format: %s\n\n",
 					format);
 				usage(argv[0]);
 				return 1;
 			}
 		} else if (argv[i][0] == '-') {
-			fprintf(stderr, "brktest: unknown option: %s\n\n",
+			fprintf(stderr, "brk-test: unknown option: %s\n\n",
 				argv[i]);
 			usage(argv[0]);
 			return 1;
@@ -231,7 +231,7 @@ int main(int argc, char *argv[])
 	if (test_config.format == TEST_FORMAT_TAP) {
 		printf("TAP version 13\n");
 	} else {
-		printf("brktest: seed=%u, timeout=%ums, workers=%u, iterations=%u, isolate=%s\n",
+		printf("brk-test: seed=%u, timeout=%ums, workers=%u, iterations=%u, isolate=%s\n",
 		       ctx.seed, test_config.timeout_ms, ctx.workers,
 		       ctx.iterations,
 		       test_config.isolate ? "yes" : "no");
@@ -264,7 +264,7 @@ int main(int argc, char *argv[])
 
 			if (len >= sizeof(name)) {
 				fprintf(stderr,
-					"brktest: unknown suite: %s\n\n",
+					"brk-test: unknown suite: %s\n\n",
 					target);
 				usage(argv[0]);
 				return 1;
@@ -280,7 +280,7 @@ int main(int argc, char *argv[])
 			}
 		}
 
-		fprintf(stderr, "brktest: unknown suite: %s\n\n", target);
+		fprintf(stderr, "brk-test: unknown suite: %s\n\n", target);
 		usage(argv[0]);
 		return 1;
 	}

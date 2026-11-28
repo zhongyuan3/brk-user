@@ -1,7 +1,7 @@
 #include "brkcc.h"
 
 /*
- * cpp: standalone preprocessor.
+ * brk-cpp: standalone preprocessor.
  *
  * Reads C source, expands macros and includes, and writes preprocessed C
  * text.  cc runs it as the first stage; invoking it directly is useful for
@@ -69,7 +69,7 @@ int main(int argc, char **argv)
 			usage(argv[0]);
 			return 0;
 		} else if (argv[i][0] == '-') {
-			fprintf(stderr, "cpp: unknown option '%s'\n", argv[i]);
+			fprintf(stderr, "brk-cpp: unknown option '%s'\n", argv[i]);
 			usage(argv[0]);
 			return 2;
 		} else {

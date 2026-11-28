@@ -1,7 +1,7 @@
 #include "brkcc.h"
 
 /*
- * ld: simple static linker.
+ * brk-ld: simple static linker.
  *
  * Reads ELF64/CCO2 relocatable objects and static archives, resolves
  * symbols, patches relocations and writes the BRK ELF executable.  The cc
@@ -51,7 +51,7 @@ int main(int argc, char **argv)
 			usage(argv[0]);
 			return 0;
 		} else if (argv[i][0] == '-') {
-			fprintf(stderr, "ld: unknown option '%s'\n", argv[i]);
+			fprintf(stderr, "brk-ld: unknown option '%s'\n", argv[i]);
 			usage(argv[0]);
 			return 2;
 		} else {

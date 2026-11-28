@@ -162,8 +162,8 @@ LIBS := $(BASE_LIBS)
 # sources (bin/foo/**/*.c), which keeps multi-file commands easy to
 # navigate.  The binary name is the basename, so command names must be
 # unique across the three roots.  The shell, the on-target compiler suite,
-# the test harness and init are ordinary directory commands under bin/sh,
-# bin/cc, bin/cpp, bin/cc1, bin/as, bin/ld, usr/bin/brktest and sbin/init.
+# the test harness and init are ordinary directory commands under
+# usr/bin/brk-sh, usr/bin/brk-cc, usr/bin/brk-test and sbin/init.
 CMD_DIRS := bin usr/bin sbin
 USER_SINGLE_SRCS := $(sort $(foreach d,$(CMD_DIRS),$(wildcard $(d)/*.c)))
 USER_SINGLE_PROGS := $(basename $(notdir $(USER_SINGLE_SRCS)))
@@ -173,20 +173,26 @@ USER_DIR_PROGS := $(notdir $(USER_DIRS))
 USER_DIR_SRCS := $(sort $(foreach d,$(USER_DIRS),\
 	$(shell find $(d) -name '*.c' -print)))
 
-# The compiler suite shares one internal library between the cc driver and
-# the four stage executables (cpp, cc1, as, ld).  The core is build-only;
-# the rootfs installs just the commands.
+# /bin is reserved for simple single-file commands.  Multi-file programs
+# live under usr/bin/ (or sbin/ for system commands).
+ifneq ($(wildcard bin/*/),)
+$(error bin/ may only contain single-file commands; move directories to usr/bin)
+endif
+
+# The compiler suite shares one internal library between the brk-cc driver
+# and the four stage executables (brk-cpp, brk-cc1, brk-as, brk-ld).  The
+# core is build-only; the rootfs installs just the commands.
 CC_CORE_DIR := usr/lib/cc
 CC_CORE_SRCS := $(sort $(wildcard $(CC_CORE_DIR)/*.c))
 CC_CORE_OBJS := $(patsubst %.c,$(OBJDIR)/%.o,$(CC_CORE_SRCS))
 CC_CORE_A := $(USER_BUILD_ROOT)/libcc.a
-CC_PROGS := cc cpp cc1 as ld
+CC_PROGS := brk-cc brk-cpp brk-cc1 brk-as brk-ld
 CC_PROG_BINS := $(addprefix $(BINDIR)/,$(CC_PROGS))
-CFLAGS_cc := -I$(CC_CORE_DIR)
-CFLAGS_cpp := -I$(CC_CORE_DIR)
-CFLAGS_cc1 := -I$(CC_CORE_DIR)
-CFLAGS_as := -I$(CC_CORE_DIR)
-CFLAGS_ld := -I$(CC_CORE_DIR)
+CFLAGS_brk-cc := -I$(CC_CORE_DIR)
+CFLAGS_brk-cpp := -I$(CC_CORE_DIR)
+CFLAGS_brk-cc1 := -I$(CC_CORE_DIR)
+CFLAGS_brk-as := -I$(CC_CORE_DIR)
+CFLAGS_brk-ld := -I$(CC_CORE_DIR)
 
 # Per-program flag escape hatch: CFLAGS_<prog> is appended when compiling
 # any object of that program and when linking it, so a single program can
@@ -214,9 +220,9 @@ FLAGS_DEP := $(FLAGS_STAMP)
 FLAGS_SIGNATURE := BUILD=$(BUILD) CC=$(CC) AR=$(AR) RANLIB=$(RANLIB) \
 	CFLAGS=$(CFLAGS) LDFLAGS=$(LDFLAGS) LDLIBS=$(LDLIBS) \
 	HOSTCC=$(HOSTCC) HOST_CFLAGS=$(HOST_CFLAGS) \
-	CFLAGS_lua=$(CFLAGS_lua) CFLAGS_cc=$(CFLAGS_cc) \
-	CFLAGS_cpp=$(CFLAGS_cpp) CFLAGS_cc1=$(CFLAGS_cc1) \
-	CFLAGS_as=$(CFLAGS_as) CFLAGS_ld=$(CFLAGS_ld)
+	CFLAGS_lua=$(CFLAGS_lua) CFLAGS_brk-cc=$(CFLAGS_brk-cc) \
+	CFLAGS_brk-cpp=$(CFLAGS_brk-cpp) CFLAGS_brk-cc1=$(CFLAGS_brk-cc1) \
+	CFLAGS_brk-as=$(CFLAGS_brk-as) CFLAGS_brk-ld=$(CFLAGS_brk-ld)
 
 USER_PROGS := $(sort $(USER_SINGLE_PROGS) $(USER_DIR_PROGS)) lua
 USER_BINS := $(addprefix $(BINDIR)/,$(USER_PROGS))
@@ -241,9 +247,9 @@ CC_HOST_OBJDIR := $(BUILD_ROOT)/cc-host-obj
 CC_HOST_CORE_OBJS := $(patsubst %.c,$(CC_HOST_OBJDIR)/%.o,$(CC_CORE_SRCS))
 CC_HOST_CORE_A := $(CC_HOST_OBJDIR)/libcc.a
 CC_HOST_TOOL_DIR := $(BUILD_ROOT)/cc-host-tools
-CC_HOST_TOOLS := $(addprefix $(CC_HOST_TOOL_DIR)/,cpp cc1 as ld)
+CC_HOST_TOOLS := $(addprefix $(CC_HOST_TOOL_DIR)/,brk-cpp brk-cc1 brk-as brk-ld)
 CC_HOST_MAIN_OBJS := $(patsubst %.c,$(CC_HOST_OBJDIR)/%.o,\
-	$(foreach p,$(CC_PROGS),bin/$(p)/main.c))
+	$(foreach p,$(CC_PROGS),usr/bin/$(p)/main.c))
 DEPS += $(CC_HOST_CORE_OBJS:.o=.d) $(CC_HOST_MAIN_OBJS:.o=.d)
 
 .PHONY: all lib cc-host tests check check-in-system host-tests clean \
@@ -269,12 +275,12 @@ $(ABI_GCC_OBJ): tests/cc/abi_gcc.c $(FLAGS_DEP)
 # BRK) and the float engines are compared against glibc on the host.
 check: tests host-tests cc-link-tests
 
-# Boots BRK in QEMU through scripts/run-brktest.sh, runs the brktest
+# Boots BRK in QEMU through scripts/run-brk-test.sh, runs the brk-test
 # suites inside the guest and reports pass/fail.  Rebuilds the kernel
 # and rootfs as needed.
 check-in-system:
 	$(Q)KERNEL_ROOT="$(abspath $(KERNEL_ROOT))" \
-		CROSS_COMPILE="$(CROSS_COMPILE)" scripts/run-brktest.sh all
+		CROSS_COMPILE="$(CROSS_COMPILE)" scripts/run-brk-test.sh all
 
 # Boots BRK and compiles/runs the tests/cc sources with the on-target cc.
 cc-tests:
@@ -442,11 +448,11 @@ help:
 	@echo "Targets:"
 	@echo "  all                Build all user programs (default)"
 	@echo "  lib                Build libc.a and libcmdfw.a"
-	@echo "  cc-host            Build the host-side cc driver and stage tools"
+	@echo "  cc-host            Build the host-side brk-cc driver and stage tools"
 	@echo "  tests              Build libc tests under tests/libc"
 	@echo "  check              Build libc tests and run the host float validation"
-	@echo "  check-in-system    Boot BRK in QEMU and run the brktest suites"
-	@echo "  cc-tests           Compile and run tests/cc with the on-target cc"
+	@echo "  check-in-system    Boot BRK in QEMU and run the brk-test suites"
+	@echo "  cc-tests           Compile and run tests/cc with the on-target brk-cc"
 	@echo "  cc-link-tests      Host-side object/archive/linker tests"
 	@echo "  host-tests         Run the host float validation under tests/host"
 	@echo "  list-progs         Print the names of all user programs"
@@ -464,10 +470,10 @@ help:
 	@echo "  help               Show this help"
 	@echo ""
 	@echo "Layout (mirrors the rootfs install paths):"
-	@echo "  bin/                commands installed under /bin (incl. sh/, cc/,"
-	@echo "                      cpp/, cc1/, as/, ld/)"
+	@echo "  bin/                single-file commands installed under /bin"
 	@echo "  sbin/               commands installed under /sbin (init/)"
-	@echo "  usr/bin/            commands installed under /usr/bin (brktest/)"
+	@echo "  usr/bin/            complex commands installed under /usr/bin"
+	@echo "                      (brk-cc, brk-sh, brk-test, ...)"
 	@echo "  usr/include/        public headers"
 	@echo "  usr/lib/libc/       BRK C library"
 	@echo "  usr/lib/libcmdfw/   BRK command helpers"
@@ -590,11 +596,11 @@ $(CC_HOST_CORE_A): $(CC_HOST_CORE_OBJS)
 	$(AR) rcs $@ $^
 	$(RANLIB) $@
 
-$(CC_HOST_TOOL_DIR)/%: $(CC_HOST_OBJDIR)/bin/%/main.o $(CC_HOST_CORE_A)
+$(CC_HOST_TOOL_DIR)/%: $(CC_HOST_OBJDIR)/usr/bin/%/main.o $(CC_HOST_CORE_A)
 	@mkdir -p $(dir $@)
 	$(HOSTCC) $(HOST_CFLAGS) -o $@ $< $(CC_HOST_CORE_A)
 
-$(CC_HOST): $(CC_HOST_OBJDIR)/bin/cc/main.o $(CC_HOST_CORE_A)
+$(CC_HOST): $(CC_HOST_OBJDIR)/usr/bin/brk-cc/main.o $(CC_HOST_CORE_A)
 	$(HOSTCC) $(HOST_CFLAGS) -o $@ $< $(CC_HOST_CORE_A)
 
 $(CC_HOST): $(CC_HOST_TOOLS)

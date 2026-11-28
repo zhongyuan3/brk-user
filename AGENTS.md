@@ -13,14 +13,15 @@ lists targets.
 - `make check` is host-only: builds `tests/libc`, runs float validation
   (`tests/host`) and cc linker tests (`tests/cc/link_tests.sh`). It does
   not boot BRK or execute the libc tests.
-- `make check-in-system` boots QEMU and runs `/usr/bin/brktest all`;
+- `make check-in-system` boots QEMU and runs `/usr/bin/brk-test all`;
   `make cc-tests` boots and compiles/executes `tests/cc`.
-- Focused runs: `scripts/run-brktest.sh file.basic` (one guest case),
+- Focused runs: `scripts/run-brk-test.sh file.basic` (one guest case),
   `scripts/run-cc-tests.sh tests/cc/expr.c` (one cc fixture),
   `make host-tests`, `make cc-link-tests`.
 - Requires `riscv64-unknown-elf-*` (auto-detected; override
-  `CROSS_COMPILE=`) and `qemu-system-riscv64`. Rootfs builds also need
-  `brkfs` from `../brk-tools`, built automatically if missing.
+  `CROSS_COMPILE=`) and `qemu-system-riscv64`. Rootfs builds also need a
+  current `brkfs` from `../brk-tools` (with `ln` support); rebuild it with
+  `make -C ../brk-tools` if the image step reports a missing command.
 - Every build, including `make check`, stages UAPI headers from
   `$(KERNEL_ROOT)/include/uapi`; the kernel checkout is required.
 - Builds live in `build/<BUILD>` (`debug` default, `release`).
@@ -36,6 +37,9 @@ lists targets.
   `usr/bin/` -> `/usr/bin`. A command is `bin/foo.c` or `bin/foo/**/*.c`;
   the directory basename is the binary name, which must be unique across
   the three roots. Do not put non-command directories there.
+- `bin/` is reserved for simple single-file commands. Complex multi-file
+  programs live under `usr/bin/`; the rootfs adds conventional command
+  names as symlinks (for example `/bin/cc` and `/bin/sh`).
 - `usr/lib/libc` becomes `libc.a` (math included); `usr/lib/libcmdfw`
   becomes `libcmdfw.a`. Programs link `libcmdfw.a` before `libc.a`.
 - `usr/include` is the public header tree; POSIX wrappers compose
@@ -50,7 +54,7 @@ lists targets.
   Keep it separate from the static command path; `make rootfs` depends on
   these artifacts.
 - `vendor/lua-5.5.1` is a byte-for-byte upstream copy installed as
-  `/bin/lua`; never edit it. The build only skips `luac.c` and adds
+  `/usr/bin/lua`; never edit it. The build only skips `luac.c` and adds
   `CFLAGS_lua := -Wno-error`.
 
 ## Conventions
@@ -65,8 +69,9 @@ lists targets.
   characters, no trailing period.
 - `etc/shadow` hashes are committed test credentials, not secrets; do not
   add real passwords.
-- `bin/cc` is a limited on-target C compiler; keep `tests/cc` fixtures
-  inside the subset documented in `bin/cc/README.md`, update its
+- `usr/bin/brk-cc` is a limited on-target C compiler; keep `tests/cc`
+  fixtures inside the subset documented in `usr/bin/brk-cc/README.md`,
+  update its
   capability/limitation lists when behavior changes, and keep
   `tests/cc/README.md` outputs current. Hosted links are the default;
   `-ffreestanding` is only for raw-syscall fixtures. Treat

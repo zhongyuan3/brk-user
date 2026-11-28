@@ -55,6 +55,10 @@ fi
 	echo "${0##*/}: expected host tool: $BRKFS" >&2
 	exit 1
 }
+if ! "$BRKFS" ln --help >/dev/null 2>&1; then
+	echo "${0##*/}: brkfs does not support 'ln'; rebuild brk-tools" >&2
+	exit 1
+fi
 
 make -C "$USER_ROOT" KERNEL_ROOT="$KERNEL_ROOT" BUILD_ROOT="$BUILD_ROOT" \
 	BUILD="$BUILD" \
@@ -117,14 +121,22 @@ install_cmds bin /bin
 install_cmds sbin /sbin
 install_cmds usr/bin /usr/bin
 
-# The Lua interpreter is vendored under vendor/lua-5.5.1, organized by
-# origin rather than by install location; it installs under /bin like the
-# other user commands.
-"$BRKFS" cp --parents "$BIN_DIR/lua" "/bin/lua" "$IMG"
+# The real compiler and shell commands carry the brk- prefix and live in
+# /usr/bin.  Keep the conventional command names as symlinks so scripts,
+# shebang lines and existing documentation keep working.
+"$BRKFS" ln -s /usr/bin/brk-cc /bin/cc "$IMG"
+"$BRKFS" ln -s /usr/bin/brk-cpp /bin/cpp "$IMG"
+"$BRKFS" ln -s /usr/bin/brk-cc1 /bin/cc1 "$IMG"
+"$BRKFS" ln -s /usr/bin/brk-as /bin/as "$IMG"
+"$BRKFS" ln -s /usr/bin/brk-ld /bin/ld "$IMG"
+"$BRKFS" ln -s /usr/bin/brk-sh /bin/sh "$IMG"
 
-# `[` is a second name for the test command, as on classic Unix; ship it
-# as a copy of the test binary instead of a dedicated wrapper source.
-"$BRKFS" cp --parents "$BIN_DIR/test" "/bin/[" "$IMG"
+# `[` is a second name for the test command, as on classic Unix.
+"$BRKFS" ln -s /bin/test '/bin/[' "$IMG"
+
+# The Lua interpreter is vendored under vendor/lua-5.5.1, organized by
+# origin rather than by install location; it installs under /usr/bin.
+"$BRKFS" cp --parents "$BIN_DIR/lua" "/usr/bin/lua" "$IMG"
 
 if [[ -d $USER_ROOT/etc ]]; then
 	# Stage /etc through the build tree so packaging never mutates a

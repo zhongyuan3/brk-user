@@ -147,7 +147,7 @@ static int run_image(const char *path)
 
 static int exec_ok_status(void)
 {
-	int status = run_image("/tmp/brktest-exec");
+	int status = run_image("/tmp/brk-test-exec");
 
 	if (status < 0)
 		return test_fail_msg("exec: fork/wait failed");
@@ -158,7 +158,7 @@ static int exec_ok_status(void)
 
 static int exec_refused(void)
 {
-	int status = run_image("/tmp/brktest-exec");
+	int status = run_image("/tmp/brk-test-exec");
 
 	if (status < 0)
 		return test_fail_msg("exec: fork/wait failed");
@@ -178,7 +178,7 @@ static int case_static_exec(struct test_ctx *ctx)
 		 sizeof(exit42_code), sizeof(exit42_code), 0x1000);
 	memcpy(im.buf + CODE_OFF, exit42_code, sizeof(exit42_code));
 	if (img_write(&im, CODE_OFF + sizeof(exit42_code),
-		      "/tmp/brktest-exec"))
+		      "/tmp/brk-test-exec"))
 		return test_fail_msg("exec: cannot write image");
 	return exec_ok_status();
 }
@@ -195,7 +195,7 @@ static int case_gnu_stack_x(struct test_ctx *ctx)
 	img_phdr(&im, 1, PT_GNU_STACK, PF_R | PF_W | PF_X, 0, 0, 0, 0, 0);
 	memcpy(im.buf + CODE_OFF, exit42_code, sizeof(exit42_code));
 	if (img_write(&im, CODE_OFF + sizeof(exit42_code),
-		      "/tmp/brktest-exec"))
+		      "/tmp/brk-test-exec"))
 		return test_fail_msg("exec: cannot write image");
 	return exec_ok_status();
 }
@@ -231,7 +231,7 @@ static int case_pie_rela(struct test_ctx *ctx)
 	put64(rela + 8, R_RISCV_RELATIVE);
 	put64(rela + 16, 42);
 
-	if (img_write(&im, PIE_CODE_OFF + 0xe0, "/tmp/brktest-exec"))
+	if (img_write(&im, PIE_CODE_OFF + 0xe0, "/tmp/brk-test-exec"))
 		return test_fail_msg("exec: cannot write image");
 	return exec_ok_status();
 }
@@ -317,7 +317,7 @@ static int case_bad_magic(struct test_ctx *ctx)
 	im.buf[0] = 0x7e;
 	img_phdr(&im, 0, PT_LOAD, PF_R | PF_X, CODE_OFF, 0x10000,
 		 sizeof(exit42_code), sizeof(exit42_code), 0x1000);
-	if (img_write(&im, CODE_OFF + 16, "/tmp/brktest-exec"))
+	if (img_write(&im, CODE_OFF + 16, "/tmp/brk-test-exec"))
 		return test_fail_msg("exec: cannot write image");
 	return exec_refused();
 }
@@ -331,7 +331,7 @@ static int case_bad_class(struct test_ctx *ctx)
 	im.buf[4] = 1;			/* ELFCLASS32 */
 	img_phdr(&im, 0, PT_LOAD, PF_R | PF_X, CODE_OFF, 0x10000,
 		 sizeof(exit42_code), sizeof(exit42_code), 0x1000);
-	if (img_write(&im, CODE_OFF + 16, "/tmp/brktest-exec"))
+	if (img_write(&im, CODE_OFF + 16, "/tmp/brk-test-exec"))
 		return test_fail_msg("exec: cannot write image");
 	return exec_refused();
 }
@@ -345,7 +345,7 @@ static int case_bad_machine(struct test_ctx *ctx)
 	put16(im.buf + 18, EM_RISCV + 1);
 	img_phdr(&im, 0, PT_LOAD, PF_R | PF_X, CODE_OFF, 0x10000,
 		 sizeof(exit42_code), sizeof(exit42_code), 0x1000);
-	if (img_write(&im, CODE_OFF + 16, "/tmp/brktest-exec"))
+	if (img_write(&im, CODE_OFF + 16, "/tmp/brk-test-exec"))
 		return test_fail_msg("exec: cannot write image");
 	return exec_refused();
 }
@@ -359,7 +359,7 @@ static int case_bad_phentsize(struct test_ctx *ctx)
 	put16(im.buf + 54, 32);
 	img_phdr(&im, 0, PT_LOAD, PF_R | PF_X, CODE_OFF, 0x10000,
 		 sizeof(exit42_code), sizeof(exit42_code), 0x1000);
-	if (img_write(&im, CODE_OFF + 16, "/tmp/brktest-exec"))
+	if (img_write(&im, CODE_OFF + 16, "/tmp/brk-test-exec"))
 		return test_fail_msg("exec: cannot write image");
 	return exec_refused();
 }
@@ -372,7 +372,7 @@ static int case_soft_float(struct test_ctx *ctx)
 	img_ehdr(&im, ET_EXEC, 0x10000, 1, EF_RISCV_FLOAT_ABI_SOFT);
 	img_phdr(&im, 0, PT_LOAD, PF_R | PF_X, CODE_OFF, 0x10000,
 		 sizeof(exit42_code), sizeof(exit42_code), 0x1000);
-	if (img_write(&im, CODE_OFF + 16, "/tmp/brktest-exec"))
+	if (img_write(&im, CODE_OFF + 16, "/tmp/brk-test-exec"))
 		return test_fail_msg("exec: cannot write image");
 	return exec_refused();
 }
@@ -388,7 +388,7 @@ static int case_has_interp(struct test_ctx *ctx)
 	img_phdr(&im, 1, PT_INTERP, PF_R, CODE_OFF + 16, 0x20000, 4, 4, 1);
 	memcpy(im.buf + CODE_OFF, exit42_code, sizeof(exit42_code));
 	memcpy(im.buf + CODE_OFF + 16, "/li", 4);
-	if (img_write(&im, CODE_OFF + 20, "/tmp/brktest-exec"))
+	if (img_write(&im, CODE_OFF + 20, "/tmp/brk-test-exec"))
 		return test_fail_msg("exec: cannot write image");
 	/* must be refused, never silently executed bare */
 	return exec_refused();
@@ -404,7 +404,7 @@ static int case_overlap(struct test_ctx *ctx)
 		 0x2000, 0x1000);
 	img_phdr(&im, 1, PT_LOAD, PF_R | PF_W, CODE_OFF + 0x2000, 0x11000,
 		 0x100, 0x100, 0x1000);
-	if (img_write(&im, CODE_OFF + 0x2100, "/tmp/brktest-exec"))
+	if (img_write(&im, CODE_OFF + 0x2100, "/tmp/brk-test-exec"))
 		return test_fail_msg("exec: cannot write image");
 	return exec_refused();
 }
@@ -421,7 +421,7 @@ static int case_entry_not_x(struct test_ctx *ctx)
 	memcpy(im.buf + CODE_OFF + 0x1000, exit42_code,
 	       sizeof(exit42_code));
 	if (img_write(&im, CODE_OFF + 0x1000 + sizeof(exit42_code),
-		      "/tmp/brktest-exec"))
+		      "/tmp/brk-test-exec"))
 		return test_fail_msg("exec: cannot write image");
 	return exec_refused();
 }

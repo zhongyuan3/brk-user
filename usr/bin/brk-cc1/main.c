@@ -1,7 +1,7 @@
 #include "brkcc.h"
 
 /*
- * cc1: C front end and code generator.
+ * brk-cc1: C front end and code generator.
  *
  * Input is preprocessed C source (the output of cpp); output is RISC-V
  * assembly text.  The cc driver normally runs this component between cpp
@@ -45,13 +45,13 @@ int main(int argc, char **argv)
 			usage(argv[0]);
 			return 0;
 		} else if (argv[i][0] == '-') {
-			fprintf(stderr, "cc1: unknown option '%s'\n", argv[i]);
+			fprintf(stderr, "brk-cc1: unknown option '%s'\n", argv[i]);
 			usage(argv[0]);
 			return 2;
 		} else if (!input) {
 			input = argv[i];
 		} else {
-			fprintf(stderr, "cc1: multiple input files\n");
+			fprintf(stderr, "brk-cc1: multiple input files\n");
 			usage(argv[0]);
 			return 2;
 		}

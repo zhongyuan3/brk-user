@@ -1,6 +1,6 @@
 #!/bin/sh
 #
-# Host-side linker and object-format tests for bin/cc.
+# Host-side linker and object-format tests for usr/bin/brk-cc.
 #
 # Run after building the host compiler:
 #   make cc-host HOSTCC=gcc
@@ -178,8 +178,8 @@ fi
 # ------------------------------------------------------------------
 
 tools_dir=$(dirname "$CC")/cc-host-tools
-if [ -x "$tools_dir/cpp" ] && [ -x "$tools_dir/cc1" ] &&
-	[ -x "$tools_dir/as" ] && [ -x "$tools_dir/ld" ]; then
+if [ -x "$tools_dir/brk-cpp" ] && [ -x "$tools_dir/brk-cc1" ] &&
+	[ -x "$tools_dir/brk-as" ] && [ -x "$tools_dir/brk-ld" ]; then
 	cat >"$TMP/component.c" <<'COMPONENT_EOF'
 int component_value = 7;
 int main(void)
@@ -187,17 +187,17 @@ int main(void)
 	return component_value;
 }
 COMPONENT_EOF
-	if "$tools_dir/cpp" -I"$root/build/include" -I"$root/usr/include" \
+	if "$tools_dir/brk-cpp" -I"$root/build/include" -I"$root/usr/include" \
 		-o "$TMP/component.i" "$TMP/component.c" &&
-		"$tools_dir/cc1" -ffreestanding -o "$TMP/component.s" \
+		"$tools_dir/brk-cc1" -ffreestanding -o "$TMP/component.s" \
 			"$TMP/component.i" &&
-		"$tools_dir/as" -o "$TMP/component.o" \
+		"$tools_dir/brk-as" -o "$TMP/component.o" \
 			"$TMP/component.s" &&
-		"$tools_dir/ld" -ffreestanding -o "$TMP/component" \
+		"$tools_dir/brk-ld" -ffreestanding -o "$TMP/component" \
 			"$TMP/component.o"; then
-		note "standalone cpp/cc1/as/ld pipeline"
+		note "standalone brk-cpp/brk-cc1/brk-as/brk-ld pipeline"
 	else
-		fail "standalone cpp/cc1/as/ld pipeline"
+		fail "standalone brk-cpp/brk-cc1/brk-as/brk-ld pipeline"
 	fi
 	if run_cc "$TMP/component.c" -o "$TMP/component_direct" &&
 		cmp -s "$TMP/component" "$TMP/component_direct"; then

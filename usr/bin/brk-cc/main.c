@@ -3,19 +3,19 @@
 #include <sys/wait.h>
 
 /*
- * cc: compiler driver.
+ * brk-cc: compiler driver.
  *
  * The actual work is split into four components, following the classic
  * compiler pipeline:
  *
- *   cpp  C source          -> preprocessed C
- *   cc1  preprocessed C    -> RISC-V assembly
- *   as   assembly          -> ELF64 relocatable object
- *   ld   objects/archives  -> ELF executable
+ *   brk-cpp   C source          -> preprocessed C
+ *   brk-cc1   preprocessed C    -> RISC-V assembly
+ *   brk-as    assembly          -> ELF64 relocatable object
+ *   brk-ld    objects/archives  -> ELF executable
  *
- * cc only parses options, runs the stages in the right order and cleans up
- * temporary files.  Each component is a normal executable so it can also be
- * used on its own.
+ * brk-cc only parses options, runs the stages in the right order and cleans
+ * up temporary files.  Each component is a normal executable so it can also
+ * be used on its own.
  */
 
 struct args {
@@ -49,7 +49,7 @@ static char *dir_name(const char *path)
 	return xstrndup(path, (size_t)(slash - path));
 }
 
-static char program_path[1024];
+static char program_path[4096];
 static char **temp_files;
 static int ntemp_files;
 static bool verbose;
@@ -57,13 +57,13 @@ static bool keep_temps;
 
 static const char *tool_env(const char *name)
 {
-	if (!strcmp(name, "cpp"))
+	if (!strcmp(name, "brk-cpp"))
 		return getenv("BRK_CC_CPP");
-	if (!strcmp(name, "cc1"))
+	if (!strcmp(name, "brk-cc1"))
 		return getenv("BRK_CC1");
-	if (!strcmp(name, "as"))
+	if (!strcmp(name, "brk-as"))
 		return getenv("BRK_AS");
-	if (!strcmp(name, "ld"))
+	if (!strcmp(name, "brk-ld"))
 		return getenv("BRK_LD");
 	return NULL;
 }
@@ -134,7 +134,7 @@ static char *make_temp(const char *suffix)
 		tmp = "/tmp";
 	n = strlen(tmp) + 16;
 	path = xmalloc(n);
-	snprintf(path, n, "%s/cc.XXXXXX", tmp);
+	snprintf(path, n, "%s/brk-cc.XXXXXX", tmp);
 	if (mkstemp(path) < 0)
 		fatal("cannot create temporary file");
 	remember_temp(path);
@@ -170,7 +170,7 @@ static int run_tool(const char *name, struct args *a)
 
 	args_push(a, NULL);
 	if (verbose) {
-		fprintf(stderr, "cc:");
+		fprintf(stderr, "brk-cc:");
 		for (i = 0; i < a->n - 1; i++)
 			fprintf(stderr, " %s", a->v[i]);
 		fprintf(stderr, "\n");
@@ -259,7 +259,7 @@ static void run_cpp_all(struct driver *d)
 	int i;
 
 	args_init(&a);
-	args_push(&a, "cpp");
+	args_push(&a, "brk-cpp");
 	if (d->out_given) {
 		args_push(&a, "-o");
 		args_push(&a, d->out);
@@ -268,7 +268,7 @@ static void run_cpp_all(struct driver *d)
 		args_push(&a, d->cpp_opts.v[i]);
 	for (i = 0; i < d->ninputs; i++)
 		args_push(&a, d->inputs[i]);
-	run_or_die("cpp", &a);
+	run_or_die("brk-cpp", &a);
 	free(a.v);
 }
 
@@ -277,7 +277,7 @@ static int run_cpp(const char *input, const char *out, struct args *opts)
 	struct args a;
 
 	args_init(&a);
-	args_push(&a, "cpp");
+	args_push(&a, "brk-cpp");
 	if (out) {
 		args_push(&a, "-o");
 		args_push(&a, out);
@@ -285,7 +285,7 @@ static int run_cpp(const char *input, const char *out, struct args *opts)
 	for (int i = 0; i < opts->n; i++)
 		args_push(&a, opts->v[i]);
 	args_push(&a, input);
-	run_or_die("cpp", &a);
+	run_or_die("brk-cpp", &a);
 	free(a.v);
 	return 0;
 }
@@ -295,12 +295,12 @@ static int run_cc1(const char *input, const char *out, bool hosted)
 	struct args a;
 
 	args_init(&a);
-	args_push(&a, "cc1");
+	args_push(&a, "brk-cc1");
 	args_push(&a, "-o");
 	args_push(&a, out);
 	args_push(&a, hosted ? "-fhosted" : "-ffreestanding");
 	args_push(&a, input);
-	run_or_die("cc1", &a);
+	run_or_die("brk-cc1", &a);
 	free(a.v);
 	return 0;
 }
@@ -310,13 +310,13 @@ static int run_as(const char *input, const char *out, bool cco2)
 	struct args a;
 
 	args_init(&a);
-	args_push(&a, "as");
+	args_push(&a, "brk-as");
 	args_push(&a, "-o");
 	args_push(&a, out);
 	if (cco2)
 		args_push(&a, "--cco2-object");
 	args_push(&a, input);
-	run_or_die("as", &a);
+	run_or_die("brk-as", &a);
 	free(a.v);
 	return 0;
 }
@@ -422,7 +422,7 @@ static void link_inputs(struct driver *d, const char *out)
 	add_default_libraries(d);
 
 	args_init(&a);
-	args_push(&a, "ld");
+	args_push(&a, "brk-ld");
 	args_push(&a, "-o");
 	args_push(&a, out);
 	args_push(&a, d->hosted ? "-fhosted" : "-ffreestanding");
@@ -436,7 +436,7 @@ static void link_inputs(struct driver *d, const char *out)
 	}
 	for (i = 0; i < nobjs; i++)
 		args_push(&a, objs[i]);
-	run_or_die("ld", &a);
+	run_or_die("brk-ld", &a);
 	free(a.v);
 	free(objs);
 }
@@ -449,7 +449,16 @@ int main(int argc, char **argv)
 	memset(&d, 0, sizeof(d));
 	d.hosted = true;
 	d.out = "a.out";
-	snprintf(program_path, sizeof(program_path), "%s", argv[0]);
+	{
+		char resolved[4096];
+
+		if (realpath(argv[0], resolved))
+			snprintf(program_path, sizeof(program_path), "%s",
+				 resolved);
+		else
+			snprintf(program_path, sizeof(program_path), "%s",
+				 argv[0]);
+	}
 
 	for (i = 1; i < argc; i++) {
 		if (!strcmp(argv[i], "-o")) {
