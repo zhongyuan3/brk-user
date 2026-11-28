@@ -80,6 +80,12 @@ int main(int argc, char *argv[])
 		free_editor(&ed);
 		return CMDFW_EXIT_FAIL;
 	}
+	if (enter_alt_screen()) {
+		cmdfw_error("cannot enter alternate screen");
+		restore_terminal();
+		free_editor(&ed);
+		return CMDFW_EXIT_FAIL;
+	}
 
 	signal(SIGWINCH, on_winch);
 	signal(SIGTERM, on_fatal);

@@ -999,13 +999,32 @@ static void get_winsize(struct editor *ed)
 		ed->cols = 20;
 }
 
+static volatile int alt_screen_active;
+
+static int enter_alt_screen(void)
+{
+	static const char enter[] = "\033[?1049h\033[H\033[2J";
+
+	if (write_all(STDOUT_FILENO, enter, sizeof(enter) - 1))
+		return -1;
+	alt_screen_active = 1;
+	return 0;
+}
+
 static void restore_terminal(void)
 {
+	static const char leave[] = "\033[?1049l";
 	static const char show[] = "\033[?25h\033[0m\r\n";
+	int had_alt = alt_screen_active;
 
+	if (had_alt) {
+		(void)write_all(STDOUT_FILENO, leave, sizeof(leave) - 1);
+		alt_screen_active = 0;
+	}
 	if (!termios_saved)
 		return;
-	(void)write_all(STDOUT_FILENO, show, sizeof(show) - 1);
+	(void)write_all(STDOUT_FILENO, show, had_alt ? sizeof(show) - 3 :
+		       sizeof(show) - 1);
 	(void)ioctl(STDIN_FILENO, TCSETS, &saved_termios);
 	termios_saved = 0;
 }
@@ -1102,6 +1121,12 @@ int main(int argc, char *argv[])
 
 	if (set_raw_mode()) {
 		cmdfw_error("standard input is not a terminal");
+		free_editor(&ed);
+		return CMDFW_EXIT_FAIL;
+	}
+	if (enter_alt_screen()) {
+		cmdfw_error("cannot enter alternate screen");
+		restore_terminal();
 		free_editor(&ed);
 		return CMDFW_EXIT_FAIL;
 	}

@@ -176,6 +176,7 @@ int save_file(struct ved_editor *ed);
 /* ---- terminal/output ---- */
 int write_all(int fd, const char *buf, size_t len);
 void get_winsize(struct ved_editor *ed);
+int enter_alt_screen(void);
 void restore_terminal(void);
 void on_winch(int sig);
 void on_fatal(int sig);
