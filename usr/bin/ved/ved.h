@@ -146,7 +146,13 @@ struct ved_command {
 	void (*run)(struct ved_editor *ed);
 };
 
+struct ved_key_binding {
+	unsigned char key;
+	enum ved_command_id cmd;
+};
+
 extern const struct ved_command ved_commands[];
+const struct ved_key_binding *ved_keymap_lookup(unsigned char key);
 
 extern struct termios saved_termios;
 extern volatile int termios_saved;
