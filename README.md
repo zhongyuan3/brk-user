@@ -48,9 +48,9 @@ command directory into a single executable named after that directory.
 `/usr/bin/edit` is the small, dependency-free editor: cursor movement,
 insertion, deletion, save and quit, without syntax highlighting.
 
-`/usr/bin/ved` is the richer visual editor.  It adds syntax highlighting,
-line numbers, find/replace, undo/redo, marks with copy/cut/paste,
-go-to-line, and a help screen.  Press `F1` inside `ved` for the key list.
+`/usr/bin/ved` is the richer visual editor.  It adds syntax highlighting
+(C/C++/assembly, shell, and Lua), line numbers, find/replace, undo/redo,
+marks with copy/cut/paste, go-to-line, and a help screen.  Press `F1` inside `ved` for the key list.
 
 ## Requirements
 
