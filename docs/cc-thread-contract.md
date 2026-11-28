@@ -65,8 +65,9 @@ component.
 | `link` | `usr/lib/libbrkcc/link.c`, `usr/lib/libbrkcc/obj.c` | `tests/cc/link_*.c` |
 | `coord` | `usr/include/libbrkcc.h`, `usr/bin/brk-cc/main.c`, `Makefile`, `usr/bin/brk-cc/README.md`, `docs/**`, `tests/cc/README.md`, shared test fixtures | everything |
 
-`usr/include/libbrkcc.h` is the shared ABI.  Only the coordinator edits it.  If a
-thread needs a new field or helper, it must:
+`usr/include/libbrkcc.h` is the shared ABI.  Public types, functions and
+global variables use the `brkcc_` prefix; enum constants use `BRKCC_`.  Only
+the coordinator edits it.  If a thread needs a new field or helper, it must:
 
 1. state the exact declaration and why it is needed in its handoff report;
 2. avoid adding it locally to the header;

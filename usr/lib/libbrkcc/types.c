@@ -1,28 +1,28 @@
 #include <libbrkcc.h>
 
-struct type *ty_void;
-struct type *ty_char;
-struct type *ty_schar;
-struct type *ty_short;
-struct type *ty_ushort;
-struct type *ty_int;
-struct type *ty_uint;
-struct type *ty_long;
-struct type *ty_ulong;
-struct type *ty_float;
-struct type *ty_double;
+struct brkcc_type *brkcc_ty_void;
+struct brkcc_type *brkcc_ty_char;
+struct brkcc_type *brkcc_ty_schar;
+struct brkcc_type *brkcc_ty_short;
+struct brkcc_type *brkcc_ty_ushort;
+struct brkcc_type *brkcc_ty_int;
+struct brkcc_type *brkcc_ty_uint;
+struct brkcc_type *brkcc_ty_long;
+struct brkcc_type *brkcc_ty_ulong;
+struct brkcc_type *brkcc_ty_float;
+struct brkcc_type *brkcc_ty_double;
 
-struct obj *globals;
-struct sym *syms;
-struct sym *sym_tail;
-int unit_id;
+struct brkcc_obj *brkcc_globals;
+struct brkcc_sym *brkcc_syms;
+struct brkcc_sym *brkcc_sym_tail;
+int brkcc_unit_id;
 
-struct scope *scope;
-int locals_size;
+struct brkcc_scope *brkcc_scope;
+int brkcc_locals_size;
 
-struct type *new_type(int kind, int size, int align, bool uns)
+struct brkcc_type *brkcc_new_type(int kind, int size, int align, bool uns)
 {
-	struct type *t = xcalloc(1, sizeof(*t));
+	struct brkcc_type *t = brkcc_xcalloc(1, sizeof(*t));
 
 	t->kind = kind;
 	t->size = size;
@@ -33,17 +33,17 @@ struct type *new_type(int kind, int size, int align, bool uns)
 	return t;
 }
 
-struct type *ty_ptr(struct type *base)
+struct brkcc_type *brkcc_ty_ptr(struct brkcc_type *base)
 {
-	struct type *t = new_type(TY_PTR, 8, 8, true);
+	struct brkcc_type *t = brkcc_new_type(BRKCC_TY_PTR, 8, 8, true);
 
 	t->base = base;
 	return t;
 }
 
-struct type *ty_array(struct type *base, int len)
+struct brkcc_type *brkcc_ty_array(struct brkcc_type *base, int len)
 {
-	struct type *t = new_type(TY_ARRAY, 0, base->align, false);
+	struct brkcc_type *t = brkcc_new_type(BRKCC_TY_ARRAY, 0, base->align, false);
 
 	t->base = base;
 	t->array_len = len;
@@ -52,10 +52,10 @@ struct type *ty_array(struct type *base, int len)
 	return t;
 }
 
-struct type *ty_func(struct type *ret, struct param *params, int n,
+struct brkcc_type *brkcc_ty_func(struct brkcc_type *ret, struct brkcc_param *params, int n,
 		     bool variadic)
 {
-	struct type *t = new_type(TY_FUNC, 8, 8, false);
+	struct brkcc_type *t = brkcc_new_type(BRKCC_TY_FUNC, 8, 8, false);
 
 	t->base = ret;
 	t->params = params;
@@ -64,113 +64,113 @@ struct type *ty_func(struct type *ret, struct param *params, int n,
 	return t;
 }
 
-struct type *new_aggregate_type(int kind, const char *tag)
+struct brkcc_type *brkcc_new_aggregate_type(int kind, const char *tag)
 {
-	struct type *t = new_type(kind, 0, 1, false);
+	struct brkcc_type *t = brkcc_new_type(kind, 0, 1, false);
 
 	t->is_complete = false;
-	t->tag = tag ? xstrdup(tag) : NULL;
+	t->tag = tag ? brkcc_xstrdup(tag) : NULL;
 	return t;
 }
 
-void init_types(void)
+void brkcc_init_types(void)
 {
-	ty_void = new_type(TY_VOID, 1, 1, false);
-	ty_char = new_type(TY_CHAR, 1, 1, true);
-	ty_schar = new_type(TY_CHAR, 1, 1, false);
-	ty_short = new_type(TY_SHORT, 2, 2, false);
-	ty_ushort = new_type(TY_SHORT, 2, 2, true);
-	ty_int = new_type(TY_INT, 4, 4, false);
-	ty_uint = new_type(TY_INT, 4, 4, true);
-	ty_long = new_type(TY_LONG, 8, 8, false);
-	ty_ulong = new_type(TY_LONG, 8, 8, true);
-	ty_float = new_type(TY_FLOAT, 4, 4, false);
-	ty_double = new_type(TY_DOUBLE, 8, 8, false);
+	brkcc_ty_void = brkcc_new_type(BRKCC_TY_VOID, 1, 1, false);
+	brkcc_ty_char = brkcc_new_type(BRKCC_TY_CHAR, 1, 1, true);
+	brkcc_ty_schar = brkcc_new_type(BRKCC_TY_CHAR, 1, 1, false);
+	brkcc_ty_short = brkcc_new_type(BRKCC_TY_SHORT, 2, 2, false);
+	brkcc_ty_ushort = brkcc_new_type(BRKCC_TY_SHORT, 2, 2, true);
+	brkcc_ty_int = brkcc_new_type(BRKCC_TY_INT, 4, 4, false);
+	brkcc_ty_uint = brkcc_new_type(BRKCC_TY_INT, 4, 4, true);
+	brkcc_ty_long = brkcc_new_type(BRKCC_TY_LONG, 8, 8, false);
+	brkcc_ty_ulong = brkcc_new_type(BRKCC_TY_LONG, 8, 8, true);
+	brkcc_ty_float = brkcc_new_type(BRKCC_TY_FLOAT, 4, 4, false);
+	brkcc_ty_double = brkcc_new_type(BRKCC_TY_DOUBLE, 8, 8, false);
 }
 
-bool is_integer(struct type *t)
+bool brkcc_is_integer(struct brkcc_type *t)
 {
-	return t->kind == TY_CHAR || t->kind == TY_SHORT || t->kind == TY_INT ||
-	       t->kind == TY_LONG;
+	return t->kind == BRKCC_TY_CHAR || t->kind == BRKCC_TY_SHORT || t->kind == BRKCC_TY_INT ||
+	       t->kind == BRKCC_TY_LONG;
 }
 
-bool is_float(struct type *t)
+bool brkcc_is_float(struct brkcc_type *t)
 {
-	return t->kind == TY_FLOAT || t->kind == TY_DOUBLE;
+	return t->kind == BRKCC_TY_FLOAT || t->kind == BRKCC_TY_DOUBLE;
 }
 
-bool is_arith(struct type *t)
+bool brkcc_is_arith(struct brkcc_type *t)
 {
-	return is_integer(t) || is_float(t);
+	return brkcc_is_integer(t) || brkcc_is_float(t);
 }
 
-bool is_ptr_like(struct type *t)
+bool brkcc_is_ptr_like(struct brkcc_type *t)
 {
-	return t->kind == TY_PTR || t->kind == TY_ARRAY;
+	return t->kind == BRKCC_TY_PTR || t->kind == BRKCC_TY_ARRAY;
 }
 
-bool is_aggregate(struct type *t)
+bool brkcc_is_aggregate(struct brkcc_type *t)
 {
-	return t->kind == TY_STRUCT || t->kind == TY_UNION;
+	return t->kind == BRKCC_TY_STRUCT || t->kind == BRKCC_TY_UNION;
 }
 
-bool is_scalar(struct type *t)
+bool brkcc_is_scalar(struct brkcc_type *t)
 {
-	return is_integer(t) || is_float(t) || t->kind == TY_PTR;
+	return brkcc_is_integer(t) || brkcc_is_float(t) || t->kind == BRKCC_TY_PTR;
 }
 
-struct type *decay(struct type *t)
+struct brkcc_type *brkcc_decay(struct brkcc_type *t)
 {
-	if (t->kind == TY_ARRAY)
-		return ty_ptr(t->base);
-	if (t->kind == TY_FUNC)
-		return ty_ptr(t);
+	if (t->kind == BRKCC_TY_ARRAY)
+		return brkcc_ty_ptr(t->base);
+	if (t->kind == BRKCC_TY_FUNC)
+		return brkcc_ty_ptr(t);
 	return t;
 }
 
-struct node *new_node(int kind)
+struct brkcc_node *brkcc_new_node(int kind)
 {
-	struct node *n = xcalloc(1, sizeof(*n));
+	struct brkcc_node *n = brkcc_xcalloc(1, sizeof(*n));
 
 	n->kind = kind;
 	return n;
 }
 
-struct node *new_num(long val)
+struct brkcc_node *brkcc_new_num(long val)
 {
-	struct node *n = new_node(ND_NUM);
+	struct brkcc_node *n = brkcc_new_node(BRKCC_ND_NUM);
 
 	n->val = val;
-	n->ty = (val >= -2147483648L && val <= 2147483647L) ? ty_int : ty_long;
+	n->ty = (val >= -2147483648L && val <= 2147483647L) ? brkcc_ty_int : brkcc_ty_long;
 	return n;
 }
 
-struct node *new_float(double val, struct type *ty)
+struct brkcc_node *brkcc_new_float(double val, struct brkcc_type *ty)
 {
-	struct node *n = new_node(ND_FLOAT);
+	struct brkcc_node *n = brkcc_new_node(BRKCC_ND_FLOAT);
 
 	n->fval = val;
 	n->ty = ty;
 	return n;
 }
 
-struct sym *new_sym(const char *name, int sec, int size, int align)
+struct brkcc_sym *brkcc_new_sym(const char *name, int sec, int size, int align)
 {
-	struct sym *s = xcalloc(1, sizeof(*s));
+	struct brkcc_sym *s = brkcc_xcalloc(1, sizeof(*s));
 
-	s->name = xstrdup(name);
+	s->name = brkcc_xstrdup(name);
 	s->sec = sec;
 	s->size = size;
 	s->align = align ? align : 1;
-	if (sym_tail)
-		sym_tail->next = s;
+	if (brkcc_sym_tail)
+		brkcc_sym_tail->next = s;
 	else
-		syms = s;
-	sym_tail = s;
+		brkcc_syms = s;
+	brkcc_sym_tail = s;
 	return s;
 }
 
-void make_local_sym(struct sym *s)
+void brkcc_make_local_sym(struct brkcc_sym *s)
 {
 	char *p;
 	size_t n;
@@ -179,54 +179,54 @@ void make_local_sym(struct sym *s)
 		return;
 	s->is_static = true;
 	n = strlen(s->name) + 40;
-	p = xmalloc(n);
-	snprintf(p, n, "%s.__u%d", s->name, unit_id);
+	p = brkcc_xmalloc(n);
+	snprintf(p, n, "%s.__u%d", s->name, brkcc_unit_id);
 	free(s->name);
 	s->name = p;
 }
 
-struct obj *find_global(const char *name)
+struct brkcc_obj *brkcc_find_global(const char *name)
 {
-	struct obj *o;
+	struct brkcc_obj *o;
 
-	for (o = globals; o; o = o->next) {
+	for (o = brkcc_globals; o; o = o->next) {
 		if (!strcmp(o->name, name))
 			return o;
 	}
 	return NULL;
 }
 
-struct obj *new_global(const char *name, struct type *ty)
+struct brkcc_obj *brkcc_new_global(const char *name, struct brkcc_type *ty)
 {
-	struct obj *o = xcalloc(1, sizeof(*o));
+	struct brkcc_obj *o = brkcc_xcalloc(1, sizeof(*o));
 
-	o->name = xstrdup(name);
+	o->name = brkcc_xstrdup(name);
 	o->ty = ty;
-	o->next = globals;
-	globals = o;
+	o->next = brkcc_globals;
+	brkcc_globals = o;
 	return o;
 }
 
-void enter_scope(void)
+void brkcc_enter_scope(void)
 {
-	struct scope *s = xcalloc(1, sizeof(*s));
+	struct brkcc_scope *s = brkcc_xcalloc(1, sizeof(*s));
 
-	s->parent = scope;
-	scope = s;
+	s->parent = brkcc_scope;
+	brkcc_scope = s;
 }
 
-void leave_scope(void)
+void brkcc_leave_scope(void)
 {
-	if (scope)
-		scope = scope->parent;
+	if (brkcc_scope)
+		brkcc_scope = brkcc_scope->parent;
 }
 
-struct obj *find_local(const char *name)
+struct brkcc_obj *brkcc_find_local(const char *name)
 {
-	struct scope *s;
+	struct brkcc_scope *s;
 
-	for (s = scope; s; s = s->parent) {
-		struct obj *o;
+	for (s = brkcc_scope; s; s = s->parent) {
+		struct brkcc_obj *o;
 
 		for (o = s->vars; o; o = o->next) {
 			if (!strcmp(o->name, name))
@@ -236,30 +236,30 @@ struct obj *find_local(const char *name)
 	return NULL;
 }
 
-struct obj *new_local(const char *name, struct type *ty, bool is_param,
+struct brkcc_obj *brkcc_new_local(const char *name, struct brkcc_type *ty, bool is_param,
 		      int param_index)
 {
-	struct obj *o = xcalloc(1, sizeof(*o));
+	struct brkcc_obj *o = brkcc_xcalloc(1, sizeof(*o));
 	int alloc;
 
 	if (ty->size <= 0)
-		fatal("incomplete type for local '%s'", name);
-	alloc = ty->size > 8 ? align_to(ty->size, 8) : 8;
-	locals_size += alloc;
-	o->name = xstrdup(name);
+		brkcc_fatal("incomplete type for local '%s'", name);
+	alloc = ty->size > 8 ? brkcc_align_to(ty->size, 8) : 8;
+	brkcc_locals_size += alloc;
+	o->name = brkcc_xstrdup(name);
 	o->ty = ty;
 	o->is_local = true;
 	o->is_param = is_param;
 	o->param_index = param_index;
-	o->offset = locals_size;
-	o->next = scope->vars;
-	scope->vars = o;
+	o->offset = brkcc_locals_size;
+	o->next = brkcc_scope->vars;
+	brkcc_scope->vars = o;
 	return o;
 }
 
-struct node *new_var_node(struct obj *var)
+struct brkcc_node *brkcc_new_var_node(struct brkcc_obj *var)
 {
-	struct node *n = new_node(ND_VAR);
+	struct brkcc_node *n = brkcc_new_node(BRKCC_ND_VAR);
 
 	n->var = var;
 	n->ty = var->ty;

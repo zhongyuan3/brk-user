@@ -1,7 +1,7 @@
 #include <libbrkcc.h>
 
-struct token *tokens;
-int ntokens;
+struct brkcc_token *brkcc_tokens;
+int brkcc_ntokens;
 static int token_cap;
 static const char *lex_src;
 static int lex_pos;
@@ -37,11 +37,11 @@ static int advancec(void)
 
 static void push_token(int kind, char *text, long val, int line, int col)
 {
-	struct token t;
+	struct brkcc_token t;
 
-	if (ntokens == token_cap) {
+	if (brkcc_ntokens == token_cap) {
 		token_cap = token_cap ? token_cap * 2 : 256;
-		tokens = xrealloc(tokens, (size_t)token_cap * sizeof(*tokens));
+		brkcc_tokens = brkcc_xrealloc(brkcc_tokens, (size_t)token_cap * sizeof(*brkcc_tokens));
 	}
 	memset(&t, 0, sizeof(t));
 	t.kind = kind;
@@ -49,7 +49,7 @@ static void push_token(int kind, char *text, long val, int line, int col)
 	t.val = val;
 	t.line = line;
 	t.col = col;
-	tokens[ntokens++] = t;
+	brkcc_tokens[brkcc_ntokens++] = t;
 }
 
 static int hexval(int c)
@@ -103,7 +103,7 @@ static int read_escape(void)
 			n++;
 		}
 		if (n == 0)
-			fatal("%d:%d: invalid hex escape", lex_line, lex_col);
+			brkcc_fatal("%d:%d: invalid hex escape", lex_line, lex_col);
 		return v & 0xff;
 	}
 	default:
@@ -125,27 +125,27 @@ static void lex_string(void)
 {
 	int line = lex_line;
 	int col = lex_col;
-	struct buf b;
+	struct brkcc_buf b;
 	char *raw;
 
 	advancec(); /* opening quote */
-	buf_init(&b);
+	brkcc_buf_init(&b);
 	for (;;) {
 		int c = advancec();
 
 		if (c < 0 || c == '\n')
-			fatal("%d:%d: unterminated string literal", line, col);
+			brkcc_fatal("%d:%d: unterminated string literal", line, col);
 		if (c == '"')
 			break;
 		if (c == '\\')
 			c = read_escape();
-		buf_byte(&b, c);
+		brkcc_buf_byte(&b, c);
 	}
-	buf_byte(&b, 0);
-	raw = xstrndup((const char *)b.data, (size_t)b.len);
-	push_token(TK_STR, raw, 0, line, col);
-	tokens[ntokens - 1].str = (unsigned char *)raw;
-	tokens[ntokens - 1].str_len = b.len;
+	brkcc_buf_byte(&b, 0);
+	raw = brkcc_xstrndup((const char *)b.data, (size_t)b.len);
+	push_token(BRKCC_TK_STR, raw, 0, line, col);
+	brkcc_tokens[brkcc_ntokens - 1].str = (unsigned char *)raw;
+	brkcc_tokens[brkcc_ntokens - 1].str_len = b.len;
 	free(b.data);
 }
 
@@ -157,7 +157,7 @@ static void lex_char(void)
 
 	advancec(); /* opening quote */
 	if (peekc() < 0)
-		fatal("%d:%d: unterminated character literal", line, col);
+		brkcc_fatal("%d:%d: unterminated character literal", line, col);
 	if (peekc() == '\\') {
 		advancec(); /* consume the backslash */
 		c = read_escape();
@@ -165,8 +165,8 @@ static void lex_char(void)
 		c = advancec();
 	}
 	if (advancec() != '\'')
-		fatal("%d:%d: malformed character literal", line, col);
-	push_token(TK_NUM, xstrdup("0"), (long)(unsigned char)c, line, col);
+		brkcc_fatal("%d:%d: malformed character literal", line, col);
+	push_token(BRKCC_TK_NUM, brkcc_xstrdup("0"), (long)(unsigned char)c, line, col);
 }
 
 /*
@@ -229,11 +229,11 @@ static long lex_float(void)
 		advancec();
 	}
 
-	if (peekc() == '.' || starts_ident(peekc()) ||
+	if (peekc() == '.' || brkcc_starts_ident(peekc()) ||
 	    (peekc() >= '0' && peekc() <= '9'))
-		fatal("%d:%d: malformed floating literal", line, col);
+		brkcc_fatal("%d:%d: malformed floating literal", line, col);
 
-	text = xstrndup(lex_src + start, (size_t)(lex_pos - start));
+	text = brkcc_xstrndup(lex_src + start, (size_t)(lex_pos - start));
 	v = strtod(text, &end);
 	if (end == text ||
 	    end != text + (size_t)(lex_pos - start) - (size_t)suffix) {
@@ -243,11 +243,11 @@ static long lex_float(void)
 		 * before it is malformed.
 		 */
 		free(text);
-		fatal("%d:%d: malformed floating literal", line, col);
+		brkcc_fatal("%d:%d: malformed floating literal", line, col);
 	}
-	push_token(TK_FLOAT, text, 0, line, col);
-	tokens[ntokens - 1].fval = v;
-	tokens[ntokens - 1].is_float32 = is32;
+	push_token(BRKCC_TK_FLOAT, text, 0, line, col);
+	brkcc_tokens[brkcc_ntokens - 1].fval = v;
+	brkcc_tokens[brkcc_ntokens - 1].is_float32 = is32;
 	return 0;
 }
 
@@ -277,26 +277,26 @@ static long lex_number(void)
 			int d = advancec() - '0';
 
 			if (d >= base)
-				fatal("%d:%d: invalid digit", line, col);
+				brkcc_fatal("%d:%d: invalid digit", line, col);
 			v = v * (unsigned long)base + (unsigned long)d;
 		}
 	}
 	while (peekc() == 'u' || peekc() == 'U' || peekc() == 'l' ||
 	       peekc() == 'L')
 		advancec();
-	push_token(TK_NUM, xstrndup(lex_src + start, (size_t)(lex_pos - start)),
+	push_token(BRKCC_TK_NUM, brkcc_xstrndup(lex_src + start, (size_t)(lex_pos - start)),
 		   (long)v, line, col);
 	return (long)v;
 }
 
-bool starts_ident(int c)
+bool brkcc_starts_ident(int c)
 {
 	return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_';
 }
 
-bool is_ident_char(int c)
+bool brkcc_is_ident_char(int c)
 {
-	return starts_ident(c) || (c >= '0' && c <= '9');
+	return brkcc_starts_ident(c) || (c >= '0' && c <= '9');
 }
 
 static void lex_ident(void)
@@ -305,10 +305,10 @@ static void lex_ident(void)
 	int col = lex_col;
 	int start = lex_pos;
 
-	while (is_ident_char(peekc()))
+	while (brkcc_is_ident_char(peekc()))
 		advancec();
-	push_token(TK_IDENT,
-		   xstrndup(lex_src + start, (size_t)(lex_pos - start)), 0,
+	push_token(BRKCC_TK_IDENT,
+		   brkcc_xstrndup(lex_src + start, (size_t)(lex_pos - start)), 0,
 		   line, col);
 }
 
@@ -330,23 +330,23 @@ static bool lex_operator(void)
 		    !strncmp(lex_src + lex_pos, multi_ops[i], n)) {
 			lex_pos += (int)n;
 			lex_col += (int)n;
-			push_token(TK_PUNCT, xstrdup(multi_ops[i]), 0, line,
+			push_token(BRKCC_TK_PUNCT, brkcc_xstrdup(multi_ops[i]), 0, line,
 				   col);
 			return true;
 		}
 	}
 	if (strchr("+-*/%(){}[];,.<>=!~&|^?:", peekc())) {
-		char *s = xmalloc(2);
+		char *s = brkcc_xmalloc(2);
 
 		s[0] = (char)advancec();
 		s[1] = '\0';
-		push_token(TK_PUNCT, s, 0, line, col);
+		push_token(BRKCC_TK_PUNCT, s, 0, line, col);
 		return true;
 	}
 	return false;
 }
 
-void lex_all(const char *src, int len)
+void brkcc_lex_all(const char *src, int len)
 {
 	lex_src = src;
 	lex_pos = 0;
@@ -376,7 +376,7 @@ void lex_all(const char *src, int len)
 			advancec();
 			while (!(peekc() == '*' && peekc2() == '/')) {
 				if (peekc() < 0)
-					fatal("%d:%d: unterminated comment",
+					brkcc_fatal("%d:%d: unterminated comment",
 					      line, col);
 				advancec();
 			}
@@ -385,9 +385,9 @@ void lex_all(const char *src, int len)
 			continue;
 		}
 		if (c == '#')
-			fatal("%d:%d: preprocessor directives are not supported",
+			brkcc_fatal("%d:%d: preprocessor directives are not supported",
 			      lex_line, lex_col);
-		if (starts_ident(c)) {
+		if (brkcc_starts_ident(c)) {
 			lex_ident();
 			continue;
 		}
@@ -409,12 +409,12 @@ void lex_all(const char *src, int len)
 		}
 		if (lex_operator())
 			continue;
-		fatal("%d:%d: unexpected character '%c'", lex_line, lex_col, c);
+		brkcc_fatal("%d:%d: unexpected character '%c'", lex_line, lex_col, c);
 	}
-	push_token(TK_EOF, xstrdup(""), 0, lex_line, lex_col);
+	push_token(BRKCC_TK_EOF, brkcc_xstrdup(""), 0, lex_line, lex_col);
 }
 
-void reset_lexer_state(void)
+void brkcc_reset_lexer_state(void)
 {
-	ntokens = 0;
+	brkcc_ntokens = 0;
 }

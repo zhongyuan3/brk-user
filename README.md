@@ -231,7 +231,8 @@ guest boot.
 See [`tests/cc/README.md`](tests/cc/README.md) for the full list and expected
 outputs.  The compiler is split into the `brk-cpp`, `brk-cc1`, `brk-as` and
 `brk-ld` stage executables with `brk-cc` as the driver; `/bin/cc` and the
-other conventional names are symlinks.  The implementation is documented in
+other conventional names are symlinks.  The public compiler-core header
+uses the `brkcc_`/`BRKCC_` namespace.  The implementation is documented in
 [`usr/bin/brk-cc/README.md`](usr/bin/brk-cc/README.md).
 
 ### libc tests

@@ -18,7 +18,7 @@
 static unsigned int obj_u32(int v, const char *what)
 {
 	if (v < 0)
-		fatal("internal error: %s is negative", what);
+		brkcc_fatal("internal error: %s is negative", what);
 	return (unsigned int)v;
 }
 
@@ -27,19 +27,19 @@ static unsigned int obj_name_len(const char *name)
 	size_t n;
 
 	if (!name)
-		fatal("internal error: symbol without a name");
+		brkcc_fatal("internal error: symbol without a name");
 	n = strlen(name);
 	if (n > (size_t)INT_MAX)
-		fatal("internal error: symbol name too long");
+		brkcc_fatal("internal error: symbol name too long");
 	return (unsigned int)n;
 }
 
-static void obj_append(struct buf *b, const void *p, int n)
+static void obj_append(struct brkcc_buf *b, const void *p, int n)
 {
 	if (n < 0 || b->len < 0 || b->len > OBJ_MAX_BYTES ||
 	    n > OBJ_MAX_BYTES - b->len)
-		fatal("object file too large");
-	buf_grow(b, n);
+		brkcc_fatal("object file too large");
+	brkcc_buf_grow(b, n);
 	if (n)
 		memcpy(b->data + b->len, p, (size_t)n);
 	b->len += n;
@@ -53,19 +53,19 @@ static void write_file_bytes(const char *path, const unsigned char *buf,
 
 	fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, mode);
 	if (fd < 0)
-		fatal("cannot open '%s'", path);
+		brkcc_fatal("cannot open '%s'", path);
 	while (off < len) {
 		ssize_t n = write(fd, buf + off, (size_t)(len - off));
 
 		if (n <= 0)
-			fatal("write failed");
+			brkcc_fatal("write failed");
 		off += (int)n;
 	}
 	close(fd);
 	chmod(path, mode);
 }
 
-static int sym_index(struct sym **arr, int n, struct sym *s)
+static int sym_index(struct brkcc_sym **arr, int n, struct brkcc_sym *s)
 {
 	int i;
 
@@ -73,109 +73,109 @@ static int sym_index(struct sym **arr, int n, struct sym *s)
 		if (arr[i] == s)
 			return i;
 	}
-	fatal("internal error: object relocation target is not in symbol table");
+	brkcc_fatal("internal error: object relocation target is not in symbol table");
 	return 0;
 }
 
-void write_object(const char *path, struct unit *u)
+void brkcc_write_object(const char *path, struct brkcc_unit *u)
 {
-	struct buf b;
-	struct sym **arr;
-	struct sym *s;
-	struct reloc *r;
+	struct brkcc_buf b;
+	struct brkcc_sym **arr;
+	struct brkcc_sym *s;
+	struct brkcc_reloc *r;
 	int nsyms = 0;
 	int ndrels = 0;
 	int nrelocs = 0;
 	int i = 0;
 
 	if (!u || u->code_len < 0 || u->data_len < 0 || u->bss_len < 0)
-		fatal("internal error: invalid unit");
+		brkcc_fatal("internal error: invalid unit");
 
 	for (s = u->syms; s; s = s->next) {
 		if (nsyms == INT_MAX)
-			fatal("too many symbols in object");
+			brkcc_fatal("too many symbols in object");
 		nsyms++;
 	}
 	for (s = u->syms; s; s = s->next) {
-		struct data_reloc *dr;
+		struct brkcc_data_reloc *dr;
 
 		for (dr = s->drel; dr; dr = dr->next) {
 			if (ndrels == INT_MAX)
-				fatal("too many data relocations in object");
+				brkcc_fatal("too many data relocations in object");
 			ndrels++;
 		}
 	}
 	for (r = u->relocs; r; r = r->next) {
 		if (nrelocs == INT_MAX)
-			fatal("too many text relocations in object");
+			brkcc_fatal("too many text relocations in object");
 		nrelocs++;
 	}
 
-	arr = xcalloc((size_t)(nsyms > 0 ? nsyms : 1), sizeof(*arr));
+	arr = brkcc_xcalloc((size_t)(nsyms > 0 ? nsyms : 1), sizeof(*arr));
 	for (s = u->syms; s; s = s->next)
 		arr[i++] = s;
 
-	buf_init(&b);
-	buf_byte(&b, 'C');
-	buf_byte(&b, 'C');
-	buf_byte(&b, 'O');
-	buf_byte(&b, '2');
-	buf_u32(&b, 2); /* version */
-	buf_u32(&b, obj_u32(u->code_len, "text length"));
-	buf_u32(&b, obj_u32(u->data_len, "data length"));
-	buf_u32(&b, obj_u32(u->bss_len, "bss length"));
-	buf_u32(&b, (unsigned int)nsyms);
-	buf_u32(&b, (unsigned int)ndrels);
-	buf_u32(&b, (unsigned int)nrelocs);
+	brkcc_buf_init(&b);
+	brkcc_buf_byte(&b, 'C');
+	brkcc_buf_byte(&b, 'C');
+	brkcc_buf_byte(&b, 'O');
+	brkcc_buf_byte(&b, '2');
+	brkcc_buf_u32(&b, 2); /* version */
+	brkcc_buf_u32(&b, obj_u32(u->code_len, "text length"));
+	brkcc_buf_u32(&b, obj_u32(u->data_len, "data length"));
+	brkcc_buf_u32(&b, obj_u32(u->bss_len, "bss length"));
+	brkcc_buf_u32(&b, (unsigned int)nsyms);
+	brkcc_buf_u32(&b, (unsigned int)ndrels);
+	brkcc_buf_u32(&b, (unsigned int)nrelocs);
 
 	obj_append(&b, u->code, u->code_len);
 	obj_append(&b, u->data, u->data_len);
 
 	for (i = 0; i < nsyms; i++) {
-		struct sym *sym = arr[i];
+		struct brkcc_sym *sym = arr[i];
 		unsigned int n;
 
-		if (sym->sec < SEC_TEXT || sym->sec > SEC_BSS)
-			fatal("internal error: bad section for symbol '%s'",
+		if (sym->sec < BRKCC_SEC_TEXT || sym->sec > BRKCC_SEC_BSS)
+			brkcc_fatal("internal error: bad section for symbol '%s'",
 			      sym->name);
 		if (sym->align <= 0 || sym->align > OBJ_MAX_ALIGN)
-			fatal("internal error: bad alignment for symbol '%s'",
+			brkcc_fatal("internal error: bad alignment for symbol '%s'",
 			      sym->name);
 		if (sym->align & (sym->align - 1))
-			fatal("internal error: non-power-of-two alignment for symbol '%s'",
+			brkcc_fatal("internal error: non-power-of-two alignment for symbol '%s'",
 			      sym->name);
 		n = obj_name_len(sym->name);
-		buf_u32(&b, n);
+		brkcc_buf_u32(&b, n);
 		obj_append(&b, sym->name, (int)n);
-		buf_u32(&b, (unsigned int)sym->sec);
-		buf_u32(&b, obj_u32(sym->offset, "symbol offset"));
-		buf_u32(&b, obj_u32(sym->size, "symbol size"));
-		buf_u32(&b, (unsigned int)sym->align);
-		buf_byte(&b, sym->defined ? 1 : 0);
-		buf_byte(&b, sym->is_static ? 1 : 0);
+		brkcc_buf_u32(&b, (unsigned int)sym->sec);
+		brkcc_buf_u32(&b, obj_u32(sym->offset, "symbol offset"));
+		brkcc_buf_u32(&b, obj_u32(sym->size, "symbol size"));
+		brkcc_buf_u32(&b, (unsigned int)sym->align);
+		brkcc_buf_byte(&b, sym->defined ? 1 : 0);
+		brkcc_buf_byte(&b, sym->is_static ? 1 : 0);
 	}
 
 	for (i = 0; i < nsyms; i++) {
-		struct data_reloc *dr;
+		struct brkcc_data_reloc *dr;
 
 		for (dr = arr[i]->drel; dr; dr = dr->next) {
-			if (dr->size != 8 || dr->kind != DR_ABS)
-				fatal("internal error: CCO2 cannot encode this data relocation");
-			buf_u32(&b, (unsigned int)i);
-			buf_u32(&b,
+			if (dr->size != 8 || dr->kind != BRKCC_DR_ABS)
+				brkcc_fatal("internal error: CCO2 cannot encode this data relocation");
+			brkcc_buf_u32(&b, (unsigned int)i);
+			brkcc_buf_u32(&b,
 				obj_u32(dr->offset, "data relocation offset"));
-			buf_u32(&b,
+			brkcc_buf_u32(&b,
 				(unsigned int)sym_index(arr, nsyms, dr->sym));
-			buf_u64(&b, (unsigned long)dr->addend);
+			brkcc_buf_u64(&b, (unsigned long)dr->addend);
 		}
 	}
 	for (r = u->relocs; r; r = r->next) {
-		if (r->kind < R_HI20 || r->kind > R_JAL)
-			fatal("internal error: bad relocation kind");
-		buf_u32(&b, obj_u32(r->pos, "relocation offset"));
-		buf_u32(&b, (unsigned int)r->kind);
-		buf_u32(&b, (unsigned int)sym_index(arr, nsyms, r->sym));
-		buf_u64(&b, (unsigned long)r->addend);
+		if (r->kind < BRKCC_R_HI20 || r->kind > BRKCC_R_JAL)
+			brkcc_fatal("internal error: bad relocation kind");
+		brkcc_buf_u32(&b, obj_u32(r->pos, "relocation offset"));
+		brkcc_buf_u32(&b, (unsigned int)r->kind);
+		brkcc_buf_u32(&b, (unsigned int)sym_index(arr, nsyms, r->sym));
+		brkcc_buf_u64(&b, (unsigned long)r->addend);
 	}
 
 	write_file_bytes(path, b.data, b.len, 0644);
@@ -196,7 +196,7 @@ struct rd {
 static void rd_need(struct rd *r, int n)
 {
 	if (n < 0 || r->pos < 0 || r->pos > r->len || n > r->len - r->pos)
-		fatal("truncated object file '%s'", r->path);
+		brkcc_fatal("truncated object file '%s'", r->path);
 }
 
 static unsigned char rd_u8(struct rd *r)
@@ -242,7 +242,7 @@ static int rd_len32(struct rd *r, const char *what)
 	unsigned int v = rd_u32(r);
 
 	if (v > (unsigned int)INT_MAX)
-		fatal("%s too large in object file '%s'", what, r->path);
+		brkcc_fatal("%s too large in object file '%s'", what, r->path);
 	return (int)v;
 }
 
@@ -251,7 +251,7 @@ static int rd_flag(struct rd *r, const char *what)
 	unsigned int v = rd_u8(r);
 
 	if (v > 1)
-		fatal("invalid %s in object file '%s'", what, r->path);
+		brkcc_fatal("invalid %s in object file '%s'", what, r->path);
 	return (int)v;
 }
 
@@ -261,53 +261,53 @@ static char *rd_name(struct rd *r)
 	char *s;
 
 	if (n > (unsigned int)INT_MAX)
-		fatal("symbol name too long in object file '%s'", r->path);
+		brkcc_fatal("symbol name too long in object file '%s'", r->path);
 	rd_need(r, (int)n);
-	s = xmalloc((size_t)n + 1);
+	s = brkcc_xmalloc((size_t)n + 1);
 	memcpy(s, r->p + r->pos, (size_t)n);
 	s[n] = '\0';
 	if (memchr(s, '\0', (size_t)n))
-		fatal("invalid symbol name in object file '%s'", r->path);
+		brkcc_fatal("invalid symbol name in object file '%s'", r->path);
 	r->pos += (int)n;
 	return s;
 }
 
-static void check_symbol(const char *path, struct unit *u, struct sym *s)
+static void check_symbol(const char *path, struct brkcc_unit *u, struct brkcc_sym *s)
 {
-	if (s->sec < SEC_TEXT || s->sec > SEC_BSS)
-		fatal("bad section for symbol '%s' in object file '%s'",
+	if (s->sec < BRKCC_SEC_TEXT || s->sec > BRKCC_SEC_BSS)
+		brkcc_fatal("bad section for symbol '%s' in object file '%s'",
 		      s->name, path);
 	if (s->align <= 0 || s->align > OBJ_MAX_ALIGN)
-		fatal("bad alignment for symbol '%s' in object file '%s'",
+		brkcc_fatal("bad alignment for symbol '%s' in object file '%s'",
 		      s->name, path);
 	if (s->align & (s->align - 1))
-		fatal("bad alignment for symbol '%s' in object file '%s'",
+		brkcc_fatal("bad alignment for symbol '%s' in object file '%s'",
 		      s->name, path);
 	if (!s->defined)
 		return;
 	if (s->offset < 0 || s->size < 0)
-		fatal("bad extent for symbol '%s' in object file '%s'",
+		brkcc_fatal("bad extent for symbol '%s' in object file '%s'",
 		      s->name, path);
 	if (s->offset % s->align)
-		fatal("misaligned symbol '%s' in object file '%s'", s->name,
+		brkcc_fatal("misaligned symbol '%s' in object file '%s'", s->name,
 		      path);
-	if (s->sec == SEC_TEXT) {
+	if (s->sec == BRKCC_SEC_TEXT) {
 		if (s->offset % 4)
-			fatal("misaligned text symbol '%s' in object file '%s'",
+			brkcc_fatal("misaligned text symbol '%s' in object file '%s'",
 			      s->name, path);
 		if (s->offset > u->code_len ||
 		    s->size > u->code_len - s->offset)
-			fatal("symbol '%s' outside text section in object file '%s'",
+			brkcc_fatal("symbol '%s' outside text section in object file '%s'",
 			      s->name, path);
-	} else if (s->sec == SEC_DATA) {
+	} else if (s->sec == BRKCC_SEC_DATA) {
 		if (s->offset > u->data_len ||
 		    s->size > u->data_len - s->offset)
-			fatal("symbol '%s' outside data section in object file '%s'",
+			brkcc_fatal("symbol '%s' outside data section in object file '%s'",
 			      s->name, path);
 	} else {
 		if (s->offset > u->bss_len ||
 		    s->size > u->bss_len - s->offset)
-			fatal("symbol '%s' outside bss section in object file '%s'",
+			brkcc_fatal("symbol '%s' outside bss section in object file '%s'",
 			      s->name, path);
 	}
 }
@@ -316,14 +316,14 @@ static void check_count(const char *path, const char *what, unsigned int n,
 			unsigned int min_size, int avail)
 {
 	if (avail < 0 || n > (unsigned int)(avail / (int)min_size))
-		fatal("truncated object file '%s' (bad %s count)", path, what);
+		brkcc_fatal("truncated object file '%s' (bad %s count)", path, what);
 }
 
-struct unit *read_object(const char *path)
+struct brkcc_unit *brkcc_read_object(const char *path)
 {
-	struct unit *u;
-	struct sym **arr;
-	struct sym *tail = NULL;
+	struct brkcc_unit *u;
+	struct brkcc_sym **arr;
+	struct brkcc_sym *tail = NULL;
 	char *buf;
 	int len;
 	struct rd rd;
@@ -333,13 +333,13 @@ struct unit *read_object(const char *path)
 	unsigned int nrelocs;
 	int i;
 
-	if (try_read_file(path, &buf, &len) < 0)
-		fatal("cannot open object file '%s'", path);
+	if (brkcc_try_read_file(path, &buf, &len) < 0)
+		brkcc_fatal("cannot open object file '%s'", path);
 	if (len < 0 || len > OBJ_MAX_BYTES)
-		fatal("object file too large '%s'", path);
+		brkcc_fatal("object file too large '%s'", path);
 	if (len >= 4 && (unsigned char)buf[0] == 0x7f && buf[1] == 'E' &&
 	    buf[2] == 'L' && buf[3] == 'F') {
-		struct unit *u = read_elf_object(
+		struct brkcc_unit *u = brkcc_read_elf_object(
 			path, (const unsigned char *)buf, len);
 
 		free(buf);
@@ -360,15 +360,15 @@ struct unit *read_object(const char *path)
 		} else if (!memcmp(magic, "CCO2", 4)) {
 			expected = 2;
 		} else {
-			fatal("'%s' is not a cc object file", path);
+			brkcc_fatal("'%s' is not a cc object file", path);
 		}
 		version = rd_u32(&rd);
 		if (version != expected)
-			fatal("unsupported object file version %u in '%s' (expected %u)",
+			brkcc_fatal("unsupported object file version %u in '%s' (expected %u)",
 			      version, path, expected);
 	}
 
-	u = xcalloc(1, sizeof(*u));
+	u = brkcc_xcalloc(1, sizeof(*u));
 	u->code_len = rd_len32(&rd, "text section");
 	u->data_len = rd_len32(&rd, "data section");
 	u->bss_len = rd_len32(&rd, "bss section");
@@ -378,11 +378,11 @@ struct unit *read_object(const char *path)
 
 	if ((unsigned long)u->code_len + (unsigned long)u->data_len >
 	    (unsigned long)(rd.len - rd.pos))
-		fatal("truncated object file '%s'", path);
+		brkcc_fatal("truncated object file '%s'", path);
 
-	u->code = xmalloc((size_t)(u->code_len > 0 ? u->code_len : 1));
+	u->code = brkcc_xmalloc((size_t)(u->code_len > 0 ? u->code_len : 1));
 	rd_bytes(&rd, u->code, u->code_len);
-	u->data = xmalloc((size_t)(u->data_len > 0 ? u->data_len : 1));
+	u->data = brkcc_xmalloc((size_t)(u->data_len > 0 ? u->data_len : 1));
 	rd_bytes(&rd, u->data, u->data_len);
 
 	check_count(path, "symbol", nsyms, MIN_SYMBOL_RECORD,
@@ -392,9 +392,9 @@ struct unit *read_object(const char *path)
 	check_count(path, "text relocation", nrelocs, RELOC_RECORD,
 		    rd.len - rd.pos);
 
-	arr = xcalloc((size_t)(nsyms > 0 ? nsyms : 1), sizeof(*arr));
+	arr = brkcc_xcalloc((size_t)(nsyms > 0 ? nsyms : 1), sizeof(*arr));
 	for (i = 0; i < (int)nsyms; i++) {
-		struct sym *s = xcalloc(1, sizeof(*s));
+		struct brkcc_sym *s = brkcc_xcalloc(1, sizeof(*s));
 
 		s->name = rd_name(&rd);
 		s->sec = (int)rd_u32(&rd);
@@ -417,22 +417,22 @@ struct unit *read_object(const char *path)
 		int off = rd_len32(&rd, "data relocation offset");
 		unsigned int target = rd_u32(&rd);
 		unsigned long addend = rd_u64(&rd);
-		struct data_reloc *dr;
-		struct sym *own;
+		struct brkcc_data_reloc *dr;
+		struct brkcc_sym *own;
 
 		if (owner >= nsyms || target >= nsyms)
-			fatal("bad symbol index in object file '%s'", path);
+			brkcc_fatal("bad symbol index in object file '%s'", path);
 		own = arr[owner];
-		if (!own->defined || own->sec != SEC_DATA)
-			fatal("data relocation owner '%s' is not a data definition in object file '%s'",
+		if (!own->defined || own->sec != BRKCC_SEC_DATA)
+			brkcc_fatal("data relocation owner '%s' is not a data definition in object file '%s'",
 			      own->name, path);
 		if (own->size < 8 || off > own->size - 8)
-			fatal("data relocation out of range for symbol '%s' in object file '%s'",
+			brkcc_fatal("data relocation out of range for symbol '%s' in object file '%s'",
 			      own->name, path);
-		dr = xcalloc(1, sizeof(*dr));
+		dr = brkcc_xcalloc(1, sizeof(*dr));
 		dr->offset = off;
 		dr->size = 8;
-		dr->kind = DR_ABS;
+		dr->kind = BRKCC_DR_ABS;
 		dr->sym = arr[target];
 		dr->addend = (long)addend;
 		dr->next = own->drel;
@@ -443,17 +443,17 @@ struct unit *read_object(const char *path)
 		unsigned int kind = rd_u32(&rd);
 		unsigned int target = rd_u32(&rd);
 		unsigned long addend = rd_u64(&rd);
-		struct reloc *r;
+		struct brkcc_reloc *r;
 
-		if (kind > R_JAL)
-			fatal("bad relocation kind %u in object file '%s'", kind,
+		if (kind > BRKCC_R_JAL)
+			brkcc_fatal("bad relocation kind %u in object file '%s'", kind,
 			      path);
 		if (target >= nsyms)
-			fatal("bad symbol index in object file '%s'", path);
+			brkcc_fatal("bad symbol index in object file '%s'", path);
 		if (pos % 4 || pos > u->code_len - 4)
-			fatal("text relocation out of range in object file '%s'",
+			brkcc_fatal("text relocation out of range in object file '%s'",
 			      path);
-		r = xcalloc(1, sizeof(*r));
+		r = brkcc_xcalloc(1, sizeof(*r));
 		r->pos = pos;
 		r->kind = (int)kind;
 		r->sym = arr[target];
@@ -462,14 +462,14 @@ struct unit *read_object(const char *path)
 		u->relocs = r;
 	}
 	if (rd.pos != rd.len)
-		fatal("trailing data in object file '%s'", path);
+		brkcc_fatal("trailing data in object file '%s'", path);
 
 	free(arr);
 	free(buf);
-	if (unit_tail)
-		unit_tail->next = u;
+	if (brkcc_unit_tail)
+		brkcc_unit_tail->next = u;
 	else
-		units = u;
-	unit_tail = u;
+		brkcc_units = u;
+	brkcc_unit_tail = u;
 	return u;
 }

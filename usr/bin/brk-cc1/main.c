@@ -12,8 +12,8 @@ static char *read_source(const char *path, int *out_len)
 {
 	char *buf;
 
-	if (try_read_file(path, &buf, out_len) < 0)
-		fatal("cannot open '%s'", path);
+	if (brkcc_try_read_file(path, &buf, out_len) < 0)
+		brkcc_fatal("cannot open '%s'", path);
 	return buf;
 }
 
@@ -61,34 +61,34 @@ int main(int argc, char **argv)
 		return 2;
 	}
 
-	init_types();
-	buf_init(&code);
-	set_hosted_mode(hosted);
+	brkcc_init_types();
+	brkcc_buf_init(&brkcc_code);
+	brkcc_set_hosted_mode(hosted);
 
-	reset_emit_state();
-	reset_parser_state();
-	reset_codegen_state();
-	reset_lexer_state();
+	brkcc_reset_emit_state();
+	brkcc_reset_parser_state();
+	brkcc_reset_codegen_state();
+	brkcc_reset_lexer_state();
 
 	{
 		char *src = read_source(input, &i);
 
-		lex_all(src, i);
+		brkcc_lex_all(src, i);
 		free(src);
 	}
 
-	parse_translation_unit();
+	brkcc_parse_translation_unit();
 
 	/* Runtime is injected once by ld; this unit only references it. */
-	make_runtime_refs();
+	brkcc_make_runtime_refs();
 
-	for (struct obj *o = globals; o; o = o->next) {
+	for (struct brkcc_obj *o = brkcc_globals; o; o = o->next) {
 		if (!o->is_function || !o->defined)
 			continue;
-		gen_function(o);
+		brkcc_gen_function(o);
 	}
 
-	finalize_unit();
-	asm_print_unit(out ? out : "-");
+	brkcc_finalize_unit();
+	brkcc_asm_print_unit(out ? out : "-");
 	return 0;
 }

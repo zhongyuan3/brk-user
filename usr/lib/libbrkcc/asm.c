@@ -2,30 +2,30 @@
 
 /*
  * Structured assembler: instruction records live in emit.c, next to the
- * encoded text buffer.  asm_finalize() rebuilds the text bytes from the
- * records after fixups have been applied; asm_print_unit() renders the
+ * encoded text buffer.  brkcc_asm_finalize() rebuilds the text bytes from the
+ * records after fixups have been applied; brkcc_asm_print_unit() renders the
  * same records as a human-readable RISC-V listing for -S.
  */
 
-extern unsigned int *asm_records;
-extern int asm_nrecords;
+extern unsigned int *brkcc_asm_records;
+extern int brkcc_asm_nrecords;
 
-void asm_finalize(void)
+void brkcc_asm_finalize(void)
 {
-	int need = asm_nrecords * 4 - code.len;
+	int need = brkcc_asm_nrecords * 4 - brkcc_code.len;
 	int i;
 
 	if (need > 0)
-		buf_grow(&code, need);
-	for (i = 0; i < asm_nrecords; i++) {
-		unsigned int ins = asm_records[i];
+		brkcc_buf_grow(&brkcc_code, need);
+	for (i = 0; i < brkcc_asm_nrecords; i++) {
+		unsigned int ins = brkcc_asm_records[i];
 
-		code.data[i * 4 + 0] = (unsigned char)(ins & 0xff);
-		code.data[i * 4 + 1] = (unsigned char)((ins >> 8) & 0xff);
-		code.data[i * 4 + 2] = (unsigned char)((ins >> 16) & 0xff);
-		code.data[i * 4 + 3] = (unsigned char)((ins >> 24) & 0xff);
+		brkcc_code.data[i * 4 + 0] = (unsigned char)(ins & 0xff);
+		brkcc_code.data[i * 4 + 1] = (unsigned char)((ins >> 8) & 0xff);
+		brkcc_code.data[i * 4 + 2] = (unsigned char)((ins >> 16) & 0xff);
+		brkcc_code.data[i * 4 + 3] = (unsigned char)((ins >> 24) & 0xff);
 	}
-	code.len = asm_nrecords * 4;
+	brkcc_code.len = brkcc_asm_nrecords * 4;
 }
 
 static const char *const xreg[32] = {
@@ -410,18 +410,18 @@ static void print_insn(FILE *fp, unsigned int ins)
 	}
 }
 
-static struct reloc *reloc_at(int pos)
+static struct brkcc_reloc *reloc_at(int pos)
 {
-	struct reloc *r;
+	struct brkcc_reloc *r;
 
-	for (r = relocs; r; r = r->next) {
+	for (r = brkcc_relocs; r; r = r->next) {
 		if (r->pos == pos)
 			return r;
 	}
 	return NULL;
 }
 
-static char *reloc_target(struct reloc *r)
+static char *reloc_target(struct brkcc_reloc *r)
 {
 	static char buf[256];
 	long a = r->addend;
@@ -438,21 +438,21 @@ static char *reloc_target(struct reloc *r)
 	return buf;
 }
 
-static void print_reloc(FILE *fp, unsigned int ins, struct reloc *r)
+static void print_reloc(FILE *fp, unsigned int ins, struct brkcc_reloc *r)
 {
 	char *name = reloc_target(r);
 	unsigned int rd = (ins >> 7) & 31;
 	unsigned int rs1 = (ins >> 15) & 31;
 
 	switch (r->kind) {
-	case R_HI20:
+	case BRKCC_R_HI20:
 		fprintf(fp, "\tlui %s, %%hi(%s)\n", r_name(rd), name);
 		break;
-	case R_LO12I:
+	case BRKCC_R_LO12I:
 		fprintf(fp, "\taddi %s, %s, %%lo(%s)\n", r_name(rd),
 			r_name(rs1), name);
 		break;
-	case R_JAL:
+	case BRKCC_R_JAL:
 		fprintf(fp, "\tjal ra, %s\n", name);
 		break;
 	default:
@@ -463,18 +463,18 @@ static void print_reloc(FILE *fp, unsigned int ins, struct reloc *r)
 
 static int sym_offset_cmp(const void *pa, const void *pb)
 {
-	const struct sym *a = *(struct sym *const *)pa;
-	const struct sym *b = *(struct sym *const *)pb;
+	const struct brkcc_sym *a = *(struct brkcc_sym *const *)pa;
+	const struct brkcc_sym *b = *(struct brkcc_sym *const *)pb;
 
 	if (a->offset != b->offset)
 		return a->offset < b->offset ? -1 : 1;
 	return strcmp(a->name, b->name);
 }
 
-static struct sym **section_syms(struct unit *u, int sec, int *out_n)
+static struct brkcc_sym **section_syms(struct brkcc_unit *u, int sec, int *out_n)
 {
-	struct sym **arr;
-	struct sym *s;
+	struct brkcc_sym **arr;
+	struct brkcc_sym *s;
 	int n = 0;
 	int i = 0;
 
@@ -482,7 +482,7 @@ static struct sym **section_syms(struct unit *u, int sec, int *out_n)
 		if (s->defined && s->sec == sec)
 			n++;
 	}
-	arr = xcalloc((size_t)(n > 0 ? n : 1), sizeof(*arr));
+	arr = brkcc_xcalloc((size_t)(n > 0 ? n : 1), sizeof(*arr));
 	for (s = u->syms; s; s = s->next) {
 		if (s->defined && s->sec == sec)
 			arr[i++] = s;
@@ -492,9 +492,9 @@ static struct sym **section_syms(struct unit *u, int sec, int *out_n)
 	return arr;
 }
 
-static void print_declarations(FILE *fp, struct unit *u)
+static void print_declarations(FILE *fp, struct brkcc_unit *u)
 {
-	struct sym *s;
+	struct brkcc_sym *s;
 
 	for (s = u->syms; s; s = s->next) {
 		if (s->defined)
@@ -504,7 +504,7 @@ static void print_declarations(FILE *fp, struct unit *u)
 	}
 }
 
-static void print_symbol_header(FILE *fp, struct sym *s, const char *type)
+static void print_symbol_header(FILE *fp, struct brkcc_sym *s, const char *type)
 {
 	if (!s->is_static)
 		fprintf(fp, "\t.globl %s\n", s->name);
@@ -512,20 +512,20 @@ static void print_symbol_header(FILE *fp, struct sym *s, const char *type)
 	fprintf(fp, "%s:\n", s->name);
 }
 
-static void print_text_section(FILE *fp, struct unit *u)
+static void print_text_section(FILE *fp, struct brkcc_unit *u)
 {
-	struct sym **arr;
+	struct brkcc_sym **arr;
 	int n;
 	int i;
 	int pos = 0;
 
-	arr = section_syms(u, SEC_TEXT, &n);
+	arr = section_syms(u, BRKCC_SEC_TEXT, &n);
 	for (i = 0; i < n; i++) {
-		struct sym *s = arr[i];
+		struct brkcc_sym *s = arr[i];
 		int end = (i + 1 < n) ? arr[i + 1]->offset : u->code_len;
 
 		if (s->offset < pos)
-			fatal("internal error: overlapping text symbols '%s'",
+			brkcc_fatal("internal error: overlapping text symbols '%s'",
 			      s->name);
 		if (s->offset > pos) {
 			fprintf(fp, "\t.zero %d\n", s->offset - pos);
@@ -534,15 +534,15 @@ static void print_text_section(FILE *fp, struct unit *u)
 		fprintf(fp, "\t.balign %d\n", s->align > 0 ? s->align : 4);
 		print_symbol_header(fp, s, "function");
 		while (pos < end) {
-			struct reloc *r = reloc_at(pos);
+			struct brkcc_reloc *r = reloc_at(pos);
 
 			if (pos + 4 > u->code_len)
-				fatal("internal error: text symbol '%s' out of range",
+				brkcc_fatal("internal error: text symbol '%s' out of range",
 				      s->name);
 			if (r)
-				print_reloc(fp, asm_records[pos / 4], r);
+				print_reloc(fp, brkcc_asm_records[pos / 4], r);
 			else
-				print_insn(fp, asm_records[pos / 4]);
+				print_insn(fp, brkcc_asm_records[pos / 4]);
 			pos += 4;
 		}
 		fprintf(fp, "\t.size %s, %d\n", s->name, end - s->offset);
@@ -554,9 +554,9 @@ static void print_text_section(FILE *fp, struct unit *u)
 	free(arr);
 }
 
-static struct data_reloc *drel_at(struct sym *s, int off)
+static struct brkcc_data_reloc *drel_at(struct brkcc_sym *s, int off)
 {
-	struct data_reloc *dr;
+	struct brkcc_data_reloc *dr;
 
 	for (dr = s->drel; dr; dr = dr->next) {
 		if (dr->offset == off)
@@ -565,9 +565,9 @@ static struct data_reloc *drel_at(struct sym *s, int off)
 	return NULL;
 }
 
-static int drel_next(struct sym *s, int off, int limit)
+static int drel_next(struct brkcc_sym *s, int off, int limit)
 {
-	struct data_reloc *dr;
+	struct brkcc_data_reloc *dr;
 	int next = limit;
 
 	for (dr = s->drel; dr; dr = dr->next) {
@@ -577,12 +577,12 @@ static int drel_next(struct sym *s, int off, int limit)
 	return next;
 }
 
-static void print_data_bytes(FILE *fp, struct unit *u, struct sym *s)
+static void print_data_bytes(FILE *fp, struct brkcc_unit *u, struct brkcc_sym *s)
 {
 	int off = 0;
 
 	while (off < s->size) {
-		struct data_reloc *dr = drel_at(s, off);
+		struct brkcc_data_reloc *dr = drel_at(s, off);
 		int next;
 		int i;
 
@@ -592,9 +592,9 @@ static void print_data_bytes(FILE *fp, struct unit *u, struct sym *s)
 			long a = dr->addend;
 			long mag = a < 0 ? -a : a;
 
-			if (dr->kind != DR_ABS ||
+			if (dr->kind != BRKCC_DR_ABS ||
 			    (dr->size != 4 && dr->size != 8))
-				fatal("internal error: cannot print data relocation for '%s'",
+				brkcc_fatal("internal error: cannot print data relocation for '%s'",
 				      s->name);
 			/* Avoid %+ld here for the same reason as print_pcrel(). */
 			if (a > 0)
@@ -629,24 +629,24 @@ static void print_data_bytes(FILE *fp, struct unit *u, struct sym *s)
 	}
 }
 
-static void print_bss_section(FILE *fp, struct unit *u)
+static void print_bss_section(FILE *fp, struct brkcc_unit *u)
 {
-	struct sym **arr;
+	struct brkcc_sym **arr;
 	int n;
 	int i;
 	int pos = 0;
 
-	arr = section_syms(u, SEC_BSS, &n);
+	arr = section_syms(u, BRKCC_SEC_BSS, &n);
 	for (i = 0; i < n; i++) {
-		struct sym *s = arr[i];
+		struct brkcc_sym *s = arr[i];
 		int pad;
 
 		if (s->offset < pos)
-			fatal("internal error: overlapping bss symbols '%s'",
+			brkcc_fatal("internal error: overlapping bss symbols '%s'",
 			      s->name);
-		pad = align_to(pos, s->align > 0 ? s->align : 1);
+		pad = brkcc_align_to(pos, s->align > 0 ? s->align : 1);
 		if (pad > s->offset)
-			fatal("internal error: bad bss layout for '%s'",
+			brkcc_fatal("internal error: bad bss layout for '%s'",
 			      s->name);
 		fprintf(fp, "\t.balign %d\n", s->align > 0 ? s->align : 1);
 		if (pad < s->offset) {
@@ -662,24 +662,24 @@ static void print_bss_section(FILE *fp, struct unit *u)
 	free(arr);
 }
 
-static void print_data_section(FILE *fp, struct unit *u)
+static void print_data_section(FILE *fp, struct brkcc_unit *u)
 {
-	struct sym **arr;
+	struct brkcc_sym **arr;
 	int n;
 	int i;
 	int pos = 0;
 
-	arr = section_syms(u, SEC_DATA, &n);
+	arr = section_syms(u, BRKCC_SEC_DATA, &n);
 	for (i = 0; i < n; i++) {
-		struct sym *s = arr[i];
+		struct brkcc_sym *s = arr[i];
 		int pad;
 
 		if (s->offset < pos)
-			fatal("internal error: overlapping data symbols '%s'",
+			brkcc_fatal("internal error: overlapping data symbols '%s'",
 			      s->name);
-		pad = align_to(pos, s->align > 0 ? s->align : 1);
+		pad = brkcc_align_to(pos, s->align > 0 ? s->align : 1);
 		if (pad > s->offset)
-			fatal("internal error: bad data layout for '%s'",
+			brkcc_fatal("internal error: bad data layout for '%s'",
 			      s->name);
 		fprintf(fp, "\t.balign %d\n", s->align > 0 ? s->align : 1);
 		if (pad < s->offset) {
@@ -694,30 +694,30 @@ static void print_data_section(FILE *fp, struct unit *u)
 	free(arr);
 }
 
-void asm_print_unit(const char *path)
+void brkcc_asm_print_unit(const char *path)
 {
-	struct unit *u = unit_tail;
+	struct brkcc_unit *u = brkcc_unit_tail;
 	FILE *fp = stdout;
 	int ntext;
 	int ndata;
 	int nbss;
-	struct sym **tmp;
+	struct brkcc_sym **tmp;
 
 	if (!u)
-		fatal("internal error: no unit to write");
+		brkcc_fatal("internal error: no unit to write");
 	if (path && strcmp(path, "-")) {
 		fp = fopen(path, "w");
 		if (!fp)
-			fatal("cannot open '%s'", path);
+			brkcc_fatal("cannot open '%s'", path);
 	}
 	print_declarations(fp, u);
 	fprintf(fp, "\t.text\n");
-	tmp = section_syms(u, SEC_TEXT, &ntext);
+	tmp = section_syms(u, BRKCC_SEC_TEXT, &ntext);
 	free(tmp);
 	print_text_section(fp, u);
-	tmp = section_syms(u, SEC_DATA, &ndata);
+	tmp = section_syms(u, BRKCC_SEC_DATA, &ndata);
 	free(tmp);
-	tmp = section_syms(u, SEC_BSS, &nbss);
+	tmp = section_syms(u, BRKCC_SEC_BSS, &nbss);
 	free(tmp);
 	if (ndata > 0) {
 		fprintf(fp, "\t.data\n");

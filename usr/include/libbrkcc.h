@@ -12,287 +12,292 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+/*
+ * Public compiler-core API.  Types, functions and global variables use the
+ * brkcc_ prefix; enum constants use BRKCC_.
+ */
+
 /* ------------------------------------------------------------------ */
 /* basic utilities                                                     */
 /* ------------------------------------------------------------------ */
 
-struct buf {
+struct brkcc_buf {
 	unsigned char *data;
 	int len;
 	int cap;
 };
 
-void fatal(const char *fmt, ...)
+void brkcc_fatal(const char *fmt, ...)
 	__attribute__((noreturn, format(printf, 1, 2)));
-void *xmalloc(size_t n);
-void *xcalloc(size_t n, size_t sz);
-void *xrealloc(void *p, size_t n);
-char *xstrndup(const char *s, size_t n);
-char *xstrdup(const char *s);
-int align_to(int n, int a);
+void *brkcc_xmalloc(size_t n);
+void *brkcc_xcalloc(size_t n, size_t sz);
+void *brkcc_xrealloc(void *p, size_t n);
+char *brkcc_xstrndup(const char *s, size_t n);
+char *brkcc_xstrdup(const char *s);
+int brkcc_align_to(int n, int a);
 
-void buf_init(struct buf *b);
-void buf_grow(struct buf *b, int need);
-void buf_byte(struct buf *b, int c);
-void buf_u32(struct buf *b, unsigned int v);
-void buf_u64(struct buf *b, unsigned long v);
-void buf_pad(struct buf *b, int n);
-int buf_align(struct buf *b, int a);
+void brkcc_buf_init(struct brkcc_buf *b);
+void brkcc_buf_grow(struct brkcc_buf *b, int need);
+void brkcc_buf_byte(struct brkcc_buf *b, int c);
+void brkcc_buf_u32(struct brkcc_buf *b, unsigned int v);
+void brkcc_buf_u64(struct brkcc_buf *b, unsigned long v);
+void brkcc_buf_pad(struct brkcc_buf *b, int n);
+int brkcc_buf_align(struct brkcc_buf *b, int a);
 
 /* ------------------------------------------------------------------ */
 /* lexer                                                               */
 /* ------------------------------------------------------------------ */
 
 enum {
-	TK_EOF = 0,
-	TK_IDENT,
-	TK_NUM,
-	TK_FLOAT,
-	TK_STR,
-	TK_PUNCT,
+	BRKCC_TK_EOF = 0,
+	BRKCC_TK_IDENT,
+	BRKCC_TK_NUM,
+	BRKCC_TK_FLOAT,
+	BRKCC_TK_STR,
+	BRKCC_TK_PUNCT,
 };
 
-struct token {
+struct brkcc_token {
 	int kind;
 	char *text;
 	long val;
 	double fval;
-	bool is_float32; /* TK_FLOAT with an f/F suffix */
+	bool is_float32; /* BRKCC_TK_FLOAT with an f/F suffix */
 	unsigned char *str;
 	int str_len;
 	int line;
 	int col;
 };
 
-extern struct token *tokens;
-extern int ntokens;
+extern struct brkcc_token *brkcc_tokens;
+extern int brkcc_ntokens;
 
-void lex_all(const char *src, int len);
-bool starts_ident(int c);
-bool is_ident_char(int c);
-void reset_lexer_state(void);
+void brkcc_lex_all(const char *src, int len);
+bool brkcc_starts_ident(int c);
+bool brkcc_is_ident_char(int c);
+void brkcc_reset_lexer_state(void);
 
 /* ------------------------------------------------------------------ */
 /* preprocessor                                                        */
 /* ------------------------------------------------------------------ */
 
-void pp_add_inc_path(const char *path);
-void record_cli_macro(bool undef, const char *arg);
-void apply_cli_macros(void);
-int try_read_file(const char *path, char **out, int *out_len);
-char *preprocess(const char *path, const char *src, int len, int *out_len);
-void reset_pp_state(void);
+void brkcc_pp_add_inc_path(const char *path);
+void brkcc_record_cli_macro(bool undef, const char *arg);
+void brkcc_apply_cli_macros(void);
+int brkcc_try_read_file(const char *path, char **out, int *out_len);
+char *brkcc_preprocess(const char *path, const char *src, int len, int *out_len);
+void brkcc_reset_pp_state(void);
 
 /* ------------------------------------------------------------------ */
 /* types                                                               */
 /* ------------------------------------------------------------------ */
 
 enum {
-	TY_VOID = 0,
-	TY_CHAR,
-	TY_SHORT,
-	TY_INT,
-	TY_LONG,
-	TY_FLOAT,
-	TY_DOUBLE,
-	TY_PTR,
-	TY_ARRAY,
-	TY_FUNC,
-	TY_STRUCT,
-	TY_UNION,
-	TY_PLACEHOLDER,
+	BRKCC_TY_VOID = 0,
+	BRKCC_TY_CHAR,
+	BRKCC_TY_SHORT,
+	BRKCC_TY_INT,
+	BRKCC_TY_LONG,
+	BRKCC_TY_FLOAT,
+	BRKCC_TY_DOUBLE,
+	BRKCC_TY_PTR,
+	BRKCC_TY_ARRAY,
+	BRKCC_TY_FUNC,
+	BRKCC_TY_STRUCT,
+	BRKCC_TY_UNION,
+	BRKCC_TY_PLACEHOLDER,
 };
 
-struct obj;
+struct brkcc_obj;
 
-struct param {
+struct brkcc_param {
 	char *name;
-	struct type *ty;
-	struct obj *obj; /* set only while generating a definition */
+	struct brkcc_type *ty;
+	struct brkcc_obj *obj; /* set only while generating a definition */
 };
 
-struct member {
+struct brkcc_member {
 	char *name;
-	struct type *ty;
+	struct brkcc_type *ty;
 	int offset;
 	int bit_offset;
 	int bit_width; /* 0 means a normal member */
 };
 
-struct type {
+struct brkcc_type {
 	int kind;
 	int size;
 	int align;
 	bool is_unsigned;
 	bool is_complete;
-	struct type *base;
+	struct brkcc_type *base;
 	int array_len;
-	struct param *params;
+	struct brkcc_param *params;
 	int nparams;
 	bool variadic;
-	struct member *members;
+	struct brkcc_member *members;
 	int nmembers;
 	char *tag;
 };
 
-extern struct type *ty_void;
-extern struct type *ty_char;
-extern struct type *ty_schar;
-extern struct type *ty_short;
-extern struct type *ty_ushort;
-extern struct type *ty_int;
-extern struct type *ty_uint;
-extern struct type *ty_long;
-extern struct type *ty_ulong;
-extern struct type *ty_float;
-extern struct type *ty_double;
+extern struct brkcc_type *brkcc_ty_void;
+extern struct brkcc_type *brkcc_ty_char;
+extern struct brkcc_type *brkcc_ty_schar;
+extern struct brkcc_type *brkcc_ty_short;
+extern struct brkcc_type *brkcc_ty_ushort;
+extern struct brkcc_type *brkcc_ty_int;
+extern struct brkcc_type *brkcc_ty_uint;
+extern struct brkcc_type *brkcc_ty_long;
+extern struct brkcc_type *brkcc_ty_ulong;
+extern struct brkcc_type *brkcc_ty_float;
+extern struct brkcc_type *brkcc_ty_double;
 
-struct type *new_type(int kind, int size, int align, bool uns);
-struct type *ty_ptr(struct type *base);
-struct type *ty_array(struct type *base, int len);
-struct type *ty_func(struct type *ret, struct param *params, int n,
+struct brkcc_type *brkcc_new_type(int kind, int size, int align, bool uns);
+struct brkcc_type *brkcc_ty_ptr(struct brkcc_type *base);
+struct brkcc_type *brkcc_ty_array(struct brkcc_type *base, int len);
+struct brkcc_type *brkcc_ty_func(struct brkcc_type *ret, struct brkcc_param *params, int n,
 		     bool variadic);
-struct type *new_aggregate_type(int kind, const char *tag);
-void init_types(void);
-bool is_integer(struct type *t);
-bool is_float(struct type *t);
-bool is_arith(struct type *t);
-bool is_ptr_like(struct type *t);
-bool is_aggregate(struct type *t);
-bool is_scalar(struct type *t);
-struct type *decay(struct type *t);
+struct brkcc_type *brkcc_new_aggregate_type(int kind, const char *tag);
+void brkcc_init_types(void);
+bool brkcc_is_integer(struct brkcc_type *t);
+bool brkcc_is_float(struct brkcc_type *t);
+bool brkcc_is_arith(struct brkcc_type *t);
+bool brkcc_is_ptr_like(struct brkcc_type *t);
+bool brkcc_is_aggregate(struct brkcc_type *t);
+bool brkcc_is_scalar(struct brkcc_type *t);
+struct brkcc_type *brkcc_decay(struct brkcc_type *t);
 
 /* ------------------------------------------------------------------ */
 /* AST                                                                 */
 /* ------------------------------------------------------------------ */
 
 enum {
-	ND_NULL = 0,
-	ND_MEMZERO,
-	ND_NUM,
-	ND_FLOAT,
-	ND_STR,
-	ND_VAR,
-	ND_ADD,
-	ND_SUB,
-	ND_MUL,
-	ND_DIV,
-	ND_MOD,
-	ND_BITAND,
-	ND_BITOR,
-	ND_BITXOR,
-	ND_SHL,
-	ND_SHR,
-	ND_EQ,
-	ND_NE,
-	ND_LT,
-	ND_LE,
-	ND_GT,
-	ND_GE,
-	ND_LOGAND,
-	ND_LOGOR,
-	ND_ASSIGN,
-	ND_OPASSIGN,
-	ND_PREINC,
-	ND_POSTINC,
-	ND_NEG,
-	ND_NOT,
-	ND_BITNOT,
-	ND_ADDR,
-	ND_DEREF,
-	ND_MEMBER,
-	ND_CALL,
-	ND_CAST,
-	ND_COND,
-	ND_COMMA,
-	ND_VA_ARG,
-	ND_RETURN,
-	ND_IF,
-	ND_WHILE,
-	ND_FOR,
-	ND_DO,
-	ND_BLOCK,
-	ND_EXPR_STMT,
-	ND_BREAK,
-	ND_CONTINUE,
-	ND_SWITCH,
-	ND_CASE,
-	ND_DEFAULT,
-	ND_GOTO,
-	ND_LABEL,
+	BRKCC_ND_NULL = 0,
+	BRKCC_ND_MEMZERO,
+	BRKCC_ND_NUM,
+	BRKCC_ND_FLOAT,
+	BRKCC_ND_STR,
+	BRKCC_ND_VAR,
+	BRKCC_ND_ADD,
+	BRKCC_ND_SUB,
+	BRKCC_ND_MUL,
+	BRKCC_ND_DIV,
+	BRKCC_ND_MOD,
+	BRKCC_ND_BITAND,
+	BRKCC_ND_BITOR,
+	BRKCC_ND_BITXOR,
+	BRKCC_ND_SHL,
+	BRKCC_ND_SHR,
+	BRKCC_ND_EQ,
+	BRKCC_ND_NE,
+	BRKCC_ND_LT,
+	BRKCC_ND_LE,
+	BRKCC_ND_GT,
+	BRKCC_ND_GE,
+	BRKCC_ND_LOGAND,
+	BRKCC_ND_LOGOR,
+	BRKCC_ND_ASSIGN,
+	BRKCC_ND_OPASSIGN,
+	BRKCC_ND_PREINC,
+	BRKCC_ND_POSTINC,
+	BRKCC_ND_NEG,
+	BRKCC_ND_NOT,
+	BRKCC_ND_BITNOT,
+	BRKCC_ND_ADDR,
+	BRKCC_ND_DEREF,
+	BRKCC_ND_MEMBER,
+	BRKCC_ND_CALL,
+	BRKCC_ND_CAST,
+	BRKCC_ND_COND,
+	BRKCC_ND_COMMA,
+	BRKCC_ND_VA_ARG,
+	BRKCC_ND_RETURN,
+	BRKCC_ND_IF,
+	BRKCC_ND_WHILE,
+	BRKCC_ND_FOR,
+	BRKCC_ND_DO,
+	BRKCC_ND_BLOCK,
+	BRKCC_ND_EXPR_STMT,
+	BRKCC_ND_BREAK,
+	BRKCC_ND_CONTINUE,
+	BRKCC_ND_SWITCH,
+	BRKCC_ND_CASE,
+	BRKCC_ND_DEFAULT,
+	BRKCC_ND_GOTO,
+	BRKCC_ND_LABEL,
 };
 
-struct sym;
-struct case_entry;
+struct brkcc_sym;
+struct brkcc_case_entry;
 
-struct node {
+struct brkcc_node {
 	int kind;
-	struct type *ty;
-	struct node *lhs;
-	struct node *rhs;
-	struct node *cond;
-	struct node *then;
-	struct node *els;
-	struct node *init;
-	struct node *inc;
-	struct node *body;
-	struct node *next;
-	struct node **args;
+	struct brkcc_type *ty;
+	struct brkcc_node *lhs;
+	struct brkcc_node *rhs;
+	struct brkcc_node *cond;
+	struct brkcc_node *then;
+	struct brkcc_node *els;
+	struct brkcc_node *init;
+	struct brkcc_node *inc;
+	struct brkcc_node *body;
+	struct brkcc_node *next;
+	struct brkcc_node **args;
 	int nargs;
-	struct obj *var;
-	struct node *callee;
-	struct sym *sym;
-	struct case_entry *cases;
+	struct brkcc_obj *var;
+	struct brkcc_node *callee;
+	struct brkcc_sym *sym;
+	struct brkcc_case_entry *cases;
 	char *label_name;
 	long val;
 	double fval;
 	int member_offset;
 	int bit_offset;
 	int bit_width;
-	struct obj *ret_tmp;  /* hidden result temporary for aggregate calls */
-	struct obj **arg_temps; /* per-argument aggregate copies, or NULL */
+	struct brkcc_obj *ret_tmp;  /* hidden result temporary for aggregate calls */
+	struct brkcc_obj **arg_temps; /* per-argument aggregate copies, or NULL */
 	int case_label;
 };
 
-struct case_entry {
-	struct node *node;
+struct brkcc_case_entry {
+	struct brkcc_node *node;
 	long val;
 	bool is_default;
-	struct case_entry *next;
+	struct brkcc_case_entry *next;
 };
 
-struct node *new_node(int kind);
-struct node *new_num(long val);
-struct node *new_float(double val, struct type *ty);
-struct node *new_var_node(struct obj *var);
+struct brkcc_node *brkcc_new_node(int kind);
+struct brkcc_node *brkcc_new_num(long val);
+struct brkcc_node *brkcc_new_float(double val, struct brkcc_type *ty);
+struct brkcc_node *brkcc_new_var_node(struct brkcc_obj *var);
 
 /* ------------------------------------------------------------------ */
 /* symbols and scopes                                                  */
 /* ------------------------------------------------------------------ */
 
 enum {
-	SEC_TEXT = 0,
-	SEC_DATA,
-	SEC_BSS,
+	BRKCC_SEC_TEXT = 0,
+	BRKCC_SEC_DATA,
+	BRKCC_SEC_BSS,
 };
 
 enum {
-	DR_ABS = 0,
-	DR_PCREL,
-	DR_ADD,
-	DR_SUB,
+	BRKCC_DR_ABS = 0,
+	BRKCC_DR_PCREL,
+	BRKCC_DR_ADD,
+	BRKCC_DR_SUB,
 };
 
-struct data_reloc {
+struct brkcc_data_reloc {
 	int offset;
 	int size;   /* 1, 2, 4 or 8 bytes */
-	int kind;   /* DR_* */
-	struct sym *sym;
+	int kind;   /* BRKCC_DR_* */
+	struct brkcc_sym *sym;
 	long addend;
-	struct data_reloc *next;
+	struct brkcc_data_reloc *next;
 };
 
-struct sym {
+struct brkcc_sym {
 	char *name;
 	int sec;
 	int offset;
@@ -302,48 +307,48 @@ struct sym {
 	bool is_static;
 	unsigned long addr;
 	unsigned char *init;
-	struct data_reloc *drel;
-	struct sym *next;
+	struct brkcc_data_reloc *drel;
+	struct brkcc_sym *next;
 };
 
-struct obj {
+struct brkcc_obj {
 	char *name;
-	struct type *ty;
+	struct brkcc_type *ty;
 	bool is_local;
 	bool is_function;
 	bool defined;
 	int offset;
 	bool is_param;
 	int param_index;
-	struct sym *sym;
-	struct node *body;
-	struct obj *va_area;
-	struct obj *ret_ptr; /* hidden aggregate-return pointer */
+	struct brkcc_sym *sym;
+	struct brkcc_node *body;
+	struct brkcc_obj *va_area;
+	struct brkcc_obj *ret_ptr; /* hidden aggregate-return pointer */
 	int frame_size;
-	struct obj *next;
+	struct brkcc_obj *next;
 };
 
-extern struct obj *globals;
-extern struct sym *syms;
-extern struct sym *sym_tail;
-extern int unit_id;
+extern struct brkcc_obj *brkcc_globals;
+extern struct brkcc_sym *brkcc_syms;
+extern struct brkcc_sym *brkcc_sym_tail;
+extern int brkcc_unit_id;
 
-struct scope {
-	struct obj *vars;
-	struct scope *parent;
+struct brkcc_scope {
+	struct brkcc_obj *vars;
+	struct brkcc_scope *parent;
 };
 
-extern struct scope *scope;
-extern int locals_size;
+extern struct brkcc_scope *brkcc_scope;
+extern int brkcc_locals_size;
 
-struct sym *new_sym(const char *name, int sec, int size, int align);
-void make_local_sym(struct sym *s);
-struct obj *find_global(const char *name);
-struct obj *new_global(const char *name, struct type *ty);
-void enter_scope(void);
-void leave_scope(void);
-struct obj *find_local(const char *name);
-struct obj *new_local(const char *name, struct type *ty, bool is_param,
+struct brkcc_sym *brkcc_new_sym(const char *name, int sec, int size, int align);
+void brkcc_make_local_sym(struct brkcc_sym *s);
+struct brkcc_obj *brkcc_find_global(const char *name);
+struct brkcc_obj *brkcc_new_global(const char *name, struct brkcc_type *ty);
+void brkcc_enter_scope(void);
+void brkcc_leave_scope(void);
+struct brkcc_obj *brkcc_find_local(const char *name);
+struct brkcc_obj *brkcc_new_local(const char *name, struct brkcc_type *ty, bool is_param,
 		      int param_index);
 
 /* ------------------------------------------------------------------ */
@@ -351,92 +356,92 @@ struct obj *new_local(const char *name, struct type *ty, bool is_param,
 /* ------------------------------------------------------------------ */
 
 enum {
-	X0 = 0,
-	RA = 1,
-	SP = 2,
-	T0 = 5,
-	T1 = 6,
-	T2 = 7,
-	S0 = 8,
-	S1 = 9,
-	A0 = 10,
-	A1 = 11,
-	A2 = 12,
-	T6 = 31,
-	F0 = 0,
-	F1 = 1,
-	F2 = 2,
+	BRKCC_X0 = 0,
+	BRKCC_RA = 1,
+	BRKCC_SP = 2,
+	BRKCC_T0 = 5,
+	BRKCC_T1 = 6,
+	BRKCC_T2 = 7,
+	BRKCC_S0 = 8,
+	BRKCC_S1 = 9,
+	BRKCC_A0 = 10,
+	BRKCC_A1 = 11,
+	BRKCC_A2 = 12,
+	BRKCC_T6 = 31,
+	BRKCC_F0 = 0,
+	BRKCC_F1 = 1,
+	BRKCC_F2 = 2,
 };
 
-extern struct buf code;
+extern struct brkcc_buf brkcc_code;
 
-void emit32(unsigned int x);
-unsigned int enc_r(int f7, int rs2, int rs1, int f3, int rd, int op);
-unsigned int enc_i(int op, int rd, int f3, int rs1, int imm);
-unsigned int enc_s(int op, int f3, int rs1, int rs2, int imm);
-unsigned int enc_b(int op, int f3, int rs1, int rs2, int imm);
-unsigned int enc_u(int op, int rd, int imm20);
-unsigned int enc_j(int op, int rd, int imm);
-void i_addi(int rd, int rs, int imm);
-void i_addiw(int rd, int rs, int imm);
-void i_lui(int rd, int imm20);
-void i_ld(int rd, int rs, int imm);
-void i_sd(int rs2, int rs1, int imm);
-void i_lw(int rd, int rs, int imm);
-void i_lwu(int rd, int rs, int imm);
-void i_sw(int rs2, int rs1, int imm);
-void i_lh(int rd, int rs, int imm);
-void i_lhu(int rd, int rs, int imm);
-void i_sh(int rs2, int rs1, int imm);
-void i_lb(int rd, int rs, int imm);
-void i_lbu(int rd, int rs, int imm);
-void i_sb(int rs2, int rs1, int imm);
-void i_r(int f7, int f3, int rd, int rs1, int rs2);
-void i_mv(int rd, int rs);
-void i_seqz(int rd, int rs);
-void i_snez(int rd, int rs);
-void i_ret(void);
-void i_ecall(void);
-void i_li(int rd, long val);
-void i_bf(int f3, int rs1, int rs2, int imm);
+void brkcc_emit32(unsigned int x);
+unsigned int brkcc_enc_r(int f7, int rs2, int rs1, int f3, int rd, int op);
+unsigned int brkcc_enc_i(int op, int rd, int f3, int rs1, int imm);
+unsigned int brkcc_enc_s(int op, int f3, int rs1, int rs2, int imm);
+unsigned int brkcc_enc_b(int op, int f3, int rs1, int rs2, int imm);
+unsigned int brkcc_enc_u(int op, int rd, int imm20);
+unsigned int brkcc_enc_j(int op, int rd, int imm);
+void brkcc_i_addi(int rd, int rs, int imm);
+void brkcc_i_addiw(int rd, int rs, int imm);
+void brkcc_i_lui(int rd, int imm20);
+void brkcc_i_ld(int rd, int rs, int imm);
+void brkcc_i_sd(int rs2, int rs1, int imm);
+void brkcc_i_lw(int rd, int rs, int imm);
+void brkcc_i_lwu(int rd, int rs, int imm);
+void brkcc_i_sw(int rs2, int rs1, int imm);
+void brkcc_i_lh(int rd, int rs, int imm);
+void brkcc_i_lhu(int rd, int rs, int imm);
+void brkcc_i_sh(int rs2, int rs1, int imm);
+void brkcc_i_lb(int rd, int rs, int imm);
+void brkcc_i_lbu(int rd, int rs, int imm);
+void brkcc_i_sb(int rs2, int rs1, int imm);
+void brkcc_i_r(int f7, int f3, int rd, int rs1, int rs2);
+void brkcc_i_mv(int rd, int rs);
+void brkcc_i_seqz(int rd, int rs);
+void brkcc_i_snez(int rd, int rs);
+void brkcc_i_ret(void);
+void brkcc_i_ecall(void);
+void brkcc_i_li(int rd, long val);
+void brkcc_i_bf(int f3, int rs1, int rs2, int imm);
 
 /* ------------------------------------------------------------------ */
 /* labels, relocations and units                                       */
 /* ------------------------------------------------------------------ */
 
-struct fixup {
+struct brkcc_fixup {
 	int pos;
 	int label;
-	struct fixup *next;
+	struct brkcc_fixup *next;
 };
 
-struct reloc {
+struct brkcc_reloc {
 	int pos;
 	int kind;
-	struct sym *sym;
+	struct brkcc_sym *sym;
 	long addend;
-	struct reloc *next;
+	struct brkcc_reloc *next;
 };
 
 enum {
-	R_HI20 = 0,
-	R_LO12I,
-	R_JAL,
-	R_LO12S,
-	R_BRANCH,
-	R_CALL,      /* AUIPC + JALR */
-	R_PCREL_HI20,
-	R_PCREL_LO12I,
-	R_PCREL_LO12S,
-	R_RVC_BRANCH,
-	R_RVC_JUMP,
+	BRKCC_R_HI20 = 0,
+	BRKCC_R_LO12I,
+	BRKCC_R_JAL,
+	BRKCC_R_LO12S,
+	BRKCC_R_BRANCH,
+	BRKCC_R_CALL,      /* AUIPC + JALR */
+	BRKCC_R_PCREL_HI20,
+	BRKCC_R_PCREL_LO12I,
+	BRKCC_R_PCREL_LO12S,
+	BRKCC_R_RVC_BRANCH,
+	BRKCC_R_RVC_JUMP,
 };
 
-struct unit {
+struct brkcc_unit {
 	unsigned char *code;
 	int code_len;
-	struct sym *syms;
-	struct reloc *relocs;
+	struct brkcc_sym *syms;
+	struct brkcc_reloc *relocs;
 	unsigned char *data;
 	int data_len;
 	int bss_len;
@@ -444,78 +449,78 @@ struct unit {
 	unsigned long text_base;
 	unsigned long data_base;
 	unsigned long bss_base;
-	struct unit *next;
+	struct brkcc_unit *next;
 };
 
-extern struct fixup *fixups;
-extern struct reloc *relocs;
-extern int *label_pos;
-extern int nlabels;
-extern struct unit *units;
-extern struct unit *unit_tail;
+extern struct brkcc_fixup *brkcc_fixups;
+extern struct brkcc_reloc *brkcc_relocs;
+extern int *brkcc_label_pos;
+extern int brkcc_nlabels;
+extern struct brkcc_unit *brkcc_units;
+extern struct brkcc_unit *brkcc_unit_tail;
 
-int new_label(void);
-void place_label(int id);
-void jump_if_zero(int reg, int label);
-void jump_if_nonzero(int reg, int label);
-void jump_to(int label);
-void add_fixup(int label);
-void patch_fixups(void);
-void add_reloc(int kind, struct sym *sym, long addend);
-void i_la(int rd, struct sym *sym, long addend);
-void i_call_sym(struct sym *sym);
-unsigned int rd_of(unsigned int ins);
-unsigned int rs1_of(unsigned int ins);
-void reset_emit_state(void);
+int brkcc_new_label(void);
+void brkcc_place_label(int id);
+void brkcc_jump_if_zero(int reg, int label);
+void brkcc_jump_if_nonzero(int reg, int label);
+void brkcc_jump_to(int label);
+void brkcc_add_fixup(int label);
+void brkcc_patch_fixups(void);
+void brkcc_add_reloc(int kind, struct brkcc_sym *sym, long addend);
+void brkcc_i_la(int rd, struct brkcc_sym *sym, long addend);
+void brkcc_i_call_sym(struct brkcc_sym *sym);
+unsigned int brkcc_rd_of(unsigned int ins);
+unsigned int brkcc_rs1_of(unsigned int ins);
+void brkcc_reset_emit_state(void);
 
 /* Structured assembler: instruction records -> encoded text section. */
-void asm_finalize(void);
-void asm_print_unit(const char *path);
+void brkcc_asm_finalize(void);
+void brkcc_asm_print_unit(const char *path);
 
-/* Text assembler: .s source -> struct unit -> object file. */
-void assemble_file(const char *in_path, const char *out_path, bool cco2);
+/* Text assembler: .s source -> struct brkcc_unit -> object file. */
+void brkcc_assemble_file(const char *in_path, const char *out_path, bool cco2);
 
 /* ------------------------------------------------------------------ */
 /* parser                                                              */
 /* ------------------------------------------------------------------ */
 
-void parse_translation_unit(void);
-void reset_parser_state(void);
+void brkcc_parse_translation_unit(void);
+void brkcc_reset_parser_state(void);
 
 /* ------------------------------------------------------------------ */
 /* code generation                                                     */
 /* ------------------------------------------------------------------ */
 
-void gen_function(struct obj *fn);
-void gen_runtime(void);
-void gen_start(struct sym *main_sym);
-void reset_codegen_state(void);
-extern bool cc_hosted;
+void brkcc_gen_function(struct brkcc_obj *fn);
+void brkcc_gen_runtime(void);
+void brkcc_gen_start(struct brkcc_sym *main_sym);
+void brkcc_reset_codegen_state(void);
+extern bool brkcc_cc_hosted;
 
-void set_hosted_mode(bool hosted);
+void brkcc_set_hosted_mode(bool hosted);
 
 /* ------------------------------------------------------------------ */
 /* ELF writer and linker                                               */
 /* ------------------------------------------------------------------ */
 
-void finalize_unit(void);
-void make_runtime_refs(void);
-void write_object(const char *path, struct unit *u);
-struct unit *read_object(const char *path);
-void write_elf_object(const char *path, struct unit *u);
-struct unit *read_elf_object(const char *path, const unsigned char *buf,
+void brkcc_finalize_unit(void);
+void brkcc_make_runtime_refs(void);
+void brkcc_write_object(const char *path, struct brkcc_unit *u);
+struct brkcc_unit *brkcc_read_object(const char *path);
+void brkcc_write_elf_object(const char *path, struct brkcc_unit *u);
+struct brkcc_unit *brkcc_read_elf_object(const char *path, const unsigned char *buf,
 			     int len);
 
 /* static archives (ar) */
-struct archive;
-struct archive *open_archive(const char *path);
-bool archive_has_symbol(struct archive *a, const char *name);
-bool archive_load_symbol(struct archive *a, const char *name);
-void link_and_write(const char *path);
+struct brkcc_archive;
+struct brkcc_archive *brkcc_open_archive(const char *path);
+bool brkcc_archive_has_symbol(struct brkcc_archive *a, const char *name);
+bool brkcc_archive_load_symbol(struct brkcc_archive *a, const char *name);
+void brkcc_link_and_write(const char *path);
 
 /* Linker driver helpers. */
-void ld_add_library(const char *name);
-void ld_add_lib_dir(const char *dir);
-void ld_resolve_libraries(void);
+void brkcc_ld_add_library(const char *name);
+void brkcc_ld_add_lib_dir(const char *dir);
+void brkcc_ld_resolve_libraries(void);
 
 #endif

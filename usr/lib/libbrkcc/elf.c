@@ -105,38 +105,38 @@ static void elf_put64(unsigned char *p, unsigned long v)
 		p[i] = (unsigned char)((v >> (i * 8)) & 0xff);
 }
 
-static unsigned int elf_str_add(struct buf *b, const char *s)
+static unsigned int elf_str_add(struct brkcc_buf *b, const char *s)
 {
 	size_t n;
 	unsigned int off;
 
 	if (!s)
-		fatal("internal error: ELF symbol without a name");
+		brkcc_fatal("internal error: ELF symbol without a name");
 	n = strlen(s);
 	off = (unsigned int)b->len;
 	if ((unsigned long)b->len + n + 1 > 0xffffffffUL)
-		fatal("ELF string table too large");
-	buf_grow(b, (int)n + 1);
+		brkcc_fatal("ELF string table too large");
+	brkcc_buf_grow(b, (int)n + 1);
 	memcpy(b->data + b->len, s, n);
 	b->len += (int)n;
-	buf_byte(b, 0);
+	brkcc_buf_byte(b, 0);
 	return off;
 }
 
-static int elf_sym_alignment(struct sym *s)
+static int elf_sym_alignment(struct brkcc_sym *s)
 {
 	if (s->align <= 0 || s->align > 4096)
-		fatal("internal error: bad alignment for symbol '%s'", s->name);
+		brkcc_fatal("internal error: bad alignment for symbol '%s'", s->name);
 	if (s->align & (s->align - 1))
-		fatal("internal error: non-power-of-two alignment for symbol '%s'",
+		brkcc_fatal("internal error: non-power-of-two alignment for symbol '%s'",
 		      s->name);
 	return s->align;
 }
 
-static unsigned long elf_section_align(struct unit *u, int sec)
+static unsigned long elf_section_align(struct brkcc_unit *u, int sec)
 {
 	unsigned long a = 1;
-	struct sym *s;
+	struct brkcc_sym *s;
 
 	for (s = u->syms; s; s = s->next) {
 		unsigned long sa;
@@ -150,40 +150,40 @@ static unsigned long elf_section_align(struct unit *u, int sec)
 	return a;
 }
 
-static int elf_sym_section(struct sym *s)
+static int elf_sym_section(struct brkcc_sym *s)
 {
 	switch (s->sec) {
-	case SEC_TEXT:
+	case BRKCC_SEC_TEXT:
 		return SH_TEXT;
-	case SEC_DATA:
+	case BRKCC_SEC_DATA:
 		return SH_DATA;
-	case SEC_BSS:
+	case BRKCC_SEC_BSS:
 		return SH_BSS;
 	default:
-		fatal("internal error: bad section for symbol '%s'", s->name);
+		brkcc_fatal("internal error: bad section for symbol '%s'", s->name);
 		return 0;
 	}
 }
 
-static void elf_append(struct buf *b, const void *p, int n)
+static void elf_append(struct brkcc_buf *b, const void *p, int n)
 {
 	if (n < 0 || b->len < 0 || b->len > ELF_MAX_BYTES ||
 	    n > ELF_MAX_BYTES - b->len)
-		fatal("ELF object too large");
-	buf_grow(b, n);
+		brkcc_fatal("ELF object too large");
+	brkcc_buf_grow(b, n);
 	if (n)
 		memcpy(b->data + b->len, p, (size_t)n);
 	b->len += n;
 }
 
-static void elf_rela(struct buf *b, unsigned long off, unsigned int type,
+static void elf_rela(struct brkcc_buf *b, unsigned long off, unsigned int type,
 		     unsigned int symidx, long addend)
 {
-	buf_u64(b, off);
-	buf_u64(b, ((unsigned long)symidx << 32) | (unsigned long)type);
-	buf_u64(b, (unsigned long)addend);
+	brkcc_buf_u64(b, off);
+	brkcc_buf_u64(b, ((unsigned long)symidx << 32) | (unsigned long)type);
+	brkcc_buf_u64(b, (unsigned long)addend);
 	if (b->len > ELF_MAX_BYTES)
-		fatal("ELF object too large");
+		brkcc_fatal("ELF object too large");
 }
 
 static void write_elf_bytes(const char *path, const unsigned char *buf,
@@ -194,31 +194,31 @@ static void write_elf_bytes(const char *path, const unsigned char *buf,
 
 	fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, mode);
 	if (fd < 0)
-		fatal("cannot open '%s'", path);
+		brkcc_fatal("cannot open '%s'", path);
 	while (off < len) {
 		ssize_t n = write(fd, buf + off, (size_t)(len - off));
 
 		if (n <= 0)
-			fatal("write failed");
+			brkcc_fatal("write failed");
 		off += (int)n;
 	}
 	close(fd);
 	chmod(path, mode);
 }
 
-void write_elf_object(const char *path, struct unit *u)
+void brkcc_write_elf_object(const char *path, struct brkcc_unit *u)
 {
-	struct buf out;
-	struct buf rela_text;
-	struct buf rela_data;
-	struct buf symtab;
-	struct buf strtab;
-	struct buf attr;
-	struct buf shstrtab;
-	struct sym **arr;
+	struct brkcc_buf out;
+	struct brkcc_buf rela_text;
+	struct brkcc_buf rela_data;
+	struct brkcc_buf symtab;
+	struct brkcc_buf strtab;
+	struct brkcc_buf attr;
+	struct brkcc_buf shstrtab;
+	struct brkcc_sym **arr;
 	int *symidx;
-	struct sym *s;
-	struct reloc *r;
+	struct brkcc_sym *s;
+	struct brkcc_reloc *r;
 	unsigned long shoff[SH_COUNT] = { 0 };
 	unsigned long shsize[SH_COUNT] = { 0 };
 	unsigned long shalign[SH_COUNT] = { 0 };
@@ -233,22 +233,22 @@ void write_elf_object(const char *path, struct unit *u)
 	int i;
 
 	if (!u || u->code_len < 0 || u->data_len < 0 || u->bss_len < 0)
-		fatal("internal error: invalid unit");
+		brkcc_fatal("internal error: invalid unit");
 	if ((unsigned long)u->code_len > ELF_MAX_BYTES ||
 	    (unsigned long)u->data_len > ELF_MAX_BYTES)
-		fatal("ELF section too large");
+		brkcc_fatal("ELF section too large");
 
 	for (s = u->syms; s; s = s->next) {
 		if (nsyms == INT_MAX)
-			fatal("too many symbols in object");
+			brkcc_fatal("too many symbols in object");
 		if (s->is_static)
 			nlocal++;
 		nsyms++;
 	}
 	first_global = 1 + 3 + nlocal;
 
-	arr = xcalloc((size_t)(nsyms > 0 ? nsyms : 1), sizeof(*arr));
-	symidx = xcalloc((size_t)(nsyms > 0 ? nsyms : 1), sizeof(*symidx));
+	arr = brkcc_xcalloc((size_t)(nsyms > 0 ? nsyms : 1), sizeof(*arr));
+	symidx = brkcc_xcalloc((size_t)(nsyms > 0 ? nsyms : 1), sizeof(*symidx));
 	i = 0;
 	for (s = u->syms; s; s = s->next)
 		arr[i++] = s;
@@ -261,92 +261,92 @@ void write_elf_object(const char *path, struct unit *u)
 			symidx[i] = arr[i]->is_static ? li++ : gi++;
 	}
 
-	buf_init(&strtab);
-	buf_byte(&strtab, 0);
-	buf_init(&symtab);
-	buf_pad(&symtab, 24); /* STN_UNDEF */
+	brkcc_buf_init(&strtab);
+	brkcc_buf_byte(&strtab, 0);
+	brkcc_buf_init(&symtab);
+	brkcc_buf_pad(&symtab, 24); /* STN_UNDEF */
 
 	/* Section symbols. */
 	for (i = 0; i < 3; i++) {
 		unsigned int shndx = (unsigned int)(SH_TEXT + i);
 
-		buf_u32(&symtab, 0);
-		buf_byte(&symtab, (STB_LOCAL << 4) | STT_SECTION);
-		buf_byte(&symtab, 0);
-		buf_byte(&symtab, (int)(shndx & 0xff));
-		buf_byte(&symtab, (int)((shndx >> 8) & 0xff));
-		buf_u64(&symtab, 0);
-		buf_u64(&symtab, 0);
+		brkcc_buf_u32(&symtab, 0);
+		brkcc_buf_byte(&symtab, (STB_LOCAL << 4) | STT_SECTION);
+		brkcc_buf_byte(&symtab, 0);
+		brkcc_buf_byte(&symtab, (int)(shndx & 0xff));
+		brkcc_buf_byte(&symtab, (int)((shndx >> 8) & 0xff));
+		brkcc_buf_u64(&symtab, 0);
+		brkcc_buf_u64(&symtab, 0);
 	}
 
 	for (i = 0; i < nsyms; i++) {
 		if (!arr[i]->is_static)
 			continue;
 		s = arr[i];
-		buf_u32(&symtab, elf_str_add(&strtab, s->name));
-		buf_byte(&symtab, (STB_LOCAL << 4) |
-				   (s->sec == SEC_TEXT ? STT_FUNC : STT_OBJECT));
-		buf_byte(&symtab, 0);
+		brkcc_buf_u32(&symtab, elf_str_add(&strtab, s->name));
+		brkcc_buf_byte(&symtab, (STB_LOCAL << 4) |
+				   (s->sec == BRKCC_SEC_TEXT ? STT_FUNC : STT_OBJECT));
+		brkcc_buf_byte(&symtab, 0);
 		if (s->defined) {
 			unsigned int shndx = (unsigned int)elf_sym_section(s);
 
-			buf_byte(&symtab, (int)(shndx & 0xff));
-			buf_byte(&symtab, (int)((shndx >> 8) & 0xff));
-			buf_u64(&symtab, (unsigned long)s->offset);
-			buf_u64(&symtab, (unsigned long)s->size);
+			brkcc_buf_byte(&symtab, (int)(shndx & 0xff));
+			brkcc_buf_byte(&symtab, (int)((shndx >> 8) & 0xff));
+			brkcc_buf_u64(&symtab, (unsigned long)s->offset);
+			brkcc_buf_u64(&symtab, (unsigned long)s->size);
 		} else {
-			buf_byte(&symtab, 0);
-			buf_byte(&symtab, 0);
-			buf_u64(&symtab, 0);
-			buf_u64(&symtab, 0);
+			brkcc_buf_byte(&symtab, 0);
+			brkcc_buf_byte(&symtab, 0);
+			brkcc_buf_u64(&symtab, 0);
+			brkcc_buf_u64(&symtab, 0);
 		}
 	}
 	for (i = 0; i < nsyms; i++) {
 		if (arr[i]->is_static)
 			continue;
 		s = arr[i];
-		buf_u32(&symtab, elf_str_add(&strtab, s->name));
-		buf_byte(&symtab, (STB_GLOBAL << 4) |
-				   (s->sec == SEC_TEXT ? STT_FUNC : STT_OBJECT));
-		buf_byte(&symtab, 0);
+		brkcc_buf_u32(&symtab, elf_str_add(&strtab, s->name));
+		brkcc_buf_byte(&symtab, (STB_GLOBAL << 4) |
+				   (s->sec == BRKCC_SEC_TEXT ? STT_FUNC : STT_OBJECT));
+		brkcc_buf_byte(&symtab, 0);
 		if (s->defined) {
 			unsigned int shndx = (unsigned int)elf_sym_section(s);
 
-			buf_byte(&symtab, (int)(shndx & 0xff));
-			buf_byte(&symtab, (int)((shndx >> 8) & 0xff));
-			buf_u64(&symtab, (unsigned long)s->offset);
-			buf_u64(&symtab, (unsigned long)s->size);
+			brkcc_buf_byte(&symtab, (int)(shndx & 0xff));
+			brkcc_buf_byte(&symtab, (int)((shndx >> 8) & 0xff));
+			brkcc_buf_u64(&symtab, (unsigned long)s->offset);
+			brkcc_buf_u64(&symtab, (unsigned long)s->size);
 		} else {
-			buf_byte(&symtab, 0);
-			buf_byte(&symtab, 0);
-			buf_u64(&symtab, 0);
-			buf_u64(&symtab, 0);
+			brkcc_buf_byte(&symtab, 0);
+			brkcc_buf_byte(&symtab, 0);
+			brkcc_buf_u64(&symtab, 0);
+			brkcc_buf_u64(&symtab, 0);
 		}
 	}
 
-	buf_init(&rela_text);
+	brkcc_buf_init(&rela_text);
 	for (r = u->relocs; r; r = r->next) {
 		unsigned int type;
 		int idx = -1;
 
 		switch (r->kind) {
-		case R_HI20:
+		case BRKCC_R_HI20:
 			type = R_RISCV_HI20;
 			break;
-		case R_LO12I:
+		case BRKCC_R_LO12I:
 			type = R_RISCV_LO12_I;
 			break;
-		case R_JAL:
+		case BRKCC_R_JAL:
 			type = R_RISCV_JAL;
 			break;
-		case R_BRANCH:
+		case BRKCC_R_BRANCH:
 			type = R_RISCV_BRANCH;
 			break;
-		case R_LO12S:
+		case BRKCC_R_LO12S:
 			type = R_RISCV_LO12_S;
 			break;
 		default:
-			fatal("internal error: bad relocation kind");
+			brkcc_fatal("internal error: bad relocation kind");
 		}
 		for (i = 0; i < nsyms; i++) {
 			if (arr[i] == r->sym) {
@@ -355,17 +355,17 @@ void write_elf_object(const char *path, struct unit *u)
 			}
 		}
 		if (idx < 0)
-			fatal("internal error: relocation target is not in the symbol table");
+			brkcc_fatal("internal error: relocation target is not in the symbol table");
 		elf_rela(&rela_text, (unsigned long)r->pos, type,
 			 (unsigned int)idx, r->addend);
 	}
 
-	buf_init(&rela_data);
+	brkcc_buf_init(&rela_data);
 	for (i = 0; i < nsyms; i++) {
-		struct data_reloc *dr;
+		struct brkcc_data_reloc *dr;
 
 		s = arr[i];
-		if (!s->defined || s->sec != SEC_DATA)
+		if (!s->defined || s->sec != BRKCC_SEC_DATA)
 			continue;
 		for (dr = s->drel; dr; dr = dr->next) {
 			unsigned long at = (unsigned long)s->offset +
@@ -373,11 +373,11 @@ void write_elf_object(const char *path, struct unit *u)
 			int idx = -1;
 			int j;
 
-			if (dr->offset < 0 || dr->kind != DR_ABS ||
+			if (dr->offset < 0 || dr->kind != BRKCC_DR_ABS ||
 			    (dr->size != 4 && dr->size != 8) ||
 			    s->size < dr->size ||
 			    dr->offset > s->size - dr->size)
-				fatal("data relocation out of range for '%s'",
+				brkcc_fatal("data relocation out of range for '%s'",
 				      s->name);
 			for (j = 0; j < nsyms; j++) {
 				if (arr[j] == dr->sym) {
@@ -386,7 +386,7 @@ void write_elf_object(const char *path, struct unit *u)
 				}
 			}
 			if (idx < 0)
-				fatal("internal error: data relocation target is not in the symbol table");
+				brkcc_fatal("internal error: data relocation target is not in the symbol table");
 			elf_rela(&rela_data, at,
 				 dr->size == 4 ? R_RISCV_32 : R_RISCV_64,
 				 (unsigned int)idx, dr->addend);
@@ -394,8 +394,8 @@ void write_elf_object(const char *path, struct unit *u)
 	}
 
 	text_align = 4;
-	data_align = elf_section_align(u, SEC_DATA);
-	bss_align = elf_section_align(u, SEC_BSS);
+	data_align = elf_section_align(u, BRKCC_SEC_DATA);
+	bss_align = elf_section_align(u, BRKCC_SEC_BSS);
 
 	{
 		static const char arch[] = "rv64i2p1_m2p0_f2p2_d2p2";
@@ -404,20 +404,20 @@ void write_elf_object(const char *path, struct unit *u)
 		unsigned int sub_len = 4 + 1 + attrs_len;
 		unsigned int vendor_len = 4 + 6 + 1 + 4 + attrs_len;
 
-		buf_init(&attr);
-		buf_byte(&attr, 'A');
-		buf_u32(&attr, vendor_len);
+		brkcc_buf_init(&attr);
+		brkcc_buf_byte(&attr, 'A');
+		brkcc_buf_u32(&attr, vendor_len);
 		elf_append(&attr, "riscv", 6);
-		buf_byte(&attr, 1); /* Tag_File */
-		buf_u32(&attr, sub_len);
-		buf_byte(&attr, 4);  /* Tag_RISCV_stack_align */
-		buf_byte(&attr, 16);
-		buf_byte(&attr, 5);  /* Tag_RISCV_arch */
+		brkcc_buf_byte(&attr, 1); /* Tag_File */
+		brkcc_buf_u32(&attr, sub_len);
+		brkcc_buf_byte(&attr, 4);  /* Tag_RISCV_stack_align */
+		brkcc_buf_byte(&attr, 16);
+		brkcc_buf_byte(&attr, 5);  /* Tag_RISCV_arch */
 		elf_append(&attr, arch, (int)sizeof(arch));
 	}
 
-	buf_init(&shstrtab);
-	buf_byte(&shstrtab, 0);
+	brkcc_buf_init(&shstrtab);
+	brkcc_buf_byte(&shstrtab, 0);
 	{
 		static const char *const names[SH_COUNT] = {
 			"", ".text", ".data", ".bss", ".rela.text",
@@ -431,38 +431,38 @@ void write_elf_object(const char *path, struct unit *u)
 	shname[SH_NULL] = 0;
 
 	/* Lay out the file. */
-	buf_init(&out);
-	buf_pad(&out, 64);
-	buf_align(&out, (int)text_align);
+	brkcc_buf_init(&out);
+	brkcc_buf_pad(&out, 64);
+	brkcc_buf_align(&out, (int)text_align);
 	shoff[SH_TEXT] = (unsigned long)out.len;
 	shsize[SH_TEXT] = (unsigned long)u->code_len;
 	shalign[SH_TEXT] = text_align;
 	elf_append(&out, u->code, u->code_len);
 
-	buf_align(&out, (int)data_align);
+	brkcc_buf_align(&out, (int)data_align);
 	shoff[SH_DATA] = (unsigned long)out.len;
 	shsize[SH_DATA] = (unsigned long)u->data_len;
 	shalign[SH_DATA] = data_align;
 	elf_append(&out, u->data, u->data_len);
 
-	buf_align(&out, (int)bss_align);
+	brkcc_buf_align(&out, (int)bss_align);
 	shoff[SH_BSS] = (unsigned long)out.len;
 	shsize[SH_BSS] = (unsigned long)u->bss_len;
 	shalign[SH_BSS] = bss_align;
 
-	buf_align(&out, 8);
+	brkcc_buf_align(&out, 8);
 	shoff[SH_RELA_TEXT] = (unsigned long)out.len;
 	shsize[SH_RELA_TEXT] = (unsigned long)rela_text.len;
 	shalign[SH_RELA_TEXT] = 8;
 	elf_append(&out, rela_text.data, rela_text.len);
 
-	buf_align(&out, 8);
+	brkcc_buf_align(&out, 8);
 	shoff[SH_RELA_DATA] = (unsigned long)out.len;
 	shsize[SH_RELA_DATA] = (unsigned long)rela_data.len;
 	shalign[SH_RELA_DATA] = 8;
 	elf_append(&out, rela_data.data, rela_data.len);
 
-	buf_align(&out, 8);
+	brkcc_buf_align(&out, 8);
 	shoff[SH_SYMTAB] = (unsigned long)out.len;
 	shsize[SH_SYMTAB] = (unsigned long)symtab.len;
 	shalign[SH_SYMTAB] = 8;
@@ -483,7 +483,7 @@ void write_elf_object(const char *path, struct unit *u)
 	shalign[SH_SHSTRTAB] = 1;
 	elf_append(&out, shstrtab.data, shstrtab.len);
 
-	buf_align(&out, 8);
+	brkcc_buf_align(&out, 8);
 	e_shoff = (unsigned long)out.len;
 
 	/* e_ident and the ELF header. */
@@ -563,20 +563,20 @@ void write_elf_object(const char *path, struct unit *u)
 			break;
 		}
 
-		buf_u32(&out, shname[i]);
-		buf_u32(&out, type);
-		buf_u64(&out, flags);
-		buf_u64(&out, 0); /* sh_addr */
-		buf_u64(&out, shoff[i]);
-		buf_u64(&out, shsize[i]);
-		buf_u32(&out, link);
-		buf_u32(&out, info);
-		buf_u64(&out, shalign[i]);
-		buf_u64(&out, entsize);
+		brkcc_buf_u32(&out, shname[i]);
+		brkcc_buf_u32(&out, type);
+		brkcc_buf_u64(&out, flags);
+		brkcc_buf_u64(&out, 0); /* sh_addr */
+		brkcc_buf_u64(&out, shoff[i]);
+		brkcc_buf_u64(&out, shsize[i]);
+		brkcc_buf_u32(&out, link);
+		brkcc_buf_u32(&out, info);
+		brkcc_buf_u64(&out, shalign[i]);
+		brkcc_buf_u64(&out, entsize);
 	}
 
 	if (out.len > ELF_MAX_BYTES)
-		fatal("ELF object too large");
+		brkcc_fatal("ELF object too large");
 	write_elf_bytes(path, out.data, out.len, 0644);
 
 	free(arr);
@@ -625,7 +625,7 @@ static void er_need(const struct elf_file *e, unsigned long off,
 		    unsigned long n, const char *what)
 {
 	if (off > e->len || n > e->len - off)
-		fatal("truncated ELF object '%s' (%s)", e->path, what);
+		brkcc_fatal("truncated ELF object '%s' (%s)", e->path, what);
 }
 
 static unsigned int er_u16(const struct elf_file *e, unsigned long off,
@@ -672,19 +672,19 @@ static unsigned long er_align(unsigned long n, unsigned long a, const char *path
 	if (a == 0)
 		a = 1;
 	if (a > 4096 || (a & (a - 1)))
-		fatal("bad section alignment in ELF object '%s'", path);
+		brkcc_fatal("bad section alignment in ELF object '%s'", path);
 	pad = (a - n % a) % a;
 	if (n > (unsigned long)INT_MAX - pad)
-		fatal("section too large in ELF object '%s'", path);
+		brkcc_fatal("section too large in ELF object '%s'", path);
 	return n + pad;
 }
 
-static void er_append(struct buf *b, const unsigned char *p, unsigned long n,
+static void er_append(struct brkcc_buf *b, const unsigned char *p, unsigned long n,
 		      const char *path)
 {
 	if (n > (unsigned long)INT_MAX || b->len > INT_MAX - (int)n)
-		fatal("section too large in ELF object '%s'", path);
-	buf_grow(b, (int)n);
+		brkcc_fatal("section too large in ELF object '%s'", path);
+	brkcc_buf_grow(b, (int)n);
 	if (n)
 		memcpy(b->data + b->len, p, (size_t)n);
 	b->len += (int)n;
@@ -710,28 +710,28 @@ static int er_kind_sec(int kind)
 {
 	switch (kind) {
 	case ESEC_TEXT:
-		return SEC_TEXT;
+		return BRKCC_SEC_TEXT;
 	case ESEC_DATA:
-		return SEC_DATA;
+		return BRKCC_SEC_DATA;
 	case ESEC_BSS:
-		return SEC_BSS;
+		return BRKCC_SEC_BSS;
 	default:
-		fatal("internal error: bad ELF section kind");
+		brkcc_fatal("internal error: bad ELF section kind");
 		return 0;
 	}
 }
 
-struct unit *read_elf_object(const char *path, const unsigned char *buf,
+struct brkcc_unit *brkcc_read_elf_object(const char *path, const unsigned char *buf,
 			     int len)
 {
 	struct elf_file e;
 	struct elf_section *secs;
-	struct unit *u;
-	struct sym *tail = NULL;
-	struct sym **byidx;
-	struct sym **secsym;
-	struct buf textbuf;
-	struct buf databuf;
+	struct brkcc_unit *u;
+	struct brkcc_sym *tail = NULL;
+	struct brkcc_sym **byidx;
+	struct brkcc_sym **secsym;
+	struct brkcc_buf textbuf;
+	struct brkcc_buf databuf;
 	unsigned long shoff;
 	unsigned long bss_len = 0;
 	unsigned int nsecs;
@@ -752,15 +752,15 @@ struct unit *read_elf_object(const char *path, const unsigned char *buf,
 
 	if (len < 64 || buf[0] != 0x7f || buf[1] != 'E' || buf[2] != 'L' ||
 	    buf[3] != 'F')
-		fatal("'%s' is not an ELF object", path);
+		brkcc_fatal("'%s' is not an ELF object", path);
 	if (buf[4] != 2 || buf[5] != 1 || buf[6] != 1)
-		fatal("unsupported ELF class/encoding/version in '%s'", path);
+		brkcc_fatal("unsupported ELF class/encoding/version in '%s'", path);
 	if (er_u16(&e, 16, "e_type") != ET_REL)
-		fatal("'%s' is not a relocatable ELF object", path);
+		brkcc_fatal("'%s' is not a relocatable ELF object", path);
 	if (er_u16(&e, 18, "e_machine") != EM_RISCV)
-		fatal("'%s' is not a RISC-V ELF object", path);
+		brkcc_fatal("'%s' is not a RISC-V ELF object", path);
 	if (er_u32(&e, 20, "e_version") != 1)
-		fatal("unsupported ELF version in '%s'", path);
+		brkcc_fatal("unsupported ELF version in '%s'", path);
 	eflags = er_u32(&e, 48, "e_flags");
 
 	shoff = er_u64(&e, 40, "e_shoff");
@@ -768,18 +768,18 @@ struct unit *read_elf_object(const char *path, const unsigned char *buf,
 	nsecs = er_u16(&e, 60, "e_shnum");
 	shstrndx = er_u16(&e, 62, "e_shstrndx");
 	if (nsecs == 0)
-		fatal("ELF object '%s' has no section header table", path);
+		brkcc_fatal("ELF object '%s' has no section header table", path);
 	if (shentsize != 64)
-		fatal("bad section header size in ELF object '%s'", path);
+		brkcc_fatal("bad section header size in ELF object '%s'", path);
 	if (nsecs > 100000)
-		fatal("too many sections in ELF object '%s'", path);
+		brkcc_fatal("too many sections in ELF object '%s'", path);
 	if (shoff > e.len ||
 	    (unsigned long)nsecs > (e.len - shoff) / 64)
-		fatal("truncated section header table in ELF object '%s'", path);
+		brkcc_fatal("truncated section header table in ELF object '%s'", path);
 	if (shstrndx == 0 || shstrndx >= nsecs)
-		fatal("bad section name table index in ELF object '%s'", path);
+		brkcc_fatal("bad section name table index in ELF object '%s'", path);
 
-	secs = xcalloc(nsecs, sizeof(*secs));
+	secs = brkcc_xcalloc(nsecs, sizeof(*secs));
 	for (i = 0; i < nsecs; i++) {
 		unsigned long o = shoff + (unsigned long)i * 64;
 
@@ -798,7 +798,7 @@ struct unit *read_elf_object(const char *path, const unsigned char *buf,
 		const struct elf_section *sh = &secs[shstrndx];
 
 		if (sh->type != SHT_STRTAB)
-			fatal("section name table is not a string table in '%s'",
+			brkcc_fatal("section name table is not a string table in '%s'",
 			      path);
 		er_check_section(&e, sh, ".shstrtab");
 		shstr_size = sh->size;
@@ -809,11 +809,11 @@ struct unit *read_elf_object(const char *path, const unsigned char *buf,
 		const char *name;
 
 		if (secs[i].name >= shstr_size)
-			fatal("bad section name offset in ELF object '%s'",
+			brkcc_fatal("bad section name offset in ELF object '%s'",
 			      path);
 		name = shstr + secs[i].name;
 		if (!memchr(name, '\0', (size_t)(shstr_size - secs[i].name)))
-			fatal("unterminated section name in ELF object '%s'",
+			brkcc_fatal("unterminated section name in ELF object '%s'",
 			      path);
 		if (!strcmp(name, ".symtab"))
 			symtab_sec = (int)i;
@@ -821,21 +821,21 @@ struct unit *read_elf_object(const char *path, const unsigned char *buf,
 			strtab_sec = (int)i;
 	}
 	if (symtab_sec < 0 || strtab_sec < 0)
-		fatal("ELF object '%s' is missing a symbol table", path);
+		brkcc_fatal("ELF object '%s' is missing a symbol table", path);
 	if (secs[symtab_sec].type != SHT_SYMTAB ||
 	    secs[symtab_sec].entsize != 24 ||
 	    secs[symtab_sec].size % 24)
-		fatal("bad symbol table in ELF object '%s'", path);
+		brkcc_fatal("bad symbol table in ELF object '%s'", path);
 	if (secs[strtab_sec].type != SHT_STRTAB)
-		fatal("bad string table in ELF object '%s'", path);
+		brkcc_fatal("bad string table in ELF object '%s'", path);
 	er_check_section(&e, &secs[strtab_sec], ".strtab");
 	if (secs[symtab_sec].link != (unsigned int)strtab_sec)
-		fatal("symbol table does not reference .strtab in '%s'", path);
+		brkcc_fatal("symbol table does not reference .strtab in '%s'", path);
 
-	buf_init(&textbuf);
-	buf_init(&databuf);
-	u = xcalloc(1, sizeof(*u));
-	secsym = xcalloc(nsecs, sizeof(*secsym));
+	brkcc_buf_init(&textbuf);
+	brkcc_buf_init(&databuf);
+	u = brkcc_xcalloc(1, sizeof(*u));
+	secsym = brkcc_xcalloc(nsecs, sizeof(*secsym));
 	for (i = 1; i < nsecs; i++) {
 		struct elf_section *s = &secs[i];
 		const char *name = shstr + s->name;
@@ -849,22 +849,22 @@ struct unit *read_elf_object(const char *path, const unsigned char *buf,
 		if (align == 0)
 			align = 1;
 		if (align > 4096 || (align & (align - 1)))
-			fatal("bad section alignment in ELF object '%s'", path);
+			brkcc_fatal("bad section alignment in ELF object '%s'", path);
 		switch (s->kind) {
 		case ESEC_TEXT:
-			buf_align(&textbuf, (int)align);
+			brkcc_buf_align(&textbuf, (int)align);
 			s->base = (unsigned long)textbuf.len;
 			er_append(&textbuf, buf + s->offset, s->size, path);
 			break;
 		case ESEC_DATA:
-			buf_align(&databuf, (int)align);
+			brkcc_buf_align(&databuf, (int)align);
 			s->base = (unsigned long)databuf.len;
 			er_append(&databuf, buf + s->offset, s->size, path);
 			break;
 		case ESEC_BSS:
 			bss_len = er_align(bss_len, align, path);
 			if (s->size > (unsigned long)INT_MAX - bss_len)
-				fatal("section too large in ELF object '%s'",
+				brkcc_fatal("section too large in ELF object '%s'",
 				      path);
 			s->base = bss_len;
 			bss_len += s->size;
@@ -873,9 +873,9 @@ struct unit *read_elf_object(const char *path, const unsigned char *buf,
 			break;
 		}
 		if (s->kind != ESEC_IGNORE) {
-			struct sym *ssym = xcalloc(1, sizeof(*ssym));
+			struct brkcc_sym *ssym = brkcc_xcalloc(1, sizeof(*ssym));
 
-			ssym->name = xstrdup(name);
+			ssym->name = brkcc_xstrdup(name);
 			ssym->sec = er_kind_sec(s->kind);
 			ssym->defined = true;
 			ssym->is_static = true;
@@ -896,8 +896,8 @@ struct unit *read_elf_object(const char *path, const unsigned char *buf,
 
 	nsyms = (unsigned int)(secs[symtab_sec].size / 24);
 	if (nsyms == 0)
-		fatal("ELF object '%s' has an empty symbol table", path);
-	byidx = xcalloc(nsyms, sizeof(*byidx));
+		brkcc_fatal("ELF object '%s' has an empty symbol table", path);
+	byidx = brkcc_xcalloc(nsyms, sizeof(*byidx));
 
 	u->code = textbuf.data;
 	u->code_len = textbuf.len;
@@ -922,7 +922,7 @@ struct unit *read_elf_object(const char *path, const unsigned char *buf,
 			unsigned long value = er_u64(&e, o + 8, "st_value");
 			unsigned long size = er_u64(&e, o + 16, "st_size");
 			const char *name;
-			struct sym *s;
+			struct brkcc_sym *s;
 
 			if (type == STT_SECTION) {
 				if (shndx < nsecs && secsym[shndx])
@@ -934,30 +934,30 @@ struct unit *read_elf_object(const char *path, const unsigned char *buf,
 			if (shndx == SHN_ABS)
 				continue;
 			if (nameoff >= strsz)
-				fatal("bad symbol name offset in ELF object '%s'",
+				brkcc_fatal("bad symbol name offset in ELF object '%s'",
 				      path);
 			name = strp + nameoff;
 			if (!memchr(name, '\0', (size_t)(strsz - nameoff)))
-				fatal("unterminated symbol name in ELF object '%s'",
+				brkcc_fatal("unterminated symbol name in ELF object '%s'",
 				      path);
 			if (bind != STB_LOCAL && bind != STB_GLOBAL)
-				fatal("unsupported symbol binding for '%s' in '%s'",
+				brkcc_fatal("unsupported symbol binding for '%s' in '%s'",
 				      name, path);
 
-			s = xcalloc(1, sizeof(*s));
-			s->name = xstrdup(name);
+			s = brkcc_xcalloc(1, sizeof(*s));
+			s->name = brkcc_xstrdup(name);
 			s->is_static = bind == STB_LOCAL;
 			if (shndx == SHN_UNDEF) {
 				s->defined = false;
-				s->sec = type == STT_FUNC ? SEC_TEXT : SEC_DATA;
+				s->sec = type == STT_FUNC ? BRKCC_SEC_TEXT : BRKCC_SEC_DATA;
 				s->offset = 0;
 				s->size = 0;
 				s->align = 8;
 			} else if (shndx == SHN_COMMON) {
-				fatal("common symbol '%s' in '%s' is not supported",
+				brkcc_fatal("common symbol '%s' in '%s' is not supported",
 				      name, path);
 			} else if (shndx >= nsecs) {
-				fatal("symbol '%s' in '%s' has an unsupported section index",
+				brkcc_fatal("symbol '%s' in '%s' has an unsupported section index",
 				      name, path);
 			} else {
 				const struct elf_section *ss = &secs[shndx];
@@ -966,11 +966,11 @@ struct unit *read_elf_object(const char *path, const unsigned char *buf,
 					continue;
 				if (value > ss->size ||
 				    size > ss->size - value)
-					fatal("symbol '%s' is outside its section in '%s'",
+					brkcc_fatal("symbol '%s' is outside its section in '%s'",
 					      name, path);
 				if (ss->base + value >
 				    (unsigned long)INT_MAX - size)
-					fatal("symbol offset too large in '%s'",
+					brkcc_fatal("symbol offset too large in '%s'",
 					      path);
 				s->defined = true;
 				s->sec = er_kind_sec(ss->kind);
@@ -1000,14 +1000,14 @@ struct unit *read_elf_object(const char *path, const unsigned char *buf,
 		if (rs->type != SHT_RELA)
 			continue;
 		if (rs->info >= nsecs)
-			fatal("bad relocation target section in ELF object '%s'",
+			brkcc_fatal("bad relocation target section in ELF object '%s'",
 			      path);
 		tgt = rs->info;
 		if (secs[tgt].kind == ESEC_IGNORE)
 			continue;
 		if (rs->entsize != 24 || rs->size % 24 ||
 		    rs->link != (unsigned int)symtab_sec)
-			fatal("bad relocation section in ELF object '%s'", path);
+			brkcc_fatal("bad relocation section in ELF object '%s'", path);
 		er_check_section(&e, rs, "relocation section");
 		count = rs->size / 24;
 		for (j = 0; j < count; j++) {
@@ -1023,7 +1023,7 @@ struct unit *read_elf_object(const char *path, const unsigned char *buf,
 			if (type == R_RISCV_RELAX || type == R_RISCV_ALIGN)
 				continue;
 			if (target >= nsyms || !byidx[target])
-				fatal("relocation target %u (type %u, section %s) is not a symbol in ELF object '%s'",
+				brkcc_fatal("relocation target %u (type %u, section %s) is not a symbol in ELF object '%s'",
 				      target, type,
 				      shstr + secs[tgt].name, path);
 
@@ -1031,53 +1031,53 @@ struct unit *read_elf_object(const char *path, const unsigned char *buf,
 				unsigned long isz =
 					(type == R_RISCV_RVC_BRANCH ||
 					 type == R_RISCV_RVC_JUMP) ? 2 : 4;
-				struct reloc *r;
+				struct brkcc_reloc *r;
 				int kind;
 
 				if (off > secs[tgt].size ||
 				    secs[tgt].size - off < isz)
-					fatal("text relocation out of range in ELF object '%s'",
+					brkcc_fatal("text relocation out of range in ELF object '%s'",
 					      path);
 				switch (type) {
 				case R_RISCV_HI20:
-					kind = R_HI20;
+					kind = BRKCC_R_HI20;
 					break;
 				case R_RISCV_LO12_I:
-					kind = R_LO12I;
+					kind = BRKCC_R_LO12I;
 					break;
 				case R_RISCV_LO12_S:
-					kind = R_LO12S;
+					kind = BRKCC_R_LO12S;
 					break;
 				case R_RISCV_JAL:
-					kind = R_JAL;
+					kind = BRKCC_R_JAL;
 					break;
 				case R_RISCV_BRANCH:
-					kind = R_BRANCH;
+					kind = BRKCC_R_BRANCH;
 					break;
 				case R_RISCV_CALL:
 				case R_RISCV_CALL_PLT:
-					kind = R_CALL;
+					kind = BRKCC_R_CALL;
 					break;
 				case R_RISCV_PCREL_HI20:
-					kind = R_PCREL_HI20;
+					kind = BRKCC_R_PCREL_HI20;
 					break;
 				case R_RISCV_PCREL_LO12_I:
-					kind = R_PCREL_LO12I;
+					kind = BRKCC_R_PCREL_LO12I;
 					break;
 				case R_RISCV_PCREL_LO12_S:
-					kind = R_PCREL_LO12S;
+					kind = BRKCC_R_PCREL_LO12S;
 					break;
 				case R_RISCV_RVC_BRANCH:
-					kind = R_RVC_BRANCH;
+					kind = BRKCC_R_RVC_BRANCH;
 					break;
 				case R_RISCV_RVC_JUMP:
-					kind = R_RVC_JUMP;
+					kind = BRKCC_R_RVC_JUMP;
 					break;
 				default:
-					fatal("unsupported RISC-V text relocation %u in ELF object '%s'",
+					brkcc_fatal("unsupported RISC-V text relocation %u in ELF object '%s'",
 					      type, path);
 				}
-				r = xcalloc(1, sizeof(*r));
+				r = brkcc_xcalloc(1, sizeof(*r));
 				r->pos = (int)(secs[tgt].base + off);
 				r->kind = kind;
 				r->sym = byidx[target];
@@ -1091,67 +1091,67 @@ struct unit *read_elf_object(const char *path, const unsigned char *buf,
 				switch (type) {
 				case R_RISCV_32:
 					size = 4;
-					kind = DR_ABS;
+					kind = BRKCC_DR_ABS;
 					break;
 				case R_RISCV_64:
 					size = 8;
-					kind = DR_ABS;
+					kind = BRKCC_DR_ABS;
 					break;
 				case R_RISCV_32_PCREL:
 					size = 4;
-					kind = DR_PCREL;
+					kind = BRKCC_DR_PCREL;
 					break;
 				case R_RISCV_ADD8:
 					size = 1;
-					kind = DR_ADD;
+					kind = BRKCC_DR_ADD;
 					break;
 				case R_RISCV_ADD16:
 					size = 2;
-					kind = DR_ADD;
+					kind = BRKCC_DR_ADD;
 					break;
 				case R_RISCV_ADD32:
 					size = 4;
-					kind = DR_ADD;
+					kind = BRKCC_DR_ADD;
 					break;
 				case R_RISCV_ADD64:
 					size = 8;
-					kind = DR_ADD;
+					kind = BRKCC_DR_ADD;
 					break;
 				case R_RISCV_SUB8:
 					size = 1;
-					kind = DR_SUB;
+					kind = BRKCC_DR_SUB;
 					break;
 				case R_RISCV_SUB16:
 					size = 2;
-					kind = DR_SUB;
+					kind = BRKCC_DR_SUB;
 					break;
 				case R_RISCV_SUB32:
 					size = 4;
-					kind = DR_SUB;
+					kind = BRKCC_DR_SUB;
 					break;
 				case R_RISCV_SUB64:
 					size = 8;
-					kind = DR_SUB;
+					kind = BRKCC_DR_SUB;
 					break;
 				default:
-					fatal("unsupported RISC-V data relocation %u in ELF object '%s'",
+					brkcc_fatal("unsupported RISC-V data relocation %u in ELF object '%s'",
 					      type, path);
 				}
 				if (off > secs[tgt].size ||
 				    secs[tgt].size - off <
 					    (unsigned long)size)
-					fatal("data relocation out of range in ELF object '%s'",
+					brkcc_fatal("data relocation out of range in ELF object '%s'",
 					      path);
 				{
 					unsigned long at = secs[tgt].base + off;
-					struct sym *owner = NULL;
-					struct sym *sym2;
-					struct data_reloc *dr;
+					struct brkcc_sym *owner = NULL;
+					struct brkcc_sym *sym2;
+					struct brkcc_data_reloc *dr;
 
 					for (sym2 = u->syms; sym2;
 					     sym2 = sym2->next) {
 						if (!sym2->defined ||
-						    sym2->sec != SEC_DATA ||
+						    sym2->sec != BRKCC_SEC_DATA ||
 						    sym2->size < size)
 							continue;
 						if (at >=
@@ -1164,9 +1164,9 @@ struct unit *read_elf_object(const char *path, const unsigned char *buf,
 						}
 					}
 					if (!owner)
-						fatal("data relocation is not inside a data symbol in ELF object '%s'",
+						brkcc_fatal("data relocation is not inside a data symbol in ELF object '%s'",
 						      path);
-					dr = xcalloc(1, sizeof(*dr));
+					dr = brkcc_xcalloc(1, sizeof(*dr));
 					dr->offset = (int)(at -
 							   (unsigned long)owner->offset);
 					dr->size = size;
@@ -1184,10 +1184,10 @@ struct unit *read_elf_object(const char *path, const unsigned char *buf,
 	free(byidx);
 	free(secsym);
 	free(secs);
-	if (unit_tail)
-		unit_tail->next = u;
+	if (brkcc_unit_tail)
+		brkcc_unit_tail->next = u;
 	else
-		units = u;
-	unit_tail = u;
+		brkcc_units = u;
+	brkcc_unit_tail = u;
 	return u;
 }

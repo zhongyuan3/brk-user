@@ -19,15 +19,15 @@ static void usage(const char *argv0)
 static void write_output(FILE *fp, const char *buf, int len)
 {
 	if (len > 0 && fwrite(buf, 1, (size_t)len, fp) != (size_t)len)
-		fatal("write failed");
+		brkcc_fatal("write failed");
 }
 
 static char *read_source(const char *path, int *out_len)
 {
 	char *buf;
 
-	if (try_read_file(path, &buf, out_len) < 0)
-		fatal("cannot open '%s'", path);
+	if (brkcc_try_read_file(path, &buf, out_len) < 0)
+		brkcc_fatal("cannot open '%s'", path);
 	return buf;
 }
 
@@ -47,21 +47,21 @@ int main(int argc, char **argv)
 		} else if (!strcmp(argv[i], "-I")) {
 			if (i + 1 >= argc)
 				usage(argv[0]);
-			pp_add_inc_path(argv[++i]);
+			brkcc_pp_add_inc_path(argv[++i]);
 		} else if (!strncmp(argv[i], "-I", 2) && argv[i][2]) {
-			pp_add_inc_path(argv[i] + 2);
+			brkcc_pp_add_inc_path(argv[i] + 2);
 		} else if (!strcmp(argv[i], "-D")) {
 			if (i + 1 >= argc)
 				usage(argv[0]);
-			record_cli_macro(false, argv[++i]);
+			brkcc_record_cli_macro(false, argv[++i]);
 		} else if (!strncmp(argv[i], "-D", 2) && argv[i][2]) {
-			record_cli_macro(false, argv[i] + 2);
+			brkcc_record_cli_macro(false, argv[i] + 2);
 		} else if (!strcmp(argv[i], "-U")) {
 			if (i + 1 >= argc)
 				usage(argv[0]);
-			record_cli_macro(true, argv[++i]);
+			brkcc_record_cli_macro(true, argv[++i]);
 		} else if (!strncmp(argv[i], "-U", 2) && argv[i][2]) {
-			record_cli_macro(true, argv[i] + 2);
+			brkcc_record_cli_macro(true, argv[i] + 2);
 		} else if (!strcmp(argv[i], "-E")) {
 			/* Accepted for compatibility with the cc driver. */
 		} else if (!strcmp(argv[i], "-h") ||
@@ -73,7 +73,7 @@ int main(int argc, char **argv)
 			usage(argv[0]);
 			return 2;
 		} else {
-			inputs = xrealloc(inputs, (size_t)(ninputs + 1) *
+			inputs = brkcc_xrealloc(inputs, (size_t)(ninputs + 1) *
 							  sizeof(*inputs));
 			inputs[ninputs++] = argv[i];
 		}
@@ -83,14 +83,14 @@ int main(int argc, char **argv)
 		return 2;
 	}
 
-	pp_add_inc_path(".");
-	pp_add_inc_path("/usr/include");
-	pp_add_inc_path("/usr/local/include");
+	brkcc_pp_add_inc_path(".");
+	brkcc_pp_add_inc_path("/usr/include");
+	brkcc_pp_add_inc_path("/usr/local/include");
 
 	if (out && strcmp(out, "-")) {
 		fp = fopen(out, "w");
 		if (!fp)
-			fatal("cannot open '%s'", out);
+			brkcc_fatal("cannot open '%s'", out);
 	}
 
 	for (i = 0; i < ninputs; i++) {
@@ -99,15 +99,15 @@ int main(int argc, char **argv)
 		int len;
 		int pplen;
 
-		apply_cli_macros();
+		brkcc_apply_cli_macros();
 		src = read_source(inputs[i], &len);
-		pp = preprocess(inputs[i], src, len, &pplen);
+		pp = brkcc_preprocess(inputs[i], src, len, &pplen);
 		free(src);
 		write_output(fp, pp, pplen);
 		free(pp);
 	}
 
 	if (fp != stdout && fclose(fp) != 0)
-		fatal("write failed");
+		brkcc_fatal("write failed");
 	return 0;
 }

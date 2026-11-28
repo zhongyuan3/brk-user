@@ -20,7 +20,7 @@ struct ar_symbol {
 	int member;
 };
 
-struct archive {
+struct brkcc_archive {
 	char *path;
 	unsigned char *data;
 	int len;
@@ -50,9 +50,9 @@ static unsigned long ar_decimal(const unsigned char *p, int n,
 		if (p[i] == ' ')
 			break;
 		if (p[i] < '0' || p[i] > '9')
-			fatal("bad number in archive '%s'", path);
+			brkcc_fatal("bad number in archive '%s'", path);
 		if (v > ((unsigned long)-1 - (unsigned long)(p[i] - '0')) / 10)
-			fatal("archive member too large in '%s'", path);
+			brkcc_fatal("archive member too large in '%s'", path);
 		v = v * 10 + (unsigned long)(p[i] - '0');
 	}
 	return v;
@@ -68,16 +68,16 @@ static char *ar_name16(const unsigned char *p, const char *path)
 	while (n > 0 && tmp[n - 1] == ' ')
 		tmp[--n] = '\0';
 	if (n == 0)
-		fatal("empty member name in archive '%s'", path);
-	return xstrdup(tmp);
+		brkcc_fatal("empty member name in archive '%s'", path);
+	return brkcc_xstrdup(tmp);
 }
 
-static void ar_add_member(struct archive *a, char *name, unsigned long hdr_off,
+static void ar_add_member(struct brkcc_archive *a, char *name, unsigned long hdr_off,
 			  unsigned long data_off, unsigned long size)
 {
 	if (a->nmembers == INT_MAX)
-		fatal("too many members in archive '%s'", a->path);
-	a->members = xrealloc(a->members,
+		brkcc_fatal("too many members in archive '%s'", a->path);
+	a->members = brkcc_xrealloc(a->members,
 			      (size_t)(a->nmembers + 1) *
 				      sizeof(*a->members));
 	a->members[a->nmembers].name = name;
@@ -88,20 +88,20 @@ static void ar_add_member(struct archive *a, char *name, unsigned long hdr_off,
 	a->nmembers++;
 }
 
-static void ar_add_symbol(struct archive *a, const char *name, int member)
+static void ar_add_symbol(struct brkcc_archive *a, const char *name, int member)
 {
 	if (!*name)
 		return;
 	if (a->nsyms == INT_MAX)
-		fatal("too many symbols in archive '%s'", a->path);
-	a->syms = xrealloc(a->syms,
+		brkcc_fatal("too many symbols in archive '%s'", a->path);
+	a->syms = brkcc_xrealloc(a->syms,
 			   (size_t)(a->nsyms + 1) * sizeof(*a->syms));
-	a->syms[a->nsyms].name = xstrdup(name);
+	a->syms[a->nsyms].name = brkcc_xstrdup(name);
 	a->syms[a->nsyms].member = member;
 	a->nsyms++;
 }
 
-static int ar_find_member_by_off(struct archive *a, unsigned long off)
+static int ar_find_member_by_off(struct brkcc_archive *a, unsigned long off)
 {
 	int i;
 
@@ -112,9 +112,9 @@ static int ar_find_member_by_off(struct archive *a, unsigned long off)
 	return -1;
 }
 
-struct archive *open_archive(const char *path)
+struct brkcc_archive *brkcc_open_archive(const char *path)
 {
-	struct archive *a;
+	struct brkcc_archive *a;
 	char *buf;
 	int len;
 	unsigned long pos;
@@ -124,13 +124,13 @@ struct archive *open_archive(const char *path)
 	unsigned long longnames_size = 0;
 	int i;
 
-	if (try_read_file(path, &buf, &len) < 0)
+	if (brkcc_try_read_file(path, &buf, &len) < 0)
 		return NULL;
 	if (len < 8 || memcmp(buf, "!<arch>\n", 8))
-		fatal("'%s' is not an archive", path);
+		brkcc_fatal("'%s' is not an archive", path);
 
-	a = xcalloc(1, sizeof(*a));
-	a->path = xstrdup(path);
+	a = brkcc_xcalloc(1, sizeof(*a));
+	a->path = brkcc_xstrdup(path);
 	a->data = (unsigned char *)buf;
 	a->len = len;
 
@@ -142,14 +142,14 @@ struct archive *open_archive(const char *path)
 		char *name;
 
 		if ((unsigned long)len - pos < 60)
-			fatal("truncated archive '%s'", path);
+			brkcc_fatal("truncated archive '%s'", path);
 		h = a->data + pos;
 		if (h[58] != '`' || h[59] != '\n')
-			fatal("bad member header in archive '%s'", path);
+			brkcc_fatal("bad member header in archive '%s'", path);
 		size = ar_decimal(h + 48, 10, path);
 		data_off = pos + 60;
 		if (size > (unsigned long)len - data_off)
-			fatal("truncated archive member in '%s'", path);
+			brkcc_fatal("truncated archive member in '%s'", path);
 
 		name = ar_name16(h, path);
 		if (!strcmp(name, "/")) {
@@ -172,7 +172,7 @@ struct archive *open_archive(const char *path)
 				p++;
 			}
 			if (off >= longnames_size)
-				fatal("bad long member name in archive '%s'",
+				brkcc_fatal("bad long member name in archive '%s'",
 				      path);
 			n = 0;
 			while (off + n < longnames_size &&
@@ -180,9 +180,9 @@ struct archive *open_archive(const char *path)
 			       longnames[off + n] != '\n')
 				n++;
 			if (n == 0 || off + n >= longnames_size)
-				fatal("unterminated long member name in archive '%s'",
+				brkcc_fatal("unterminated long member name in archive '%s'",
 				      path);
-			resolved = xmalloc((size_t)n + 1);
+			resolved = brkcc_xmalloc((size_t)n + 1);
 			memcpy(resolved, longnames + off, (size_t)n);
 			resolved[n] = '\0';
 			free(name);
@@ -207,11 +207,11 @@ struct archive *open_archive(const char *path)
 		const unsigned char *p;
 
 		if (index_size < 4)
-			fatal("bad symbol index in archive '%s'", path);
+			brkcc_fatal("bad symbol index in archive '%s'", path);
 		p = a->data + index_off;
 		count = ar_be32(p);
 		if (count > (index_size - 4) / 4)
-			fatal("bad symbol index in archive '%s'", path);
+			brkcc_fatal("bad symbol index in archive '%s'", path);
 		names_off = 4 + count * 4;
 		p = a->data + index_off + names_off;
 		for (i = 0; i < (int)count; i++) {
@@ -226,7 +226,7 @@ struct archive *open_archive(const char *path)
 				n++;
 			if (index_off + names_off + n >=
 			    index_off + index_size)
-				fatal("bad symbol index in archive '%s'", path);
+				brkcc_fatal("bad symbol index in archive '%s'", path);
 			hdr = off;
 			member = ar_find_member_by_off(a, hdr);
 			if (member >= 0)
@@ -239,7 +239,7 @@ struct archive *open_archive(const char *path)
 	return a;
 }
 
-static int ar_symbol_member(struct archive *a, const char *name)
+static int ar_symbol_member(struct brkcc_archive *a, const char *name)
 {
 	int i;
 
@@ -251,12 +251,12 @@ static int ar_symbol_member(struct archive *a, const char *name)
 	return -1;
 }
 
-bool archive_has_symbol(struct archive *a, const char *name)
+bool brkcc_archive_has_symbol(struct brkcc_archive *a, const char *name)
 {
 	return ar_symbol_member(a, name) >= 0;
 }
 
-bool archive_load_symbol(struct archive *a, const char *name)
+bool brkcc_archive_load_symbol(struct brkcc_archive *a, const char *name)
 {
 	int m = ar_symbol_member(a, name);
 	struct ar_member *mem;
@@ -267,13 +267,13 @@ bool archive_load_symbol(struct archive *a, const char *name)
 	mem = &a->members[m];
 	if (mem->data_off > (unsigned long)a->len ||
 	    mem->size > (unsigned long)a->len - mem->data_off)
-		fatal("truncated archive member in '%s'", a->path);
-	display = xmalloc(strlen(a->path) + strlen(mem->name) + 3);
+		brkcc_fatal("truncated archive member in '%s'", a->path);
+	display = brkcc_xmalloc(strlen(a->path) + strlen(mem->name) + 3);
 	strcpy(display, a->path);
 	strcat(display, "(");
 	strcat(display, mem->name);
 	strcat(display, ")");
-	(void)read_elf_object(display, a->data + mem->data_off,
+	(void)brkcc_read_elf_object(display, a->data + mem->data_off,
 			      (int)mem->size);
 	free(display);
 	mem->loaded = true;

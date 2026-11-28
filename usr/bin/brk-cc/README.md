@@ -317,7 +317,8 @@ These limitations exist to keep the implementation sufficiently small:
 The commands mirror the pipeline. `usr/bin/brk-cc/main.c` is the driver only; the
 compiler core lives in `usr/lib/libbrkcc/` and is built into the build-only
 `libbrkcc.a`, which all five commands link.  Its public header is
-`usr/include/libbrkcc.h`:
+`usr/include/libbrkcc.h`; public types, functions and variables use the
+`brkcc_` prefix, and enum constants use `BRKCC_`:
 
 - `usr/bin/brk-cpp/main.c`: standalone preprocessor entry point
 - `usr/bin/brk-cc1/main.c`: C front end / code generator entry point

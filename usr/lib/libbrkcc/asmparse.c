@@ -48,7 +48,7 @@ struct as_drel {
 	int off;
 	int size;
 	int kind;
-	struct sym *sym;
+	struct brkcc_sym *sym;
 	long addend;
 	struct as_drel *next;
 };
@@ -56,7 +56,7 @@ struct as_drel {
 static struct as_vis *vis_head;
 
 static struct as_drel *pending_drels;
-static struct buf data_buf;
+static struct brkcc_buf data_buf;
 static int bss_len;
 static int cur_sec;
 static int cur_align;
@@ -144,7 +144,7 @@ static int str_escape(const char **pp, unsigned char *out)
 			n++;
 		}
 		if (n == 0)
-			fatal("%s:%d: bad hex escape", asm_path, asm_line);
+			brkcc_fatal("%s:%d: bad hex escape", asm_path, asm_line);
 		c = v;
 		break;
 	}
@@ -181,7 +181,7 @@ static int lex_line(const char *line, struct atok *toks, int max)
 		if (!*p || *p == '#')
 			break;
 		if (n == max)
-			fatal("%s:%d: too many tokens", asm_path, asm_line);
+			brkcc_fatal("%s:%d: too many tokens", asm_path, asm_line);
 		t = &toks[n++];
 		memset(t, 0, sizeof(*t));
 		c = (unsigned char)*p;
@@ -191,7 +191,7 @@ static int lex_line(const char *line, struct atok *toks, int max)
 			while (ident_char((unsigned char)*p))
 				p++;
 			t->kind = AT_IDENT;
-			t->text = xstrndup(start, (size_t)(p - start));
+			t->text = brkcc_xstrndup(start, (size_t)(p - start));
 			continue;
 		}
 		if ((c >= '0' && c <= '9') ||
@@ -202,7 +202,7 @@ static int lex_line(const char *line, struct atok *toks, int max)
 				while (ident_char((unsigned char)*p))
 					p++;
 				t->kind = AT_IDENT;
-				t->text = xstrndup(start, (size_t)(p - start));
+				t->text = brkcc_xstrndup(start, (size_t)(p - start));
 				continue;
 			}
 			if (p[0] == '0' && (p[1] == 'x' || p[1] == 'X')) {
@@ -210,7 +210,7 @@ static int lex_line(const char *line, struct atok *toks, int max)
 
 				p += 2;
 				if (hex_digit((unsigned char)*p) < 0)
-					fatal("%s:%d: bad hex number", asm_path,
+					brkcc_fatal("%s:%d: bad hex number", asm_path,
 					      asm_line);
 				while (hex_digit((unsigned char)*p) >= 0) {
 					v = v * 16 + (unsigned)hex_digit(
@@ -234,32 +234,32 @@ static int lex_line(const char *line, struct atok *toks, int max)
 			continue;
 		}
 		if (c == '"') {
-			struct buf b;
+			struct brkcc_buf b;
 
 			p++;
-			buf_init(&b);
+			brkcc_buf_init(&b);
 			while (*p && *p != '"') {
 				unsigned char ch;
 
 				if (*p == '\\') {
 					p++;
 					if (!*p)
-						fatal("%s:%d: unterminated string",
+						brkcc_fatal("%s:%d: unterminated string",
 						      asm_path, asm_line);
 					str_escape(&p, &ch);
 				} else {
 					ch = (unsigned char)*p++;
 				}
-				buf_byte(&b, ch);
+				brkcc_buf_byte(&b, ch);
 			}
 			if (*p != '"')
-				fatal("%s:%d: unterminated string", asm_path,
+				brkcc_fatal("%s:%d: unterminated string", asm_path,
 				      asm_line);
 			p++;
 			t->kind = AT_STR;
 			t->str = b.data;
 			t->slen = b.len;
-			buf_byte(&b, 0);
+			brkcc_buf_byte(&b, 0);
 			continue;
 		}
 		if (c == '\'') {
@@ -267,7 +267,7 @@ static int lex_line(const char *line, struct atok *toks, int max)
 
 			p++;
 			if (!*p)
-				fatal("%s:%d: unterminated character", asm_path,
+				brkcc_fatal("%s:%d: unterminated character", asm_path,
 				      asm_line);
 			if (*p == '\\') {
 				p++;
@@ -276,7 +276,7 @@ static int lex_line(const char *line, struct atok *toks, int max)
 				ch = (unsigned char)*p++;
 			}
 			if (*p != '\'')
-				fatal("%s:%d: unterminated character", asm_path,
+				brkcc_fatal("%s:%d: unterminated character", asm_path,
 				      asm_line);
 			p++;
 			t->kind = AT_NUM;
@@ -289,7 +289,7 @@ static int lex_line(const char *line, struct atok *toks, int max)
 			p++;
 			continue;
 		}
-		fatal("%s:%d: unexpected character '%c'", asm_path, asm_line,
+		brkcc_fatal("%s:%d: unexpected character '%c'", asm_path, asm_line,
 		      c);
 	}
 	return n;
@@ -320,28 +320,28 @@ static void vis_set(const char *name, int vis)
 			return;
 		}
 	}
-	v = xcalloc(1, sizeof(*v));
-	v->name = xstrdup(name);
+	v = brkcc_xcalloc(1, sizeof(*v));
+	v->name = brkcc_xstrdup(name);
 	v->vis = vis;
 	v->next = vis_head;
 	vis_head = v;
 }
 
-static struct sym *sym_get(const char *name, int sec)
+static struct brkcc_sym *sym_get(const char *name, int sec)
 {
-	struct sym *s;
+	struct brkcc_sym *s;
 
-	for (s = syms; s; s = s->next) {
+	for (s = brkcc_syms; s; s = s->next) {
 		if (!strcmp(s->name, name))
 			return s;
 	}
-	s = new_sym(name, sec, 0, 1);
+	s = brkcc_new_sym(name, sec, 0, 1);
 	s->defined = false;
 	s->is_static = vis_get(name) == ASV_LOCAL;
 	return s;
 }
 
-static void sym_use(struct sym *s, int sec)
+static void sym_use(struct brkcc_sym *s, int sec)
 {
 	if (!s->defined)
 		s->sec = sec;
@@ -349,16 +349,16 @@ static void sym_use(struct sym *s, int sec)
 
 static void define_label(const char *name)
 {
-	struct sym *s = sym_get(name, cur_sec);
+	struct brkcc_sym *s = sym_get(name, cur_sec);
 	int vis = vis_get(name);
 
 	if (s->defined)
-		fatal("%s:%d: duplicate label '%s'", asm_path, asm_line, name);
+		brkcc_fatal("%s:%d: duplicate label '%s'", asm_path, asm_line, name);
 	s->defined = true;
 	s->sec = cur_sec;
-	if (cur_sec == SEC_TEXT)
-		s->offset = code.len;
-	else if (cur_sec == SEC_DATA)
+	if (cur_sec == BRKCC_SEC_TEXT)
+		s->offset = brkcc_code.len;
+	else if (cur_sec == BRKCC_SEC_DATA)
 		s->offset = data_buf.len;
 	else
 		s->offset = bss_len;
@@ -372,21 +372,21 @@ static void define_label(const char *name)
 
 static int cur_pos(void)
 {
-	if (cur_sec == SEC_TEXT)
-		return code.len;
-	if (cur_sec == SEC_DATA)
+	if (cur_sec == BRKCC_SEC_TEXT)
+		return brkcc_code.len;
+	if (cur_sec == BRKCC_SEC_DATA)
 		return data_buf.len;
 	return bss_len;
 }
 
 static void out_byte(int c)
 {
-	if (cur_sec == SEC_TEXT)
-		buf_byte(&code, c);
-	else if (cur_sec == SEC_DATA)
-		buf_byte(&data_buf, c);
+	if (cur_sec == BRKCC_SEC_TEXT)
+		brkcc_buf_byte(&brkcc_code, c);
+	else if (cur_sec == BRKCC_SEC_DATA)
+		brkcc_buf_byte(&data_buf, c);
 	else
-		fatal("%s:%d: data directive in bss", asm_path, asm_line);
+		brkcc_fatal("%s:%d: data directive in bss", asm_path, asm_line);
 }
 
 static void out_zero(int n)
@@ -394,13 +394,13 @@ static void out_zero(int n)
 	int i;
 
 	if (n < 0)
-		fatal("%s:%d: negative size", asm_path, asm_line);
-	if (cur_sec == SEC_TEXT) {
+		brkcc_fatal("%s:%d: negative size", asm_path, asm_line);
+	if (cur_sec == BRKCC_SEC_TEXT) {
 		for (i = 0; i < n; i++)
-			buf_byte(&code, 0);
-	} else if (cur_sec == SEC_DATA) {
+			brkcc_buf_byte(&brkcc_code, 0);
+	} else if (cur_sec == BRKCC_SEC_DATA) {
 		for (i = 0; i < n; i++)
-			buf_byte(&data_buf, 0);
+			brkcc_buf_byte(&data_buf, 0);
 	} else {
 		bss_len += n;
 	}
@@ -416,34 +416,34 @@ static void out_le(long v, int size)
 
 static void out_insn(unsigned int ins)
 {
-	if (cur_sec != SEC_TEXT)
-		fatal("%s:%d: instruction outside .text", asm_path, asm_line);
-	buf_u32(&code, ins);
+	if (cur_sec != BRKCC_SEC_TEXT)
+		brkcc_fatal("%s:%d: instruction outside .text", asm_path, asm_line);
+	brkcc_buf_u32(&brkcc_code, ins);
 }
 
 static void as_align(int n)
 {
 	if (n <= 0 || n > 4096 || (n & (n - 1)))
-		fatal("%s:%d: bad alignment %d", asm_path, asm_line, n);
+		brkcc_fatal("%s:%d: bad alignment %d", asm_path, asm_line, n);
 	cur_align = n;
-	if (cur_sec == SEC_TEXT)
-		buf_align(&code, n);
-	else if (cur_sec == SEC_DATA)
-		buf_align(&data_buf, n);
+	if (cur_sec == BRKCC_SEC_TEXT)
+		brkcc_buf_align(&brkcc_code, n);
+	else if (cur_sec == BRKCC_SEC_DATA)
+		brkcc_buf_align(&data_buf, n);
 	else
-		bss_len = align_to(bss_len, n);
+		bss_len = brkcc_align_to(bss_len, n);
 }
 
-static void add_data_reloc_pending(int size, struct sym *sym, long addend)
+static void add_data_reloc_pending(int size, struct brkcc_sym *sym, long addend)
 {
 	struct as_drel *dr;
 
-	if (cur_sec != SEC_DATA)
-		fatal("%s:%d: relocation outside .data", asm_path, asm_line);
-	dr = xcalloc(1, sizeof(*dr));
+	if (cur_sec != BRKCC_SEC_DATA)
+		brkcc_fatal("%s:%d: relocation outside .data", asm_path, asm_line);
+	dr = brkcc_xcalloc(1, sizeof(*dr));
 	dr->off = data_buf.len;
 	dr->size = size;
-	dr->kind = DR_ABS;
+	dr->kind = BRKCC_DR_ABS;
 	dr->sym = sym;
 	dr->addend = addend;
 	dr->next = pending_drels;
@@ -457,7 +457,7 @@ static void add_data_reloc_pending(int size, struct sym *sym, long addend)
 
 struct aexpr {
 	bool has_sym;
-	struct sym *sym;
+	struct brkcc_sym *sym;
 	int sym_sign;
 	bool has_dot;
 	int dot_sign;
@@ -470,7 +470,7 @@ static void expr_add(struct aexpr *dst, const struct aexpr *src, int sign)
 {
 	dst->addend += (long)sign * src->addend;
 	if (dst->has_sym && src->has_sym)
-		fatal("%s:%d: expression has more than one symbol", asm_path,
+		brkcc_fatal("%s:%d: expression has more than one symbol", asm_path,
 		      asm_line);
 	if (src->has_sym) {
 		dst->has_sym = true;
@@ -493,7 +493,7 @@ static void expr_term(struct atok *t, int *i, int n, struct aexpr *e)
 		(*i)++;
 	}
 	if (*i >= n)
-		fatal("%s:%d: expected expression", asm_path, asm_line);
+		brkcc_fatal("%s:%d: expected expression", asm_path, asm_line);
 	if (t[*i].kind == AT_NUM) {
 		e->addend += sign * t[*i].num;
 		(*i)++;
@@ -501,7 +501,7 @@ static void expr_term(struct atok *t, int *i, int n, struct aexpr *e)
 	}
 	if (t[*i].kind == AT_IDENT) {
 		const char *name = t[*i].text;
-		struct sym *s;
+		struct brkcc_sym *s;
 
 		(*i)++;
 		if (!strcmp(name, ".")) {
@@ -509,7 +509,7 @@ static void expr_term(struct atok *t, int *i, int n, struct aexpr *e)
 			e->dot_sign = sign;
 			return;
 		}
-		s = sym_get(name, SEC_TEXT);
+		s = sym_get(name, BRKCC_SEC_TEXT);
 		e->has_sym = true;
 		e->sym = s;
 		e->sym_sign = sign;
@@ -522,12 +522,12 @@ static void expr_term(struct atok *t, int *i, int n, struct aexpr *e)
 		(*i)++;
 		expr_parse(t, i, n, &sub);
 		if (*i >= n || t[*i].kind != AT_PUNCT || t[*i].punct != ')')
-			fatal("%s:%d: expected ')'", asm_path, asm_line);
+			brkcc_fatal("%s:%d: expected ')'", asm_path, asm_line);
 		(*i)++;
 		expr_add(e, &sub, sign);
 		return;
 	}
-	fatal("%s:%d: expected expression", asm_path, asm_line);
+	brkcc_fatal("%s:%d: expected expression", asm_path, asm_line);
 }
 
 static void expr_parse(struct atok *t, int *i, int n, struct aexpr *e)
@@ -552,7 +552,7 @@ static long expr_eval(struct aexpr *e, int pos)
 
 	if (e->has_sym) {
 		if (!e->sym->defined)
-			fatal("%s:%d: undefined symbol '%s'", asm_path,
+			brkcc_fatal("%s:%d: undefined symbol '%s'", asm_path,
 			      asm_line, e->sym->name);
 		v += (long)e->sym_sign * e->sym->offset;
 	}
@@ -564,7 +564,7 @@ static long expr_eval(struct aexpr *e, int pos)
 static long expr_reloc_addend(struct aexpr *e, int pos)
 {
 	if (e->sym_sign < 0)
-		fatal("%s:%d: cannot negate symbol '%s'", asm_path, asm_line,
+		brkcc_fatal("%s:%d: cannot negate symbol '%s'", asm_path, asm_line,
 		      e->sym->name);
 	if (e->has_dot)
 		return e->addend + (long)e->dot_sign * pos;
@@ -605,7 +605,7 @@ static int expect_xreg(struct atok *t, int *i, int n)
 	int r;
 
 	if (*i >= n || t[*i].kind != AT_IDENT)
-		fatal("%s:%d: expected integer register", asm_path, asm_line);
+		brkcc_fatal("%s:%d: expected integer register", asm_path, asm_line);
 	s = t[*i].text;
 	if (s[0] == 'x') {
 		char *end;
@@ -618,7 +618,7 @@ static int expect_xreg(struct atok *t, int *i, int n)
 	}
 	r = parse_reg_name(s, xreg_names);
 	if (r < 0)
-		fatal("%s:%d: unknown integer register '%s'", asm_path,
+		brkcc_fatal("%s:%d: unknown integer register '%s'", asm_path,
 		      asm_line, s);
 	(*i)++;
 	return r;
@@ -630,7 +630,7 @@ static int expect_freg(struct atok *t, int *i, int n)
 	int r;
 
 	if (*i >= n || t[*i].kind != AT_IDENT)
-		fatal("%s:%d: expected floating-point register", asm_path,
+		brkcc_fatal("%s:%d: expected floating-point register", asm_path,
 		      asm_line);
 	s = t[*i].text;
 	if (s[0] == 'f') {
@@ -644,7 +644,7 @@ static int expect_freg(struct atok *t, int *i, int n)
 	}
 	r = parse_reg_name(s, freg_names);
 	if (r < 0)
-		fatal("%s:%d: unknown floating-point register '%s'", asm_path,
+		brkcc_fatal("%s:%d: unknown floating-point register '%s'", asm_path,
 		      asm_line, s);
 	(*i)++;
 	return r;
@@ -653,7 +653,7 @@ static int expect_freg(struct atok *t, int *i, int n)
 static void expect_punct(struct atok *t, int *i, int n, char c)
 {
 	if (*i >= n || t[*i].kind != AT_PUNCT || t[*i].punct != c)
-		fatal("%s:%d: expected '%c'", asm_path, asm_line, c);
+		brkcc_fatal("%s:%d: expected '%c'", asm_path, asm_line, c);
 	(*i)++;
 }
 
@@ -680,7 +680,7 @@ static void parse_mem(struct atok *t, int *i, int n, int *base, long *off)
 static void imm12(long v, const char *what)
 {
 	if (v < -2048 || v > 2047)
-		fatal("%s:%d: %s immediate %ld out of range", asm_path,
+		brkcc_fatal("%s:%d: %s immediate %ld out of range", asm_path,
 		      asm_line, what, v);
 }
 
@@ -780,15 +780,15 @@ static void do_jump_target(int rd, struct atok *t, int *i, int n)
 
 	parse_target(t, i, n, &e, &is_sym, &rel);
 	if (is_sym) {
-		sym_use(e.sym, SEC_TEXT);
-		add_reloc(R_JAL, e.sym, rel);
-		out_insn(enc_j(0x6f, rd, 0));
+		sym_use(e.sym, BRKCC_SEC_TEXT);
+		brkcc_add_reloc(BRKCC_R_JAL, e.sym, rel);
+		out_insn(brkcc_enc_j(0x6f, rd, 0));
 		return;
 	}
 	if (rel < -(1L << 20) || rel >= (1L << 20) || (rel & 1))
-		fatal("%s:%d: jal offset %ld out of range", asm_path, asm_line,
+		brkcc_fatal("%s:%d: jal offset %ld out of range", asm_path, asm_line,
 		      rel);
-	out_insn(enc_j(0x6f, rd, (int)rel));
+	out_insn(brkcc_enc_j(0x6f, rd, (int)rel));
 }
 
 static void do_branch_target(int f3, int rs1, int rs2, struct atok *t, int *i,
@@ -800,15 +800,15 @@ static void do_branch_target(int f3, int rs1, int rs2, struct atok *t, int *i,
 
 	parse_target(t, i, n, &e, &is_sym, &rel);
 	if (is_sym) {
-		sym_use(e.sym, SEC_TEXT);
-		add_reloc(R_BRANCH, e.sym, rel);
-		out_insn(enc_b(0x63, f3, rs1, rs2, 0));
+		sym_use(e.sym, BRKCC_SEC_TEXT);
+		brkcc_add_reloc(BRKCC_R_BRANCH, e.sym, rel);
+		out_insn(brkcc_enc_b(0x63, f3, rs1, rs2, 0));
 		return;
 	}
 	if (rel < -4096 || rel > 4094 || (rel & 1))
-		fatal("%s:%d: branch offset %ld out of range", asm_path,
+		brkcc_fatal("%s:%d: branch offset %ld out of range", asm_path,
 		      asm_line, rel);
-	out_insn(enc_b(0x63, f3, rs1, rs2, (int)rel));
+	out_insn(brkcc_enc_b(0x63, f3, rs1, rs2, (int)rel));
 }
 
 static void parse_hi_lo(struct atok *t, int *i, int n, bool *is_hi,
@@ -817,14 +817,14 @@ static void parse_hi_lo(struct atok *t, int *i, int n, bool *is_hi,
 	const char *op;
 
 	if (*i >= n || t[*i].kind != AT_IDENT)
-		fatal("%s:%d: expected %%hi or %%lo", asm_path, asm_line);
+		brkcc_fatal("%s:%d: expected %%hi or %%lo", asm_path, asm_line);
 	op = t[*i].text;
 	if (!strcmp(op, "%hi"))
 		*is_hi = true;
 	else if (!strcmp(op, "%lo"))
 		*is_hi = false;
 	else
-		fatal("%s:%d: expected %%hi or %%lo", asm_path, asm_line);
+		brkcc_fatal("%s:%d: expected %%hi or %%lo", asm_path, asm_line);
 	(*i)++;
 	expect_punct(t, i, n, '(');
 	expr_parse(t, i, n, e);
@@ -843,10 +843,10 @@ static void do_lui(int rd, struct atok *t, int *i, int n)
 		parse_hi_lo(t, i, n, &is_hi, &e);
 		if (e.has_sym) {
 			if (!is_hi)
-				fatal("%s:%d: %%lo in lui", asm_path, asm_line);
-			sym_use(e.sym, SEC_TEXT);
-			add_reloc(R_HI20, e.sym, expr_reloc_addend(&e, pos));
-			out_insn(enc_u(0x37, rd, 0));
+				brkcc_fatal("%s:%d: %%lo in lui", asm_path, asm_line);
+			sym_use(e.sym, BRKCC_SEC_TEXT);
+			brkcc_add_reloc(BRKCC_R_HI20, e.sym, expr_reloc_addend(&e, pos));
+			out_insn(brkcc_enc_u(0x37, rd, 0));
 			return;
 		}
 		v = expr_eval(&e, pos);
@@ -854,15 +854,15 @@ static void do_lui(int rd, struct atok *t, int *i, int n)
 			v = (v + 0x800) >> 12;
 		else
 			v = (v & 0xfff);
-		out_insn(enc_u(0x37, rd, (int)v));
+		out_insn(brkcc_enc_u(0x37, rd, (int)v));
 		return;
 	}
 	expr_parse(t, i, n, &e);
 	v = expr_eval(&e, pos);
 	if (v < -0x80000 || v > 0xfffff)
-		fatal("%s:%d: lui immediate %ld out of range", asm_path,
+		brkcc_fatal("%s:%d: lui immediate %ld out of range", asm_path,
 		      asm_line, v);
-	out_insn(enc_u(0x37, rd, (int)v));
+	out_insn(brkcc_enc_u(0x37, rd, (int)v));
 }
 
 static void do_la(int rd, struct atok *t, int *i, int n)
@@ -872,12 +872,12 @@ static void do_la(int rd, struct atok *t, int *i, int n)
 
 	expr_parse(t, i, n, &e);
 	if (!e.has_sym)
-		fatal("%s:%d: la requires a symbol", asm_path, asm_line);
-	sym_use(e.sym, SEC_TEXT);
-	add_reloc(R_HI20, e.sym, expr_reloc_addend(&e, pos));
-	out_insn(enc_u(0x37, rd, 0));
-	add_reloc(R_LO12I, e.sym, expr_reloc_addend(&e, pos));
-	out_insn(enc_i(0x13, rd, 0, rd, 0));
+		brkcc_fatal("%s:%d: la requires a symbol", asm_path, asm_line);
+	sym_use(e.sym, BRKCC_SEC_TEXT);
+	brkcc_add_reloc(BRKCC_R_HI20, e.sym, expr_reloc_addend(&e, pos));
+	out_insn(brkcc_enc_u(0x37, rd, 0));
+	brkcc_add_reloc(BRKCC_R_LO12I, e.sym, expr_reloc_addend(&e, pos));
+	out_insn(brkcc_enc_i(0x13, rd, 0, rd, 0));
 }
 
 static void do_addi(int op, int f3, int rd, struct atok *t, int *i, int n)
@@ -893,25 +893,25 @@ static void do_addi(int op, int f3, int rd, struct atok *t, int *i, int n)
 
 		parse_hi_lo(t, i, n, &is_hi, &e);
 		if (is_hi)
-			fatal("%s:%d: %%hi in addi", asm_path, asm_line);
+			brkcc_fatal("%s:%d: %%hi in addi", asm_path, asm_line);
 		if (e.has_sym) {
-			sym_use(e.sym, SEC_TEXT);
-			add_reloc(R_LO12I, e.sym,
+			sym_use(e.sym, BRKCC_SEC_TEXT);
+			brkcc_add_reloc(BRKCC_R_LO12I, e.sym,
 				  expr_reloc_addend(&e, cur_pos()));
-			out_insn(enc_i(op, rd, f3, rs1, 0));
+			out_insn(brkcc_enc_i(op, rd, f3, rs1, 0));
 			return;
 		}
 		v = expr_eval(&e, cur_pos()) & 0xfff;
 		if (v & 0x800)
 			v -= 0x1000;
 		imm12(v, "addi");
-		out_insn(enc_i(op, rd, f3, rs1, (int)v));
+		out_insn(brkcc_enc_i(op, rd, f3, rs1, (int)v));
 		return;
 	}
 	expr_parse(t, i, n, &e);
 	v = expr_eval(&e, cur_pos());
 	imm12(v, "addi");
-	out_insn(enc_i(op, rd, f3, rs1, (int)v));
+	out_insn(brkcc_enc_i(op, rd, f3, rs1, (int)v));
 }
 
 static void do_shift(int op, int f3, int high, int rd, struct atok *t, int *i,
@@ -926,9 +926,9 @@ static void do_shift(int op, int f3, int high, int rd, struct atok *t, int *i,
 	expr_parse(t, i, n, &e);
 	v = expr_eval(&e, cur_pos());
 	if (v < 0 || v > max)
-		fatal("%s:%d: shift amount %ld out of range", asm_path,
+		brkcc_fatal("%s:%d: shift amount %ld out of range", asm_path,
 		      asm_line, v);
-	out_insn(enc_i(op, rd, f3, rs1, (int)(high | v)));
+	out_insn(brkcc_enc_i(op, rd, f3, rs1, (int)(high | v)));
 }
 
 static void do_load(int f3, int rd, struct atok *t, int *i, int n)
@@ -939,7 +939,7 @@ static void do_load(int f3, int rd, struct atok *t, int *i, int n)
 	expect_comma(t, i, n);
 	parse_mem(t, i, n, &base, &off);
 	imm12(off, "load");
-	out_insn(enc_i(0x03, rd, f3, base, (int)off));
+	out_insn(brkcc_enc_i(0x03, rd, f3, base, (int)off));
 }
 
 static void do_store(int f3, int rs2, struct atok *t, int *i, int n)
@@ -950,7 +950,7 @@ static void do_store(int f3, int rs2, struct atok *t, int *i, int n)
 	expect_comma(t, i, n);
 	parse_mem(t, i, n, &base, &off);
 	imm12(off, "store");
-	out_insn(enc_s(0x23, f3, base, rs2, (int)off));
+	out_insn(brkcc_enc_s(0x23, f3, base, rs2, (int)off));
 }
 
 static void do_fp_load(int f3, int fd, struct atok *t, int *i, int n)
@@ -961,7 +961,7 @@ static void do_fp_load(int f3, int fd, struct atok *t, int *i, int n)
 	expect_comma(t, i, n);
 	parse_mem(t, i, n, &base, &off);
 	imm12(off, "load");
-	out_insn(enc_i(0x07, fd, f3, base, (int)off));
+	out_insn(brkcc_enc_i(0x07, fd, f3, base, (int)off));
 }
 
 static void do_fp_store(int f3, int fs, struct atok *t, int *i, int n)
@@ -972,7 +972,7 @@ static void do_fp_store(int f3, int fs, struct atok *t, int *i, int n)
 	expect_comma(t, i, n);
 	parse_mem(t, i, n, &base, &off);
 	imm12(off, "store");
-	out_insn(enc_s(0x27, f3, base, fs, (int)off));
+	out_insn(brkcc_enc_s(0x27, f3, base, fs, (int)off));
 }
 
 static void do_rrr(int f7, int f3, int rd, struct atok *t, int *i, int n)
@@ -982,7 +982,7 @@ static void do_rrr(int f7, int f3, int rd, struct atok *t, int *i, int n)
 
 	expect_comma(t, i, n);
 	rs2 = expect_xreg(t, i, n);
-	out_insn(enc_r(f7, rs2, rs1, f3, rd, 0x33));
+	out_insn(brkcc_enc_r(f7, rs2, rs1, f3, rd, 0x33));
 }
 
 static void do_fp_rrr(int f7, int f3, int fd, struct atok *t, int *i, int n)
@@ -992,7 +992,7 @@ static void do_fp_rrr(int f7, int f3, int fd, struct atok *t, int *i, int n)
 
 	expect_comma(t, i, n);
 	fs2 = expect_freg(t, i, n);
-	out_insn(enc_r(f7, fs2, fs1, f3, fd, 0x53));
+	out_insn(brkcc_enc_r(f7, fs2, fs1, f3, fd, 0x53));
 }
 
 static void do_fp_cmp(int f7, int f3, int rd, struct atok *t, int *i, int n)
@@ -1002,7 +1002,7 @@ static void do_fp_cmp(int f7, int f3, int rd, struct atok *t, int *i, int n)
 
 	expect_comma(t, i, n);
 	fs2 = expect_freg(t, i, n);
-	out_insn(enc_r(f7, fs2, fs1, f3, rd, 0x53));
+	out_insn(brkcc_enc_r(f7, fs2, fs1, f3, rd, 0x53));
 }
 
 static void do_fcvt(const struct fcvt_op *op, int rd, struct atok *t, int *i,
@@ -1011,7 +1011,7 @@ static void do_fcvt(const struct fcvt_op *op, int rd, struct atok *t, int *i,
 	if (op->to_int) {
 		int fs = expect_freg(t, i, n);
 
-		out_insn(enc_r(op->f7, op->rs2, fs, op->f3, rd, 0x53));
+		out_insn(brkcc_enc_r(op->f7, op->rs2, fs, op->f3, rd, 0x53));
 	} else {
 		int rs;
 
@@ -1020,7 +1020,7 @@ static void do_fcvt(const struct fcvt_op *op, int rd, struct atok *t, int *i,
 			rs = expect_freg(t, i, n);
 		else
 			rs = expect_xreg(t, i, n);
-		out_insn(enc_r(op->f7, op->rs2, rs, op->f3, rd, 0x53));
+		out_insn(brkcc_enc_r(op->f7, op->rs2, rs, op->f3, rd, 0x53));
 	}
 }
 
@@ -1030,11 +1030,11 @@ static void do_fmv(const struct fmv_op *op, int rd, struct atok *t, int *i,
 	if (op->from_fp) {
 		int fs = expect_freg(t, i, n);
 
-		out_insn(enc_r(op->f7, 0, fs, 0, rd, 0x53));
+		out_insn(brkcc_enc_r(op->f7, 0, fs, 0, rd, 0x53));
 	} else {
 		int rs = expect_xreg(t, i, n);
 
-		out_insn(enc_r(op->f7, 0, rs, 0, rd, 0x53));
+		out_insn(brkcc_enc_r(op->f7, 0, rs, 0, rd, 0x53));
 	}
 }
 
@@ -1190,7 +1190,7 @@ static void instruction(struct atok *t, int ti, int n)
 		expect_comma(t, &ti, n);
 		parse_mem(t, &ti, n, &base, &off);
 		imm12(off, "jalr");
-		out_insn(enc_i(0x67, rd, 0, base, (int)off));
+		out_insn(brkcc_enc_i(0x67, rd, 0, base, (int)off));
 		return;
 	}
 	if (MATCH("lui")) {
@@ -1220,7 +1220,7 @@ static void instruction(struct atok *t, int ti, int n)
 		return;
 	}
 	if (MATCH("nop")) {
-		out_insn(enc_i(0x13, 0, 0, 0, 0));
+		out_insn(brkcc_enc_i(0x13, 0, 0, 0, 0));
 		return;
 	}
 	if (MATCH("mv")) {
@@ -1231,11 +1231,11 @@ static void instruction(struct atok *t, int ti, int n)
 		rd = expect_xreg(t, &ti, n);
 		expect_comma(t, &ti, n);
 		rs = expect_xreg(t, &ti, n);
-		out_insn(enc_i(0x13, rd, 0, rs, 0));
+		out_insn(brkcc_enc_i(0x13, rd, 0, rs, 0));
 		return;
 	}
 	if (MATCH("ret")) {
-		out_insn(enc_i(0x67, 0, 0, 1, 0));
+		out_insn(brkcc_enc_i(0x67, 0, 0, 1, 0));
 		return;
 	}
 	if (MATCH("j") || MATCH("call")) {
@@ -1325,7 +1325,7 @@ static void instruction(struct atok *t, int ti, int n)
 			return;
 		}
 	}
-	fatal("%s:%d: unknown instruction '%s'", asm_path, asm_line, op);
+	brkcc_fatal("%s:%d: unknown instruction '%s'", asm_path, asm_line, op);
 #undef MATCH
 }
 
@@ -1339,17 +1339,17 @@ static void directive(struct atok *t, int ti, int n)
 
 	ti++;
 	if (!strcmp(d, ".text")) {
-		cur_sec = SEC_TEXT;
+		cur_sec = BRKCC_SEC_TEXT;
 		cur_align = 4;
 		return;
 	}
 	if (!strcmp(d, ".data")) {
-		cur_sec = SEC_DATA;
+		cur_sec = BRKCC_SEC_DATA;
 		cur_align = 1;
 		return;
 	}
 	if (!strcmp(d, ".bss")) {
-		cur_sec = SEC_BSS;
+		cur_sec = BRKCC_SEC_BSS;
 		cur_align = 1;
 		return;
 	}
@@ -1361,27 +1361,27 @@ static void directive(struct atok *t, int ti, int n)
 		else if (ti < n && t[ti].kind == AT_STR)
 			name = (const char *)t[ti].str;
 		if (strstr(name, "text"))
-			cur_sec = SEC_TEXT;
+			cur_sec = BRKCC_SEC_TEXT;
 		else if (strstr(name, "bss"))
-			cur_sec = SEC_BSS;
+			cur_sec = BRKCC_SEC_BSS;
 		else
-			cur_sec = SEC_DATA;
-		cur_align = cur_sec == SEC_TEXT ? 4 : 1;
+			cur_sec = BRKCC_SEC_DATA;
+		cur_align = cur_sec == BRKCC_SEC_TEXT ? 4 : 1;
 		return;
 	}
 	if (!strcmp(d, ".globl") || !strcmp(d, ".global")) {
 		while (ti < n) {
-			struct sym *s;
+			struct brkcc_sym *s;
 
 			if (t[ti].kind == AT_PUNCT && t[ti].punct == ',') {
 				ti++;
 				continue;
 			}
 			if (t[ti].kind != AT_IDENT)
-				fatal("%s:%d: expected symbol", asm_path,
+				brkcc_fatal("%s:%d: expected symbol", asm_path,
 				      asm_line);
 			vis_set(t[ti].text, ASV_GLOBAL);
-			s = sym_get(t[ti].text, SEC_TEXT);
+			s = sym_get(t[ti].text, BRKCC_SEC_TEXT);
 			s->is_static = false;
 			ti++;
 		}
@@ -1389,17 +1389,17 @@ static void directive(struct atok *t, int ti, int n)
 	}
 	if (!strcmp(d, ".local")) {
 		while (ti < n) {
-			struct sym *s;
+			struct brkcc_sym *s;
 
 			if (t[ti].kind == AT_PUNCT && t[ti].punct == ',') {
 				ti++;
 				continue;
 			}
 			if (t[ti].kind != AT_IDENT)
-				fatal("%s:%d: expected symbol", asm_path,
+				brkcc_fatal("%s:%d: expected symbol", asm_path,
 				      asm_line);
 			vis_set(t[ti].text, ASV_LOCAL);
-			s = sym_get(t[ti].text, SEC_TEXT);
+			s = sym_get(t[ti].text, BRKCC_SEC_TEXT);
 			s->is_static = true;
 			ti++;
 		}
@@ -1409,19 +1409,19 @@ static void directive(struct atok *t, int ti, int n)
 		return;
 	}
 	if (!strcmp(d, ".size")) {
-		struct sym *s;
+		struct brkcc_sym *s;
 		struct aexpr e;
 		long v;
 
 		if (ti >= n || t[ti].kind != AT_IDENT)
-			fatal("%s:%d: expected symbol", asm_path, asm_line);
+			brkcc_fatal("%s:%d: expected symbol", asm_path, asm_line);
 		s = sym_get(t[ti].text, cur_sec);
 		ti++;
 		expect_comma(t, &ti, n);
 		expr_parse(t, &ti, n, &e);
 		v = expr_eval(&e, cur_pos());
 		if (v < 0 || v > INT_MAX)
-			fatal("%s:%d: bad size %ld", asm_path, asm_line, v);
+			brkcc_fatal("%s:%d: bad size %ld", asm_path, asm_line, v);
 		s->size = (int)v;
 		return;
 	}
@@ -1433,7 +1433,7 @@ static void directive(struct atok *t, int ti, int n)
 		expr_parse(t, &ti, n, &e);
 		v = expr_eval(&e, cur_pos());
 		if (v < 0 || v > 31)
-			fatal("%s:%d: bad alignment %ld", asm_path, asm_line,
+			brkcc_fatal("%s:%d: bad alignment %ld", asm_path, asm_line,
 			      v);
 		if (strcmp(d, ".balign"))
 			v = 1L << v;
@@ -1451,7 +1451,7 @@ static void directive(struct atok *t, int ti, int n)
 			}
 			expr_parse(t, &ti, n, &e);
 			if (e.has_sym)
-				fatal("%s:%d: symbolic .byte", asm_path,
+				brkcc_fatal("%s:%d: symbolic .byte", asm_path,
 				      asm_line);
 			v = expr_eval(&e, cur_pos());
 			out_byte((int)(v & 0xff));
@@ -1470,7 +1470,7 @@ static void directive(struct atok *t, int ti, int n)
 			}
 			expr_parse(t, &ti, n, &e);
 			if (e.has_sym)
-				fatal("%s:%d: symbolic .half", asm_path,
+				brkcc_fatal("%s:%d: symbolic .half", asm_path,
 				      asm_line);
 			v = expr_eval(&e, cur_pos());
 			out_le(v, 2);
@@ -1489,10 +1489,10 @@ static void directive(struct atok *t, int ti, int n)
 			}
 			expr_parse(t, &ti, n, &e);
 			if (e.has_sym) {
-				if (cur_sec != SEC_DATA)
-					fatal("%s:%d: symbolic .word outside .data",
+				if (cur_sec != BRKCC_SEC_DATA)
+					brkcc_fatal("%s:%d: symbolic .word outside .data",
 					      asm_path, asm_line);
-				sym_use(e.sym, SEC_DATA);
+				sym_use(e.sym, BRKCC_SEC_DATA);
 				add_data_reloc_pending(
 					4, e.sym,
 					expr_reloc_addend(&e, cur_pos()));
@@ -1515,10 +1515,10 @@ static void directive(struct atok *t, int ti, int n)
 			}
 			expr_parse(t, &ti, n, &e);
 			if (e.has_sym) {
-				if (cur_sec != SEC_DATA)
-					fatal("%s:%d: symbolic .quad outside .data",
+				if (cur_sec != BRKCC_SEC_DATA)
+					brkcc_fatal("%s:%d: symbolic .quad outside .data",
 					      asm_path, asm_line);
-				sym_use(e.sym, SEC_DATA);
+				sym_use(e.sym, BRKCC_SEC_DATA);
 				add_data_reloc_pending(
 					8, e.sym,
 					expr_reloc_addend(&e, cur_pos()));
@@ -1536,7 +1536,7 @@ static void directive(struct atok *t, int ti, int n)
 		expr_parse(t, &ti, n, &e);
 		v = expr_eval(&e, cur_pos());
 		if (v < 0 || v > INT_MAX)
-			fatal("%s:%d: bad zero size %ld", asm_path, asm_line,
+			brkcc_fatal("%s:%d: bad zero size %ld", asm_path, asm_line,
 			      v);
 		out_zero((int)v);
 		return;
@@ -1551,7 +1551,7 @@ static void directive(struct atok *t, int ti, int n)
 				continue;
 			}
 			if (t[ti].kind != AT_STR)
-				fatal("%s:%d: expected string", asm_path,
+				brkcc_fatal("%s:%d: expected string", asm_path,
 				      asm_line);
 			for (i = 0; i < t[ti].slen; i++)
 				out_byte(t[ti].str[i]);
@@ -1565,7 +1565,7 @@ static void directive(struct atok *t, int ti, int n)
 	    !strcmp(d, ".option") || !strcmp(d, ".attribute") ||
 	    !strcmp(d, ".loc") || strncmp(d, ".cfi_", 5) == 0)
 		return;
-	fatal("%s:%d: unknown directive '%s'", asm_path, asm_line, d);
+	brkcc_fatal("%s:%d: unknown directive '%s'", asm_path, asm_line, d);
 }
 
 static void assemble_line(char *line)
@@ -1596,17 +1596,17 @@ static void attach_data_relocs(void)
 	struct as_drel *dr;
 
 	for (dr = pending_drels; dr; dr = dr->next) {
-		struct sym *s;
+		struct brkcc_sym *s;
 		bool found = false;
 
-		for (s = syms; s; s = s->next) {
-			if (!s->defined || s->sec != SEC_DATA || s->size <= 0)
+		for (s = brkcc_syms; s; s = s->next) {
+			if (!s->defined || s->sec != BRKCC_SEC_DATA || s->size <= 0)
 				continue;
 			if (dr->off < s->offset ||
 			    dr->off + dr->size > s->offset + s->size)
 				continue;
 			{
-				struct data_reloc *d = xcalloc(1, sizeof(*d));
+				struct brkcc_data_reloc *d = brkcc_xcalloc(1, sizeof(*d));
 
 				d->offset = dr->off - s->offset;
 				d->size = dr->size;
@@ -1620,34 +1620,34 @@ static void attach_data_relocs(void)
 			break;
 		}
 		if (!found)
-			fatal("data relocation at offset %d is not inside a data symbol",
+			brkcc_fatal("data relocation at offset %d is not inside a data symbol",
 			      dr->off);
 	}
 }
 
-void assemble_file(const char *in_path, const char *out_path, bool cco2)
+void brkcc_assemble_file(const char *in_path, const char *out_path, bool cco2)
 {
-	struct buf srcbuf;
-	struct unit *u;
+	struct brkcc_buf srcbuf;
+	struct brkcc_unit *u;
 	char *src;
 	int len;
 	char *p;
 	int line_no = 0;
 
-	if (try_read_file(in_path, &src, &len) < 0)
-		fatal("cannot open '%s'", in_path);
-	reset_emit_state();
-	buf_init(&code);
-	buf_init(&data_buf);
+	if (brkcc_try_read_file(in_path, &src, &len) < 0)
+		brkcc_fatal("cannot open '%s'", in_path);
+	brkcc_reset_emit_state();
+	brkcc_buf_init(&brkcc_code);
+	brkcc_buf_init(&data_buf);
 	vis_head = NULL;
 	pending_drels = NULL;
 	bss_len = 0;
-	cur_sec = SEC_TEXT;
+	cur_sec = BRKCC_SEC_TEXT;
 	cur_align = 4;
 	asm_path = in_path;
 
-	buf_init(&srcbuf);
-	buf_grow(&srcbuf, len + 1);
+	brkcc_buf_init(&srcbuf);
+	brkcc_buf_grow(&srcbuf, len + 1);
 	memcpy(srcbuf.data, src, (size_t)len);
 	srcbuf.data[len] = 0;
 	srcbuf.len = len;
@@ -1660,7 +1660,7 @@ void assemble_file(const char *in_path, const char *out_path, bool cco2)
 
 		while (*p && *p != '\n')
 			p++;
-		line = xstrndup(start, (size_t)(p - start));
+		line = brkcc_xstrndup(start, (size_t)(p - start));
 		if (*p == '\n')
 			p++;
 		line_no++;
@@ -1671,16 +1671,16 @@ void assemble_file(const char *in_path, const char *out_path, bool cco2)
 
 	attach_data_relocs();
 
-	u = xcalloc(1, sizeof(*u));
-	u->code = code.data;
-	u->code_len = code.len;
+	u = brkcc_xcalloc(1, sizeof(*u));
+	u->code = brkcc_code.data;
+	u->code_len = brkcc_code.len;
 	u->data = data_buf.data;
 	u->data_len = data_buf.len;
 	u->bss_len = bss_len;
-	u->syms = syms;
-	u->relocs = relocs;
+	u->syms = brkcc_syms;
+	u->relocs = brkcc_relocs;
 	if (cco2)
-		write_object(out_path, u);
+		brkcc_write_object(out_path, u);
 	else
-		write_elf_object(out_path, u);
+		brkcc_write_elf_object(out_path, u);
 }

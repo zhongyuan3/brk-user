@@ -30,7 +30,7 @@ static char *object_path(const char *input)
 
 	base = base ? base + 1 : input;
 	n = strlen(base);
-	p = xmalloc(n + 3);
+	p = brkcc_xmalloc(n + 3);
 	if (n > 2 && !strcmp(base + n - 2, ".s")) {
 		memcpy(p, base, n - 2);
 		p[n - 2] = '\0';
@@ -79,10 +79,10 @@ int main(int argc, char **argv)
 		return 2;
 	}
 	if (ends_with(input, ".o"))
-		fatal("cannot assemble object file '%s'", input);
+		brkcc_fatal("cannot assemble object file '%s'", input);
 
 	obj = out_given ? (char *)out : object_path(input);
-	assemble_file(input, obj, cco2);
+	brkcc_assemble_file(input, obj, cco2);
 	if (obj != out)
 		free(obj);
 	return 0;

@@ -43,7 +43,8 @@ lists targets.
 - `usr/lib/libc` becomes `libc.a` (math included); `usr/lib/libcmdfw`
   becomes `libcmdfw.a`. Programs link `libcmdfw.a` before `libc.a`.
 - `usr/lib/libbrkcc` is the compiler core, built into a build-only
-  `libbrkcc.a`; `usr/include/libbrkcc.h` is its public header.
+  `libbrkcc.a`; `usr/include/libbrkcc.h` is its public header. Public
+  identifiers use `brkcc_` / `BRKCC_` prefixes.
 - `usr/include` is the public header tree; POSIX wrappers compose
   `syscall(SYS_*)` from kernel UAPI. Kernel UAPI headers are staged into
   `build/include/uapi`; include them as `<uapi/...>`. Kernel

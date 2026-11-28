@@ -33,7 +33,7 @@ static void args_push(struct args *a, const char *s)
 {
 	if (a->n == a->cap) {
 		a->cap = a->cap ? a->cap * 2 : 8;
-		a->v = xrealloc(a->v, (size_t)a->cap * sizeof(*a->v));
+		a->v = brkcc_xrealloc(a->v, (size_t)a->cap * sizeof(*a->v));
 	}
 	a->v[a->n++] = (char *)s;
 }
@@ -43,10 +43,10 @@ static char *dir_name(const char *path)
 	const char *slash = strrchr(path, '/');
 
 	if (!slash)
-		return xstrdup(".");
+		return brkcc_xstrdup(".");
 	if (slash == path)
-		return xstrdup("/");
-	return xstrndup(path, (size_t)(slash - path));
+		return brkcc_xstrdup("/");
+	return brkcc_xstrndup(path, (size_t)(slash - path));
 }
 
 static char program_path[4096];
@@ -81,17 +81,17 @@ static char *find_tool(const char *name)
 	size_t n;
 
 	if (env && executable(env))
-		return xstrdup(env);
+		return brkcc_xstrdup(env);
 	if (!dir)
 		dir = dir_name(program_path);
 	n = strlen(dir) + strlen(name) + 20;
-	path = xmalloc(n);
+	path = brkcc_xmalloc(n);
 	snprintf(path, n, "%s/%s", dir, name);
 	if (executable(path))
 		return path;
 	free(path);
 	n = strlen(dir) + strlen(name) + 32;
-	path = xmalloc(n);
+	path = brkcc_xmalloc(n);
 	snprintf(path, n, "%s/cc-host-tools/%s", dir, name);
 	if (executable(path))
 		return path;
@@ -118,9 +118,9 @@ static void fail_status(int status)
 
 static void remember_temp(const char *path)
 {
-	temp_files = xrealloc(temp_files,
+	temp_files = brkcc_xrealloc(temp_files,
 			      (size_t)(ntemp_files + 1) * sizeof(*temp_files));
-	temp_files[ntemp_files++] = xstrdup(path);
+	temp_files[ntemp_files++] = brkcc_xstrdup(path);
 }
 
 static char *make_temp(const char *suffix)
@@ -133,10 +133,10 @@ static char *make_temp(const char *suffix)
 	if (!tmp || !*tmp)
 		tmp = "/tmp";
 	n = strlen(tmp) + 16;
-	path = xmalloc(n);
+	path = brkcc_xmalloc(n);
 	snprintf(path, n, "%s/brk-cc.XXXXXX", tmp);
 	if (mkstemp(path) < 0)
-		fatal("cannot create temporary file");
+		brkcc_fatal("cannot create temporary file");
 	remember_temp(path);
 	return path;
 }
@@ -152,7 +152,7 @@ static char *temp_for(const char *input, const char *suffix)
 	base = strrchr(input, '/');
 	base = base ? base + 1 : input;
 	n = strlen(base) + strlen(suffix) + 2;
-	p = xmalloc(n);
+	p = brkcc_xmalloc(n);
 	strcpy(p, base);
 	if (strlen(p) > 2 && !strcmp(p + strlen(p) - 2, ".c"))
 		p[strlen(p) - 2] = '\0';
@@ -177,7 +177,7 @@ static int run_tool(const char *name, struct args *a)
 	}
 	pid = fork();
 	if (pid < 0)
-		fatal("fork failed");
+		brkcc_fatal("fork failed");
 	if (pid == 0) {
 		if (path)
 			execv(path, a->v);
@@ -188,7 +188,7 @@ static int run_tool(const char *name, struct args *a)
 	}
 	free(path);
 	if (waitpid(pid, &status, 0) < 0)
-		fatal("waitpid failed");
+		brkcc_fatal("waitpid failed");
 	if (!WIFEXITED(status))
 		return 1;
 	return WEXITSTATUS(status);
@@ -219,7 +219,7 @@ static char *replace_suffix(const char *input, const char *suffix)
 
 	base = base ? base + 1 : input;
 	base_len = strlen(base);
-	p = xmalloc(base_len + suffix_len + 1);
+	p = brkcc_xmalloc(base_len + suffix_len + 1);
 	if (base_len > 2 && !strcmp(base + base_len - 2, ".c"))
 		base_len -= 2;
 	memcpy(p, base, base_len);
@@ -346,14 +346,14 @@ static void compile_each(struct driver *d, const char *suffix, bool assemble)
 		char *out;
 
 		if (ends_with(d->inputs[i], ".o"))
-			fatal("cannot use %s with object file '%s'",
+			brkcc_fatal("cannot use %s with object file '%s'",
 			      assemble ? "-c" : "-S", d->inputs[i]);
 		out = (d->out_given && d->ninputs == 1) ?
 			      (char *)d->out :
 			      replace_suffix(d->inputs[i], suffix);
 		if (ends_with(d->inputs[i], ".s")) {
 			if (!assemble)
-				fatal("cannot use -S with assembly file '%s'",
+				brkcc_fatal("cannot use -S with assembly file '%s'",
 				      d->inputs[i]);
 			run_as(d->inputs[i], out, d->cco2_object);
 		} else if (assemble) {
@@ -407,14 +407,14 @@ static void link_inputs(struct driver *d, const char *out)
 		const char *input = d->inputs[i];
 
 		if (ends_with(input, ".o")) {
-			objs = xrealloc(objs,
+			objs = brkcc_xrealloc(objs,
 					(size_t)(nobjs + 1) * sizeof(*objs));
 			objs[nobjs++] = input;
 		} else {
 			char *obj = make_temp(".o");
 
 			compile_to_object(input, obj, d);
-			objs = xrealloc(objs,
+			objs = brkcc_xrealloc(objs,
 					(size_t)(nobjs + 1) * sizeof(*objs));
 			objs[nobjs++] = obj;
 		}
@@ -526,7 +526,7 @@ int main(int argc, char **argv)
 			return 2;
 		} else {
 			d.inputs =
-				xrealloc(d.inputs, (size_t)(d.ninputs + 1) *
+				brkcc_xrealloc(d.inputs, (size_t)(d.ninputs + 1) *
 							   sizeof(*d.inputs));
 			d.inputs[d.ninputs++] = argv[i];
 		}
@@ -536,13 +536,13 @@ int main(int argc, char **argv)
 		return 2;
 	}
 	if (d.compile_only && d.preprocess_only)
-		fatal("-c and -E are mutually exclusive");
+		brkcc_fatal("-c and -E are mutually exclusive");
 	if (d.assembly_only && d.preprocess_only)
-		fatal("-S and -E are mutually exclusive");
+		brkcc_fatal("-S and -E are mutually exclusive");
 	if (d.assembly_only && d.compile_only)
-		fatal("-S and -c are mutually exclusive");
+		brkcc_fatal("-S and -c are mutually exclusive");
 	if ((d.compile_only || d.assembly_only) && d.ninputs > 1 && d.out_given)
-		fatal("-o with %s requires a single input file",
+		brkcc_fatal("-o with %s requires a single input file",
 		      d.compile_only ? "-c" : "-S");
 
 	if (d.force_hosted)

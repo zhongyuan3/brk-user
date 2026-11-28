@@ -33,15 +33,15 @@ int main(int argc, char **argv)
 		} else if (!strcmp(argv[i], "-L")) {
 			if (i + 1 >= argc)
 				usage(argv[0]);
-			ld_add_lib_dir(argv[++i]);
+			brkcc_ld_add_lib_dir(argv[++i]);
 		} else if (!strncmp(argv[i], "-L", 2) && argv[i][2]) {
-			ld_add_lib_dir(argv[i] + 2);
+			brkcc_ld_add_lib_dir(argv[i] + 2);
 		} else if (!strcmp(argv[i], "-l")) {
 			if (i + 1 >= argc)
 				usage(argv[0]);
-			ld_add_library(argv[++i]);
+			brkcc_ld_add_library(argv[++i]);
 		} else if (!strncmp(argv[i], "-l", 2) && argv[i][2]) {
-			ld_add_library(argv[i] + 2);
+			brkcc_ld_add_library(argv[i] + 2);
 		} else if (!strcmp(argv[i], "-fhosted")) {
 			hosted = true;
 		} else if (!strcmp(argv[i], "-ffreestanding")) {
@@ -55,7 +55,7 @@ int main(int argc, char **argv)
 			usage(argv[0]);
 			return 2;
 		} else {
-			inputs = xrealloc(inputs, (size_t)(ninputs + 1) *
+			inputs = brkcc_xrealloc(inputs, (size_t)(ninputs + 1) *
 							  sizeof(*inputs));
 			inputs[ninputs++] = argv[i];
 		}
@@ -65,12 +65,12 @@ int main(int argc, char **argv)
 		return 2;
 	}
 
-	set_hosted_mode(hosted);
-	init_types();
-	buf_init(&code);
+	brkcc_set_hosted_mode(hosted);
+	brkcc_init_types();
+	brkcc_buf_init(&brkcc_code);
 	for (i = 0; i < ninputs; i++)
-		(void)read_object(inputs[i]);
-	ld_resolve_libraries();
-	link_and_write(out);
+		(void)brkcc_read_object(inputs[i]);
+	brkcc_ld_resolve_libraries();
+	brkcc_link_and_write(out);
 	return 0;
 }

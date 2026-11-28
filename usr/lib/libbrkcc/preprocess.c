@@ -85,8 +85,8 @@ static void define_macro(const char *name, const char *body)
 	struct macro *m = find_macro(name);
 
 	if (!m) {
-		m = xcalloc(1, sizeof(*m));
-		m->name = xstrdup(name);
+		m = brkcc_xcalloc(1, sizeof(*m));
+		m->name = brkcc_xstrdup(name);
 		m->next = macros;
 		macros = m;
 	} else {
@@ -94,7 +94,7 @@ static void define_macro(const char *name, const char *body)
 		free_macro_params(m);
 	}
 	m->is_func = false;
-	m->body = xstrdup(body);
+	m->body = brkcc_xstrdup(body);
 }
 
 static void define_func_macro(const char *name, char **params, int nparams,
@@ -103,8 +103,8 @@ static void define_func_macro(const char *name, char **params, int nparams,
 	struct macro *m = find_macro(name);
 
 	if (!m) {
-		m = xcalloc(1, sizeof(*m));
-		m->name = xstrdup(name);
+		m = brkcc_xcalloc(1, sizeof(*m));
+		m->name = brkcc_xstrdup(name);
 		m->next = macros;
 		macros = m;
 	} else {
@@ -115,7 +115,7 @@ static void define_func_macro(const char *name, char **params, int nparams,
 	m->params = params;
 	m->nparams = nparams;
 	m->variadic = variadic;
-	m->body = xstrdup(body);
+	m->body = brkcc_xstrdup(body);
 }
 
 static void undef_macro(const char *name)
@@ -136,11 +136,11 @@ static void undef_macro(const char *name)
 	}
 }
 
-void pp_add_inc_path(const char *path)
+void brkcc_pp_add_inc_path(const char *path)
 {
-	struct inc_path *p = xcalloc(1, sizeof(*p));
+	struct inc_path *p = brkcc_xcalloc(1, sizeof(*p));
 
-	p->path = xstrdup(path);
+	p->path = brkcc_xstrdup(path);
 	if (inc_tail)
 		inc_tail->next = p;
 	else
@@ -155,14 +155,14 @@ static void pp_define_cli(const char *arg)
 	char *body;
 
 	if (eq) {
-		name = xstrndup(arg, (size_t)(eq - arg));
-		body = xstrdup(eq + 1);
+		name = brkcc_xstrndup(arg, (size_t)(eq - arg));
+		body = brkcc_xstrdup(eq + 1);
 	} else {
-		name = xstrdup(arg);
-		body = xstrdup("1");
+		name = brkcc_xstrdup(arg);
+		body = brkcc_xstrdup("1");
 	}
 	if (!name[0])
-		fatal("bad -D option");
+		brkcc_fatal("bad -D option");
 	define_macro(name, body);
 	free(name);
 	free(body);
@@ -182,12 +182,12 @@ struct cli_macro {
 static struct cli_macro *cli_macros;
 static struct cli_macro *cli_macros_tail;
 
-void record_cli_macro(bool undef, const char *arg)
+void brkcc_record_cli_macro(bool undef, const char *arg)
 {
-	struct cli_macro *m = xcalloc(1, sizeof(*m));
+	struct cli_macro *m = brkcc_xcalloc(1, sizeof(*m));
 
 	m->undef = undef;
-	m->arg = xstrdup(arg);
+	m->arg = brkcc_xstrdup(arg);
 	if (cli_macros_tail)
 		cli_macros_tail->next = m;
 	else
@@ -368,7 +368,7 @@ static void define_predefs(void)
 		define_macro(predefs[i].name, predefs[i].body);
 }
 
-void apply_cli_macros(void)
+void brkcc_apply_cli_macros(void)
 {
 	struct cli_macro *m;
 
@@ -382,7 +382,7 @@ void apply_cli_macros(void)
 	}
 }
 
-int try_read_file(const char *path, char **out, int *out_len)
+int brkcc_try_read_file(const char *path, char **out, int *out_len)
 {
 	int fd = open(path, O_RDONLY);
 	long sz;
@@ -400,7 +400,7 @@ int try_read_file(const char *path, char **out, int *out_len)
 		close(fd);
 		return -1;
 	}
-	buf = xmalloc((size_t)sz + 1);
+	buf = brkcc_xmalloc((size_t)sz + 1);
 	off = 0;
 	while (off < sz) {
 		ssize_t n = read(fd, buf + off, (size_t)(sz - off));
@@ -423,7 +423,7 @@ static char *join_path(const char *dir, const char *name)
 {
 	size_t dl = strlen(dir);
 	size_t nl = strlen(name);
-	char *p = xmalloc(dl + nl + 2);
+	char *p = brkcc_xmalloc(dl + nl + 2);
 
 	memcpy(p, dir, dl);
 	p[dl] = '/';
@@ -436,10 +436,10 @@ static char *path_dirname(const char *path)
 	const char *slash = strrchr(path, '/');
 
 	if (!slash)
-		return xstrdup(".");
+		return brkcc_xstrdup(".");
 	if (slash == path)
-		return xstrdup("/");
-	return xstrndup(path, (size_t)(slash - path));
+		return brkcc_xstrdup("/");
+	return brkcc_xstrndup(path, (size_t)(slash - path));
 }
 
 /*
@@ -452,8 +452,8 @@ static char *canonical_path(const char *path)
 	char resolved[PATH_MAX];
 
 	if (realpath(path, resolved))
-		return xstrdup(resolved);
-	return xstrdup(path);
+		return brkcc_xstrdup(resolved);
+	return brkcc_xstrdup(path);
 }
 
 static bool once_seen(const char *path)
@@ -473,8 +473,8 @@ static void once_mark(const char *path)
 
 	if (once_seen(path))
 		return;
-	p = xcalloc(1, sizeof(*p));
-	p->path = xstrdup(path);
+	p = brkcc_xcalloc(1, sizeof(*p));
+	p->path = brkcc_xstrdup(path);
 	p->next = once_paths;
 	once_paths = p;
 }
@@ -500,10 +500,10 @@ static bool is_space_ch(int c)
 
 static char *splice_lines(const char *src, int len, int *out_len)
 {
-	struct buf out;
+	struct brkcc_buf out;
 	int i;
 
-	buf_init(&out);
+	brkcc_buf_init(&out);
 	for (i = 0; i < len; i++) {
 		if (src[i] == '\\' && i + 1 < len && src[i + 1] == '\n') {
 			i++;
@@ -514,7 +514,7 @@ static char *splice_lines(const char *src, int len, int *out_len)
 			i += 2;
 			continue;
 		}
-		buf_byte(&out, (unsigned char)src[i]);
+		brkcc_buf_byte(&out, (unsigned char)src[i]);
 	}
 	*out_len = out.len;
 	return (char *)out.data;
@@ -522,10 +522,10 @@ static char *splice_lines(const char *src, int len, int *out_len)
 
 static char *strip_comments(const char *src, int len, int *out_len)
 {
-	struct buf out;
+	struct brkcc_buf out;
 	int i = 0;
 
-	buf_init(&out);
+	brkcc_buf_init(&out);
 	while (i < len) {
 		int c = (unsigned char)src[i];
 
@@ -540,26 +540,26 @@ static char *strip_comments(const char *src, int len, int *out_len)
 			while (i < len && !(src[i] == '*' && i + 1 < len &&
 					    src[i + 1] == '/')) {
 				if (src[i] == '\n')
-					buf_byte(&out, '\n');
+					brkcc_buf_byte(&out, '\n');
 				i++;
 			}
 			if (i >= len)
-				fatal("unterminated block comment");
+				brkcc_fatal("unterminated block comment");
 			i += 2;
 			continue;
 		}
 		if (c == '"' || c == '\'') {
 			int q = c;
 
-			buf_byte(&out, c);
+			brkcc_buf_byte(&out, c);
 			i++;
 			while (i < len) {
 				int d = (unsigned char)src[i];
 
-				buf_byte(&out, d);
+				brkcc_buf_byte(&out, d);
 				i++;
 				if (d == '\\' && i < len) {
-					buf_byte(&out, (unsigned char)src[i]);
+					brkcc_buf_byte(&out, (unsigned char)src[i]);
 					i++;
 					continue;
 				}
@@ -570,7 +570,7 @@ static char *strip_comments(const char *src, int len, int *out_len)
 			}
 			continue;
 		}
-		buf_byte(&out, c);
+		brkcc_buf_byte(&out, c);
 		i++;
 	}
 	*out_len = out.len;
@@ -628,33 +628,33 @@ static void pp_prepare_datetime(void)
 		 tm.tm_hour, tm.tm_min, tm.tm_sec);
 }
 
-static void expand_func_macro(struct buf *out, struct macro *m,
+static void expand_func_macro(struct brkcc_buf *out, struct macro *m,
 			      const char *text, int *pos, struct hide *hide,
 			      int depth);
 
-static void expand_into(struct buf *out, const char *text, struct hide *hide,
+static void expand_into(struct brkcc_buf *out, const char *text, struct hide *hide,
 			int depth)
 {
 	int i = 0;
 	int n = (int)strlen(text);
 
 	if (depth > PP_MAX_EXPAND)
-		fatal("macro expansion too deep");
+		brkcc_fatal("macro expansion too deep");
 	while (i < n) {
 		int c = (unsigned char)text[i];
 
 		if (c == '"' || c == '\'') {
 			int q = c;
 
-			buf_byte(out, c);
+			brkcc_buf_byte(out, c);
 			i++;
 			while (i < n) {
 				int d = (unsigned char)text[i];
 
-				buf_byte(out, d);
+				brkcc_buf_byte(out, d);
 				i++;
 				if (d == '\\' && i < n) {
-					buf_byte(out, (unsigned char)text[i]);
+					brkcc_buf_byte(out, (unsigned char)text[i]);
 					i++;
 					continue;
 				}
@@ -663,29 +663,29 @@ static void expand_into(struct buf *out, const char *text, struct hide *hide,
 			}
 			continue;
 		}
-		if (starts_ident(c)) {
+		if (brkcc_starts_ident(c)) {
 			int start = i;
 			char *name;
 			struct macro *m;
 			struct hide *h;
 			bool hidden = false;
 
-			while (i < n && is_ident_char((unsigned char)text[i]))
+			while (i < n && brkcc_is_ident_char((unsigned char)text[i]))
 				i++;
-			name = xstrndup(text + start, (size_t)(i - start));
+			name = brkcc_xstrndup(text + start, (size_t)(i - start));
 			if (!strcmp(name, "__FILE__") && pp_cur_path) {
 				const char *file = pp_display_file;
 				const char *q;
 
 				if (!file)
 					file = pp_cur_path;
-				buf_byte(out, '"');
+				brkcc_buf_byte(out, '"');
 				for (q = file; *q; q++) {
 					if (*q == '"' || *q == '\\')
-						buf_byte(out, '\\');
-					buf_byte(out, *q);
+						brkcc_buf_byte(out, '\\');
+					brkcc_buf_byte(out, *q);
 				}
-				buf_byte(out, '"');
+				brkcc_buf_byte(out, '"');
 				free(name);
 				continue;
 			}
@@ -698,7 +698,7 @@ static void expand_into(struct buf *out, const char *text, struct hide *hide,
 					tmp[tl++] = (char)('0' + v % 10);
 					v /= 10;
 				} while (v);
-				buf_grow(out, tl);
+				brkcc_buf_grow(out, tl);
 				while (tl > 0)
 					out->data[out->len++] =
 						tmp[--tl];
@@ -706,7 +706,7 @@ static void expand_into(struct buf *out, const char *text, struct hide *hide,
 				continue;
 			}
 			if (!strcmp(name, "__STDC__")) {
-				buf_byte(out, '1');
+				brkcc_buf_byte(out, '1');
 				free(name);
 				continue;
 			}
@@ -715,7 +715,7 @@ static void expand_into(struct buf *out, const char *text, struct hide *hide,
 				int k;
 
 				for (k = 0; ver[k]; k++)
-					buf_byte(out, (unsigned char)ver[k]);
+					brkcc_buf_byte(out, (unsigned char)ver[k]);
 				free(name);
 				continue;
 			}
@@ -728,10 +728,10 @@ static void expand_into(struct buf *out, const char *text, struct hide *hide,
 					s = pp_date_buf;
 				else
 					s = pp_time_buf;
-				buf_byte(out, '"');
+				brkcc_buf_byte(out, '"');
 				while (*s)
-					buf_byte(out, (unsigned char)*s++);
-				buf_byte(out, '"');
+					brkcc_buf_byte(out, (unsigned char)*s++);
+				brkcc_buf_byte(out, '"');
 				free(name);
 				continue;
 			}
@@ -757,7 +757,7 @@ static void expand_into(struct buf *out, const char *text, struct hide *hide,
 						i = j;
 					} else {
 						for (j = start; j < i; j++)
-							buf_byte(
+							brkcc_buf_byte(
 								out,
 								(unsigned char)
 									text[j]);
@@ -774,12 +774,12 @@ static void expand_into(struct buf *out, const char *text, struct hide *hide,
 				int j;
 
 				for (j = start; j < i; j++)
-					buf_byte(out, (unsigned char)text[j]);
+					brkcc_buf_byte(out, (unsigned char)text[j]);
 			}
 			free(name);
 			continue;
 		}
-		buf_byte(out, c);
+		brkcc_buf_byte(out, c);
 		i++;
 	}
 }
@@ -809,7 +809,7 @@ static char *trim_slice(const char *s, int len)
 		a++;
 	while (b > a && is_space_ch((unsigned char)s[b - 1]))
 		b--;
-	return xstrndup(s + a, (size_t)(b - a));
+	return brkcc_xstrndup(s + a, (size_t)(b - a));
 }
 
 /*
@@ -838,13 +838,13 @@ static bool pp_call_open(const char *line)
 			word = false;
 			continue;
 		}
-		if (starts_ident(c)) {
+		if (brkcc_starts_ident(c)) {
 			char *name;
 			int nl = 0;
 
-			while (is_ident_char((unsigned char)p[nl]))
+			while (brkcc_is_ident_char((unsigned char)p[nl]))
 				nl++;
-			name = xstrndup(p, (size_t)nl);
+			name = brkcc_xstrndup(p, (size_t)nl);
 			p += nl;
 			if (find_macro(name) && find_macro(name)->params)
 				word = true;
@@ -894,7 +894,7 @@ static bool pp_call_open(const char *line)
 	return false;
 }
 
-static void expand_func_macro(struct buf *out, struct macro *m,
+static void expand_func_macro(struct brkcc_buf *out, struct macro *m,
 			      const char *text, int *pos, struct hide *hide,
 			      int depth)
 {
@@ -909,7 +909,7 @@ static void expand_func_macro(struct buf *out, struct macro *m,
 	char **exp;
 	char *va;
 	char *va_raw;
-	struct buf sub;
+	struct brkcc_buf sub;
 	struct hide h2;
 
 	while (t < n && is_space_ch((unsigned char)text[t]))
@@ -957,11 +957,11 @@ static void expand_func_macro(struct buf *out, struct macro *m,
 				p++;
 			}
 			if (p >= n)
-				fatal("unterminated macro invocation of '%s'",
+				brkcc_fatal("unterminated macro invocation of '%s'",
 				      m->name);
 			if (nargs == cap) {
 				cap = cap ? cap * 2 : 8;
-				args = xrealloc(args,
+				args = brkcc_xrealloc(args,
 						(size_t)cap * sizeof(*args));
 			}
 			args[nargs].raw = trim_slice(text + start, p - start);
@@ -977,61 +977,61 @@ static void expand_func_macro(struct buf *out, struct macro *m,
 	if (nargs == 0 && m->nparams == 1) {
 		if (nargs == cap) {
 			cap = cap ? cap * 2 : 8;
-			args = xrealloc(args, (size_t)cap * sizeof(*args));
+			args = brkcc_xrealloc(args, (size_t)cap * sizeof(*args));
 		}
-		args[0].raw = xstrdup("");
+		args[0].raw = brkcc_xstrdup("");
 		args[0].exp = NULL;
 		nargs = 1;
 	}
 	if (m->variadic) {
 		if (nargs < m->nparams)
-			fatal("macro '%s' expects at least %d arguments",
+			brkcc_fatal("macro '%s' expects at least %d arguments",
 			      m->name, m->nparams);
 	} else if (nargs != m->nparams) {
-		fatal("macro '%s' expects %d arguments, got %d", m->name,
+		brkcc_fatal("macro '%s' expects %d arguments, got %d", m->name,
 		      m->nparams, nargs);
 	}
 
-	exp = xcalloc((size_t)(nargs > 0 ? nargs : 1), sizeof(*exp));
+	exp = brkcc_xcalloc((size_t)(nargs > 0 ? nargs : 1), sizeof(*exp));
 	for (i = 0; i < nargs; i++) {
-		struct buf b;
+		struct brkcc_buf b;
 
-		buf_init(&b);
+		brkcc_buf_init(&b);
 		expand_into(&b, args[i].raw, hide, depth + 1);
-		buf_byte(&b, 0);
+		brkcc_buf_byte(&b, 0);
 		exp[i] = (char *)b.data;
 	}
 
-	va = xstrdup("");
-	va_raw = xstrdup("");
+	va = brkcc_xstrdup("");
+	va_raw = brkcc_xstrdup("");
 	if (m->variadic && nargs > m->nparams) {
-		struct buf vb;
-		struct buf rb;
+		struct brkcc_buf vb;
+		struct brkcc_buf rb;
 
-		buf_init(&vb);
-		buf_init(&rb);
+		brkcc_buf_init(&vb);
+		brkcc_buf_init(&rb);
 		for (i = m->nparams; i < nargs; i++) {
 			size_t l = strlen(exp[i]);
 			size_t rl = strlen(args[i].raw);
 
 			if (i > m->nparams) {
-				buf_byte(&vb, ',');
-				buf_byte(&rb, ',');
+				brkcc_buf_byte(&vb, ',');
+				brkcc_buf_byte(&rb, ',');
 			}
-			buf_grow(&vb, (int)l);
+			brkcc_buf_grow(&vb, (int)l);
 			memcpy(vb.data + vb.len, exp[i], l);
 			vb.len += (int)l;
-			buf_grow(&rb, (int)rl);
+			brkcc_buf_grow(&rb, (int)rl);
 			memcpy(rb.data + rb.len, args[i].raw, rl);
 			rb.len += (int)rl;
 		}
-		buf_byte(&vb, 0);
-		buf_byte(&rb, 0);
+		brkcc_buf_byte(&vb, 0);
+		brkcc_buf_byte(&rb, 0);
 		va = (char *)vb.data;
 		va_raw = (char *)rb.data;
 	}
 
-	buf_init(&sub);
+	brkcc_buf_init(&sub);
 	{
 		int bl = (int)strlen(m->body);
 		int k = 0;
@@ -1043,15 +1043,15 @@ static void expand_func_macro(struct buf *out, struct macro *m,
 			if (c == '"' || c == '\'') {
 				int q = c;
 
-				buf_byte(&sub, c);
+				brkcc_buf_byte(&sub, c);
 				k++;
 				while (k < bl) {
 					int d = (unsigned char)m->body[k];
 
-					buf_byte(&sub, d);
+					brkcc_buf_byte(&sub, d);
 					k++;
 					if (d == '\\' && k < bl) {
-						buf_byte(&sub,
+						brkcc_buf_byte(&sub,
 							 (unsigned char)
 								 m->body[k]);
 						k++;
@@ -1089,14 +1089,14 @@ static void expand_func_macro(struct buf *out, struct macro *m,
 						j++;
 					st = j;
 					while (j < bl &&
-					       is_ident_char(
+					       brkcc_is_ident_char(
 						       (unsigned char)
 							       m->body[j]))
 						j++;
 					if (j == st)
-						fatal("macro '%s': '#' must be followed by a parameter",
+						brkcc_fatal("macro '%s': '#' must be followed by a parameter",
 						      m->name);
-					name = xstrndup(m->body + st,
+					name = brkcc_xstrndup(m->body + st,
 							(size_t)(j - st));
 					pi = macro_param_index(m, name);
 					if (pi >= 0) {
@@ -1106,10 +1106,10 @@ static void expand_func_macro(struct buf *out, struct macro *m,
 							   "__VA_ARGS__")) {
 						raw = va_raw;
 					} else {
-						fatal("macro '%s': '#' applies to parameter '%s'",
+						brkcc_fatal("macro '%s': '#' applies to parameter '%s'",
 						      m->name, name);
 					}
-					buf_byte(&sub, '"');
+					brkcc_buf_byte(&sub, '"');
 					while (*raw == ' ' || *raw == '\t')
 						raw++;
 					{
@@ -1123,19 +1123,19 @@ static void expand_func_macro(struct buf *out, struct macro *m,
 						for (; raw < e; raw++) {
 							if (*raw == '"' ||
 							    *raw == '\\')
-								buf_byte(&sub,
+								brkcc_buf_byte(&sub,
 									 '\\');
-							buf_byte(&sub, *raw);
+							brkcc_buf_byte(&sub, *raw);
 						}
 					}
-					buf_byte(&sub, '"');
+					brkcc_buf_byte(&sub, '"');
 					free(name);
 					k = j;
 					after_paste = false;
 				}
 				continue;
 			}
-			if (starts_ident(c)) {
+			if (brkcc_starts_ident(c)) {
 				int st = k;
 				char *name;
 				int pi;
@@ -1143,9 +1143,9 @@ static void expand_func_macro(struct buf *out, struct macro *m,
 				int j;
 
 				while (k < bl &&
-				       is_ident_char((unsigned char)m->body[k]))
+				       brkcc_is_ident_char((unsigned char)m->body[k]))
 					k++;
-				name = xstrndup(m->body + st, (size_t)(k - st));
+				name = brkcc_xstrndup(m->body + st, (size_t)(k - st));
 				j = k;
 				while (j < bl && (m->body[j] == ' ' ||
 						  m->body[j] == '\t'))
@@ -1161,7 +1161,7 @@ static void expand_func_macro(struct buf *out, struct macro *m,
 							exp[pi];
 					size_t l = strlen(v);
 
-					buf_grow(&sub, (int)l);
+					brkcc_buf_grow(&sub, (int)l);
 					memcpy(sub.data + sub.len, v, l);
 					sub.len += (int)l;
 				} else if (m->variadic &&
@@ -1171,14 +1171,14 @@ static void expand_func_macro(struct buf *out, struct macro *m,
 							va_raw : va;
 					size_t l = strlen(v);
 
-					buf_grow(&sub, (int)l);
+					brkcc_buf_grow(&sub, (int)l);
 					memcpy(sub.data + sub.len, v, l);
 					sub.len += (int)l;
 				} else {
 					int q;
 
 					for (q = st; q < k; q++)
-						buf_byte(&sub,
+						brkcc_buf_byte(&sub,
 							 (unsigned char)
 								 m->body[q]);
 				}
@@ -1191,12 +1191,12 @@ static void expand_func_macro(struct buf *out, struct macro *m,
 				k++;
 				continue;
 			}
-			buf_byte(&sub, c);
+			brkcc_buf_byte(&sub, c);
 			k++;
 			after_paste = false;
 		}
 	}
-	buf_byte(&sub, 0);
+	brkcc_buf_byte(&sub, 0);
 	h2.m = m;
 	h2.next = hide;
 	expand_into(out, (char *)sub.data, &h2, depth + 1);
@@ -1272,10 +1272,10 @@ static void pp_next(struct pp_parser *p)
 		p->pos = i;
 		return;
 	}
-	if (starts_ident((unsigned char)s[i])) {
+	if (brkcc_starts_ident((unsigned char)s[i])) {
 		int st = i;
 
-		while (i < n && is_ident_char((unsigned char)s[i]))
+		while (i < n && brkcc_is_ident_char((unsigned char)s[i]))
 			i++;
 		p->tok.kind = PP_IDENT;
 		p->tok.s = s + st;
@@ -1290,7 +1290,7 @@ static void pp_next(struct pp_parser *p)
 		if (i < n && s[i] == '\\') {
 			i++;
 			if (i >= n)
-				fatal("bad character constant in #if");
+				brkcc_fatal("bad character constant in #if");
 			switch (s[i]) {
 			case 'n':
 				v = '\n';
@@ -1318,11 +1318,11 @@ static void pp_next(struct pp_parser *p)
 		} else if (i < n) {
 			v = (unsigned char)s[i++];
 		} else {
-			fatal("bad character constant in #if");
+			brkcc_fatal("bad character constant in #if");
 			v = 0;
 		}
 		if (i >= n || s[i] != '\'')
-			fatal("bad character constant in #if");
+			brkcc_fatal("bad character constant in #if");
 		i++;
 		p->tok.kind = PP_NUM;
 		p->tok.val = v;
@@ -1342,7 +1342,7 @@ static void pp_next(struct pp_parser *p)
 			return;
 		}
 	}
-	fatal("bad token in #if expression");
+	brkcc_fatal("bad token in #if expression");
 }
 
 static bool tok_op(const struct pp_tok *t, const char *op)
@@ -1371,7 +1371,7 @@ static bool pp_accept(struct pp_parser *p, const char *op)
 static void pp_expect(struct pp_parser *p, const char *op)
 {
 	if (!pp_accept(p, op))
-		fatal("expected '%s' in #if expression", op);
+		brkcc_fatal("expected '%s' in #if expression", op);
 }
 
 static long pp_eval_text(const char *text, int depth);
@@ -1394,8 +1394,8 @@ static long pp_primary(struct pp_parser *p, bool eval)
 			if (pp_accept(p, "("))
 				paren = true;
 			if (p->tok.kind != PP_IDENT)
-				fatal("expected identifier after defined");
-			name = xstrndup(p->tok.s, (size_t)p->tok.len);
+				brkcc_fatal("expected identifier after defined");
+			name = brkcc_xstrndup(p->tok.s, (size_t)p->tok.len);
 			v = (find_macro(name) || predefined_name(name)) ? 1 : 0;
 			free(name);
 			pp_next(p);
@@ -1404,7 +1404,7 @@ static long pp_primary(struct pp_parser *p, bool eval)
 			return eval ? v : 0;
 		}
 		{
-			char *name = xstrndup(p->tok.s, (size_t)p->tok.len);
+			char *name = brkcc_xstrndup(p->tok.s, (size_t)p->tok.len);
 			struct macro *m = find_macro(name);
 			long v = 0;
 
@@ -1427,7 +1427,7 @@ static long pp_primary(struct pp_parser *p, bool eval)
 		pp_expect(p, ")");
 		return v;
 	}
-	fatal("expected expression in #if");
+	brkcc_fatal("expected expression in #if");
 	return 0;
 }
 
@@ -1468,7 +1468,7 @@ static long pp_mul(struct pp_parser *p, bool eval)
 
 			if (eval) {
 				if (r == 0)
-					fatal("division by zero in #if");
+					brkcc_fatal("division by zero in #if");
 				v = v / r;
 			}
 		} else if (pp_accept(p, "%")) {
@@ -1476,7 +1476,7 @@ static long pp_mul(struct pp_parser *p, bool eval)
 
 			if (eval) {
 				if (r == 0)
-					fatal("division by zero in #if");
+					brkcc_fatal("division by zero in #if");
 				v = v % r;
 			}
 		} else {
@@ -1651,7 +1651,7 @@ static long pp_eval_text(const char *text, int depth)
 	struct pp_parser p;
 
 	if (depth > PP_MAX_EXPAND)
-		fatal("#if macro expansion too deep");
+		brkcc_fatal("#if macro expansion too deep");
 	p.src = text;
 	p.pos = 0;
 	p.depth = depth;
@@ -1660,7 +1660,7 @@ static long pp_eval_text(const char *text, int depth)
 		long v = pp_or(&p, true);
 
 		if (p.tok.kind != PP_EOF)
-			fatal("unexpected token in #if expression");
+			brkcc_fatal("unexpected token in #if expression");
 		return v;
 	}
 }
@@ -1669,7 +1669,7 @@ static long pp_eval_text(const char *text, int depth)
 
 static void push_cond(bool parent_active, bool active)
 {
-	struct cond *c = xcalloc(1, sizeof(*c));
+	struct cond *c = brkcc_xcalloc(1, sizeof(*c));
 
 	c->parent_active = parent_active;
 	c->active = active;
@@ -1682,8 +1682,8 @@ static int load_include(const char *name, bool quoted, const char *cur_dir,
 			char **text, int *len, char **resolved)
 {
 	if (name[0] == '/') {
-		if (try_read_file(name, text, len) == 0) {
-			*resolved = xstrdup(name);
+		if (brkcc_try_read_file(name, text, len) == 0) {
+			*resolved = brkcc_xstrdup(name);
 			return 0;
 		}
 		return -1;
@@ -1691,7 +1691,7 @@ static int load_include(const char *name, bool quoted, const char *cur_dir,
 	if (quoted) {
 		char *p = join_path(cur_dir, name);
 
-		if (try_read_file(p, text, len) == 0) {
+		if (brkcc_try_read_file(p, text, len) == 0) {
 			*resolved = p;
 			return 0;
 		}
@@ -1700,7 +1700,7 @@ static int load_include(const char *name, bool quoted, const char *cur_dir,
 	for (struct inc_path *ip = inc_paths; ip; ip = ip->next) {
 		char *p = join_path(ip->path, name);
 
-		if (try_read_file(p, text, len) == 0) {
+		if (brkcc_try_read_file(p, text, len) == 0) {
 			*resolved = p;
 			return 0;
 		}
@@ -1710,7 +1710,7 @@ static int load_include(const char *name, bool quoted, const char *cur_dir,
 }
 
 static void pp_process(const char *path, const char *src, int len,
-		       struct buf *out, struct cond *floor);
+		       struct brkcc_buf *out, struct cond *floor);
 
 /*
  * #line N ["file"].  The arguments are macro-expanded first.  Only the
@@ -1719,50 +1719,50 @@ static void pp_process(const char *path, const char *src, int len,
  */
 static void pp_line_directive(const char *path, int line_no, char *arg)
 {
-	struct buf eb;
+	struct brkcc_buf eb;
 	char *p;
 	char *end;
 	long n;
 	char *name = NULL;
 
-	buf_init(&eb);
+	brkcc_buf_init(&eb);
 	expand_into(&eb, arg, NULL, 0);
-	buf_byte(&eb, 0);
+	brkcc_buf_byte(&eb, 0);
 	p = (char *)eb.data;
 	while (*p == ' ' || *p == '\t')
 		p++;
 	if (*p < '0' || *p > '9')
-		fatal("%s:%d: bad #line directive", path, line_no);
+		brkcc_fatal("%s:%d: bad #line directive", path, line_no);
 	n = strtol(p, &end, 10);
 	if (end == p || n < 1 || n > 2147483647L)
-		fatal("%s:%d: bad #line directive", path, line_no);
+		brkcc_fatal("%s:%d: bad #line directive", path, line_no);
 	p = end;
 	while (*p == ' ' || *p == '\t')
 		p++;
 	if (*p == '"') {
-		struct buf fb;
+		struct brkcc_buf fb;
 
-		buf_init(&fb);
+		brkcc_buf_init(&fb);
 		p++;
 		while (*p && *p != '"') {
 			if (*p == '\\' && p[1]) {
 				p++;
 				if (*p != '\\' && *p != '"')
-					buf_byte(&fb, '\\');
+					brkcc_buf_byte(&fb, '\\');
 			}
-			buf_byte(&fb, (unsigned char)*p);
+			brkcc_buf_byte(&fb, (unsigned char)*p);
 			p++;
 		}
 		if (*p != '"')
-			fatal("%s:%d: bad #line directive", path, line_no);
+			brkcc_fatal("%s:%d: bad #line directive", path, line_no);
 		p++;
-		buf_byte(&fb, 0);
+		brkcc_buf_byte(&fb, 0);
 		name = (char *)fb.data;
 	}
 	while (*p == ' ' || *p == '\t')
 		p++;
 	if (*p != '\0')
-		fatal("%s:%d: bad #line directive", path, line_no);
+		brkcc_fatal("%s:%d: bad #line directive", path, line_no);
 
 	pp_line_delta = (int)(n - (line_no + 1));
 	if (name) {
@@ -1774,7 +1774,7 @@ static void pp_line_directive(const char *path, int line_no, char *arg)
 }
 
 static void pp_include(const char *path, int line_no, char *arg,
-		       struct buf *out)
+		       struct brkcc_buf *out)
 {
 	char *p = arg;
 	bool quoted;
@@ -1790,17 +1790,17 @@ static void pp_include(const char *path, int line_no, char *arg,
 		p++;
 	if (*p != '"' && *p != '<') {
 		/* the include specification may itself be a macro */
-		struct buf eb;
+		struct brkcc_buf eb;
 
-		buf_init(&eb);
+		brkcc_buf_init(&eb);
 		expand_into(&eb, arg, NULL, 0);
-		buf_byte(&eb, 0);
+		brkcc_buf_byte(&eb, 0);
 		p = (char *)eb.data;
 		while (*p == ' ' || *p == '\t')
 			p++;
 	}
 	if (*p != '"' && *p != '<')
-		fatal("%s:%d: malformed #include", path, line_no);
+		brkcc_fatal("%s:%d: malformed #include", path, line_no);
 	quoted = *p == '"';
 	close = quoted ? '"' : '>';
 	p++;
@@ -1808,13 +1808,13 @@ static void pp_include(const char *path, int line_no, char *arg,
 	while (*p && *p != close)
 		p++;
 	if (*p != close)
-		fatal("%s:%d: malformed #include", path, line_no);
+		brkcc_fatal("%s:%d: malformed #include", path, line_no);
 	*p = '\0';
 	cur_dir = path_dirname(path);
 	err = load_include(name, quoted, cur_dir, &text, &tlen, &resolved);
 	free(cur_dir);
 	if (err < 0)
-		fatal("%s:%d: cannot find include '%s'", path, line_no, name);
+		brkcc_fatal("%s:%d: cannot find include '%s'", path, line_no, name);
 	{
 		char *canon = canonical_path(resolved);
 
@@ -1827,7 +1827,7 @@ static void pp_include(const char *path, int line_no, char *arg,
 		free(canon);
 	}
 	if (++pp_include_depth > PP_MAX_INCLUDE)
-		fatal("%s:%d: include nesting too deep", path, line_no);
+		brkcc_fatal("%s:%d: include nesting too deep", path, line_no);
 	pp_process(resolved, text, tlen, out, conds);
 	pp_include_depth--;
 	free(resolved);
@@ -1835,7 +1835,7 @@ static void pp_include(const char *path, int line_no, char *arg,
 }
 
 static void pp_process(const char *path, const char *src, int len,
-		       struct buf *out, struct cond *floor)
+		       struct brkcc_buf *out, struct cond *floor)
 {
 	char *joined;
 	char *clean;
@@ -1872,7 +1872,7 @@ static void pp_process(const char *path, const char *src, int len,
 		had_nl = pos < clen;
 		if (had_nl)
 			pos++;
-		line = xstrndup(clean + start, (size_t)line_len);
+		line = brkcc_xstrndup(clean + start, (size_t)line_len);
 		p = line;
 		while (*p == ' ' || *p == '\t' || *p == '\r')
 			p++;
@@ -1886,7 +1886,7 @@ static void pp_process(const char *path, const char *src, int len,
 			while (*d == ' ' || *d == '\t')
 				d++;
 			name = d;
-			while (*d && is_ident_char((unsigned char)*d))
+			while (*d && brkcc_is_ident_char((unsigned char)*d))
 				d++;
 			name_len = (int)(d - name);
 			arg = d;
@@ -1907,11 +1907,11 @@ static void pp_process(const char *path, const char *src, int len,
 
 					while (*n == ' ' || *n == '\t')
 						n++;
-					if (!starts_ident((unsigned char)*n))
-						fatal("%s:%d: bad #define",
+					if (!brkcc_starts_ident((unsigned char)*n))
+						brkcc_fatal("%s:%d: bad #define",
 						      path, line_no);
 					ne = n;
-					while (is_ident_char(
+					while (brkcc_is_ident_char(
 						(unsigned char)*ne))
 						ne++;
 					if (*ne == '(') {
@@ -1942,34 +1942,34 @@ static void pp_process(const char *path, const char *src, int len,
 										q++;
 									if (*q !=
 									    ')')
-										fatal("%s:%d: bad macro parameter list",
+										brkcc_fatal("%s:%d: bad macro parameter list",
 										      path,
 										      line_no);
 									q++;
 									break;
 								}
-								if (!starts_ident((
+								if (!brkcc_starts_ident((
 									    unsigned char)*q))
-									fatal("%s:%d: bad macro parameter list",
+									brkcc_fatal("%s:%d: bad macro parameter list",
 									      path,
 									      line_no);
 								{
 									char *st =
 										q;
 
-									while (is_ident_char(
+									while (brkcc_is_ident_char(
 										(unsigned char)*q))
 										q++;
 									if (np ==
 									    cap) {
 										cap = cap ? cap * 2 :
 											    8;
-										params = xrealloc(
+										params = brkcc_xrealloc(
 											params,
 											(size_t)cap *
 												sizeof(*params));
 									}
-									params[np++] = xstrndup(
+									params[np++] = brkcc_xstrndup(
 										st,
 										(size_t)(q -
 											 st));
@@ -1985,7 +1985,7 @@ static void pp_process(const char *path, const char *src, int len,
 									q++;
 									break;
 								}
-								fatal("%s:%d: bad macro parameter list",
+								brkcc_fatal("%s:%d: bad macro parameter list",
 								      path,
 								      line_no);
 							}
@@ -1994,7 +1994,7 @@ static void pp_process(const char *path, const char *src, int len,
 						while (*body == ' ' ||
 						       *body == '\t')
 							body++;
-						mname = xstrndup(
+						mname = brkcc_xstrndup(
 							n, (size_t)(ne - n));
 						define_func_macro(mname, params,
 								  np, variadic,
@@ -2005,7 +2005,7 @@ static void pp_process(const char *path, const char *src, int len,
 						while (*body == ' ' ||
 						       *body == '\t')
 							body++;
-						mname = xstrndup(
+						mname = brkcc_xstrndup(
 							n, (size_t)(ne - n));
 						define_macro(mname, body);
 						free(mname);
@@ -2021,10 +2021,10 @@ static void pp_process(const char *path, const char *src, int len,
 					while (*n == ' ' || *n == '\t')
 						n++;
 					ne = n;
-					while (is_ident_char(
+					while (brkcc_is_ident_char(
 						(unsigned char)*ne))
 						ne++;
-					mname = xstrndup(n, (size_t)(ne - n));
+					mname = brkcc_xstrndup(n, (size_t)(ne - n));
 					undef_macro(mname);
 					free(mname);
 				}
@@ -2039,9 +2039,9 @@ static void pp_process(const char *path, const char *src, int len,
 				while (*n == ' ' || *n == '\t')
 					n++;
 				ne = n;
-				while (is_ident_char((unsigned char)*ne))
+				while (brkcc_is_ident_char((unsigned char)*ne))
 					ne++;
-				mname = xstrndup(n, (size_t)(ne - n));
+				mname = brkcc_xstrndup(n, (size_t)(ne - n));
 				val = find_macro(mname) != NULL ||
 				      predefined_name(mname);
 				free(mname);
@@ -2057,9 +2057,9 @@ static void pp_process(const char *path, const char *src, int len,
 				while (*n == ' ' || *n == '\t')
 					n++;
 				ne = n;
-				while (is_ident_char((unsigned char)*ne))
+				while (brkcc_is_ident_char((unsigned char)*ne))
 					ne++;
-				mname = xstrndup(n, (size_t)(ne - n));
+				mname = brkcc_xstrndup(n, (size_t)(ne - n));
 				val = find_macro(mname) == NULL &&
 				      !predefined_name(mname);
 				free(mname);
@@ -2071,10 +2071,10 @@ static void pp_process(const char *path, const char *src, int len,
 				push_cond(parent, parent && v != 0);
 			} else if (name_len == 4 && !strncmp(name, "elif", 4)) {
 				if (!conds || conds == floor)
-					fatal("%s:%d: unexpected #elif", path,
+					brkcc_fatal("%s:%d: unexpected #elif", path,
 					      line_no);
 				if (conds->seen_else)
-					fatal("%s:%d: #elif after #else", path,
+					brkcc_fatal("%s:%d: #elif after #else", path,
 					      line_no);
 				if (conds->parent_active && !conds->taken) {
 					long v = pp_eval_text(arg, 0);
@@ -2087,10 +2087,10 @@ static void pp_process(const char *path, const char *src, int len,
 				}
 			} else if (name_len == 4 && !strncmp(name, "else", 4)) {
 				if (!conds || conds == floor)
-					fatal("%s:%d: unexpected #else", path,
+					brkcc_fatal("%s:%d: unexpected #else", path,
 					      line_no);
 				if (conds->seen_else)
-					fatal("%s:%d: duplicate #else", path,
+					brkcc_fatal("%s:%d: duplicate #else", path,
 					      line_no);
 				conds->seen_else = true;
 				conds->active = conds->parent_active &&
@@ -2099,13 +2099,13 @@ static void pp_process(const char *path, const char *src, int len,
 			} else if (name_len == 5 &&
 				   !strncmp(name, "endif", 5)) {
 				if (!conds || conds == floor)
-					fatal("%s:%d: unexpected #endif", path,
+					brkcc_fatal("%s:%d: unexpected #endif", path,
 					      line_no);
 				conds = conds->prev;
 			} else if (name_len == 5 &&
 				   !strncmp(name, "error", 5)) {
 				if (pp_active())
-					fatal("%s:%d: #error %s", path, line_no,
+					brkcc_fatal("%s:%d: #error %s", path, line_no,
 					      arg);
 			} else if (name_len == 7 &&
 				   !strncmp(name, "warning", 7)) {
@@ -2145,12 +2145,12 @@ static void pp_process(const char *path, const char *src, int len,
 					pos++;
 				if (clen2 == 0 && pos >= clen)
 					break;
-				cont = xstrndup(clean + cstart,
+				cont = brkcc_xstrndup(clean + cstart,
 						(size_t)clen2);
 				{
 					size_t l1 = strlen(line);
 
-					line = xrealloc(line, l1 + clen2 + 2);
+					line = brkcc_xrealloc(line, l1 + clen2 + 2);
 					line[l1] = ' ';
 					memcpy(line + l1 + 1, cont, clen2);
 					line[l1 + 1 + clen2] = 0;
@@ -2160,14 +2160,14 @@ static void pp_process(const char *path, const char *src, int len,
 			}
 			pp_cur_line = line_no + pp_line_delta;
 			expand_into(out, line, NULL, 0);
-			buf_byte(out, '\n');
+			brkcc_buf_byte(out, '\n');
 		}
 		free(line);
 		line_no++;
 	}
 
 	if (conds != floor)
-		fatal("%s: unterminated conditional directive", path);
+		brkcc_fatal("%s: unterminated conditional directive", path);
 	free(pp_owned_display);
 	pp_cur_path = saved_path;
 	pp_display_file = saved_display;
@@ -2177,19 +2177,19 @@ static void pp_process(const char *path, const char *src, int len,
 	free(clean);
 }
 
-char *preprocess(const char *path, const char *src, int len, int *out_len)
+char *brkcc_preprocess(const char *path, const char *src, int len, int *out_len)
 {
-	struct buf out;
+	struct brkcc_buf out;
 
-	reset_pp_state();
-	buf_init(&out);
+	brkcc_reset_pp_state();
+	brkcc_buf_init(&out);
 	pp_process(path, src, len, &out, NULL);
 	*out_len = out.len;
-	buf_byte(&out, 0);
+	brkcc_buf_byte(&out, 0);
 	return (char *)out.data;
 }
 
-void reset_pp_state(void)
+void brkcc_reset_pp_state(void)
 {
 	pp_include_depth = 0;
 	pp_cur_path = NULL;
