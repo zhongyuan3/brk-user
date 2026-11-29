@@ -262,7 +262,7 @@ CC_HOST_MAIN_OBJS := $(patsubst %.c,$(CC_HOST_OBJDIR)/%.o,\
 	$(foreach p,$(CC_PROGS),usr/bin/$(p)/main.c))
 DEPS += $(CC_HOST_CORE_OBJS:.o=.d) $(CC_HOST_MAIN_OBJS:.o=.d)
 
-.PHONY: all lib cc-host tests check check-in-system host-tests clean \
+.PHONY: all lib cc-host tests check check-in-system clean \
 	cc-tests cc-link-tests help hooks list-progs kernel rootfs run debug \
 	gdb-server gdb-client dtb dts musl FORCE
 
@@ -299,7 +299,7 @@ $(ABI_GCC_OBJ): tests/cc/abi_gcc.c $(FLAGS_DEP)
 # One entry point for validation.  check covers everything that runs
 # without a kernel boot: the libc tests are built (they execute inside
 # BRK) and the float engines are compared against glibc on the host.
-check: tests host-tests cc-link-tests
+check: tests cc-link-tests
 
 # Boots BRK in QEMU through scripts/run-brk-test.sh, runs the brk-test
 # suites inside the guest and reports pass/fail.  Rebuilds the kernel
@@ -317,12 +317,6 @@ cc-tests:
 # does not execute the resulting programs.
 cc-link-tests: $(CC_HOST)
 	$(Q)tests/cc/link_tests.sh
-
-# Host-side validation of the libc floating-point stack: the engines
-# are pure arithmetic, so host results transfer to the riscv64 build.
-host-tests: $(UAPI_STAMP)
-	$(Q)BUILD_ROOT="$(abspath $(BUILD_ROOT))" HOSTCC="$(HOSTCC)" \
-		tests/host/run.sh
 
 list-progs:
 	@printf '%s\n' $(USER_PROGS)

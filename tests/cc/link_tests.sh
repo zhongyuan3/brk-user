@@ -39,7 +39,8 @@ fail() {
 }
 
 run_cc() {
-	"$CC" -ffreestanding -I"$root/build/include" -I"$root/usr/include" \
+	"$CC" -ffreestanding -I"$root/build/musl/include" \
+		-I"$root/build/include" -I"$root/usr/include" \
 		-I"$src_dir" "$@"
 }
 
