@@ -35,7 +35,7 @@ int test_tmpdir(char *buf, size_t size, const char *tag)
 
 	if (n < 0 || (size_t)n >= size)
 		return -1;
-	if (!mkdtemp(buf))
+	if (!mkdtemp(buf) || chmod(buf, 0755) != 0)
 		return -1;
 	return 0;
 }
