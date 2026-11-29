@@ -4,6 +4,7 @@
 #include <errno.h>
 #include <signal.h>
 #include <stdio.h>
+#include <string.h>
 #include <stdlib.h>
 #include <sys/wait.h>
 #include <time.h>
@@ -27,11 +28,12 @@ static void sleep_ms(long ms)
 
 static int install_handler(int sig, unsigned long flags)
 {
-	struct sigaction sa = {
-		.sa_handler = on_signal,
-		.sa_mask = 0,
-		.sa_flags = flags,
-	};
+	struct sigaction sa;
+
+	memset(&sa, 0, sizeof(sa));
+	sa.sa_handler = on_signal;
+	sigemptyset(&sa.sa_mask);
+	sa.sa_flags = (int)flags;
 
 	return sigaction(sig, &sa, NULL);
 }
@@ -52,12 +54,14 @@ static int case_handler(struct test_ctx *ctx)
 
 static int case_mask(struct test_ctx *ctx)
 {
-	sigset_t set = (sigset_t)1 << SIGUSR1;
+	sigset_t set;
 	sigset_t old;
 	sigset_t pending;
 	int sig = 0;
 
 	(void)ctx;
+	sigemptyset(&set);
+	sigaddset(&set, SIGUSR1);
 	caught = 0;
 	if (install_handler(SIGUSR1, 0) != 0)
 		return test_fail_msg("signal: sigaction failed: %d", errno);
@@ -67,11 +71,11 @@ static int case_mask(struct test_ctx *ctx)
 		return test_fail_msg("signal: kill failed: %d", errno);
 	if (caught != 0)
 		return test_fail_msg("signal: blocked signal was delivered");
-	if (sigpending(&pending) != 0 || !(pending & set))
+	if (sigpending(&pending) != 0 || !sigismember(&pending, SIGUSR1))
 		return test_fail_msg("signal: SIGUSR1 is not pending");
 	if (sigwait(&set, &sig) != 0 || sig != SIGUSR1)
 		return test_fail_msg("signal: sigwait returned %d", sig);
-	if (sigpending(&pending) != 0 || (pending & set))
+	if (sigpending(&pending) != 0 || sigismember(&pending, SIGUSR1))
 		return test_fail_msg("signal: sigwait left signal pending");
 	if (sigprocmask(SIG_SETMASK, &old, NULL) != 0)
 		return test_fail_msg("signal: sigprocmask restore failed");
@@ -80,12 +84,16 @@ static int case_mask(struct test_ctx *ctx)
 
 static int case_suspend(struct test_ctx *ctx)
 {
-	sigset_t block = (sigset_t)1 << SIGUSR1;
-	sigset_t empty = 0;
+	sigset_t block;
+	sigset_t empty;
 	sigset_t old;
 	pid_t pid;
+	pid_t parent = getpid();
 
 	(void)ctx;
+	sigemptyset(&block);
+	sigaddset(&block, SIGUSR1);
+	sigemptyset(&empty);
 	caught = 0;
 	if (install_handler(SIGUSR1, 0) != 0)
 		return test_fail_msg("signal: sigaction failed: %d", errno);
@@ -97,7 +105,7 @@ static int case_suspend(struct test_ctx *ctx)
 		return test_fail_msg("signal: fork failed: %d", errno);
 	if (pid == 0) {
 		sleep_ms(20);
-		_exit(kill(getppid(), SIGUSR1) == 0 ? 0 : 1);
+		_exit(kill(parent, SIGUSR1) == 0 ? 0 : 1);
 	}
 
 	errno = 0;
@@ -121,6 +129,7 @@ static int case_interrupt(struct test_ctx *ctx)
 	struct timespec req = { .tv_sec = 1, .tv_nsec = 0 };
 	struct timespec rem = { 0, 0 };
 	pid_t pid;
+	pid_t parent = getpid();
 
 	(void)ctx;
 	caught = 0;
@@ -132,7 +141,7 @@ static int case_interrupt(struct test_ctx *ctx)
 		return test_fail_msg("signal: fork failed: %d", errno);
 	if (pid == 0) {
 		sleep_ms(20);
-		_exit(kill(getppid(), SIGUSR1) == 0 ? 0 : 1);
+		_exit(kill(parent, SIGUSR1) == 0 ? 0 : 1);
 	}
 
 	errno = 0;
@@ -156,6 +165,7 @@ static int case_read_eintr(struct test_ctx *ctx)
 	int pipefd[2];
 	char c = 0;
 	pid_t pid;
+	pid_t parent = getpid();
 
 	(void)ctx;
 	if (pipe(pipefd) != 0)
@@ -169,7 +179,7 @@ static int case_read_eintr(struct test_ctx *ctx)
 	if (pid == 0) {
 		close(pipefd[0]);
 		sleep_ms(20);
-		if (kill(getppid(), SIGUSR1) != 0)
+		if (kill(parent, SIGUSR1) != 0)
 			_exit(1);
 		sleep_ms(20);
 		_exit(write(pipefd[1], "x", 1) == 1 ? 0 : 2);

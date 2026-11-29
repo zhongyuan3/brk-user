@@ -186,9 +186,6 @@ USER_SINGLE_SRCS := $(sort $(foreach d,$(CMD_DIRS),$(wildcard $(d)/*.c)))
 USER_SINGLE_PROGS := $(basename $(notdir $(USER_SINGLE_SRCS)))
 USER_DIRS := $(sort $(foreach d,$(CMD_DIRS),\
 	$(patsubst %/,%,$(wildcard $(d)/*/))))
-# brk-test still exercises the removed BRK-private ABI.  Keep it out of
-# the default image until its suites are ported to Linux syscalls.
-USER_DIRS := $(filter-out usr/bin/brk-test,$(USER_DIRS))
 USER_DIR_PROGS := $(notdir $(USER_DIRS))
 USER_DIR_SRCS := $(sort $(foreach d,$(USER_DIRS),\
 	$(shell find $(d) -name '*.c' -print)))

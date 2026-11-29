@@ -2,6 +2,7 @@
 #include "../util.h"
 
 #include <errno.h>
+#include <libcmdfw.h>
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>

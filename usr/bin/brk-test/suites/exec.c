@@ -24,9 +24,9 @@
 #define CODE_OFF 0x1000
 #define PIE_CODE_OFF 0x2000
 
-/* exit(42) via the raw ABI: li a7,SYS_EXIT(41); li a0,42; ecall */
+/* exit(42) via the raw ABI: li a7,__NR_exit(93); li a0,42; ecall */
 static const unsigned char exit42_code[] = {
-	0x93, 0x08, 0x90, 0x02,
+	0x93, 0x08, 0xd0, 0x05,
 	0x13, 0x05, 0xa0, 0x02,
 	0x73, 0x00, 0x00, 0x00,
 };
@@ -34,7 +34,7 @@ static const unsigned char exit42_code[] = {
 /*
  * Base-relative probe: auipc a5,0          a5 = runtime pc
  *   ld a6,0x60(a5)                        a6 = slot = base + addend
- *   li a7,41                              exit syscall number
+ *   li a7,93                              exit syscall number
  *   lui a4,0x20                           a4 = link-time 0x20000
  *   sub a0,a6,a5  ; add a0,a0,a4          a0 = addend (base cancels)
  *   ecall
@@ -44,7 +44,7 @@ static const unsigned char exit42_code[] = {
 static const unsigned char pie_probe_code[] = {
 	0x97, 0x07, 0x00, 0x00,
 	0x03, 0x88, 0x07, 0x06,
-	0x93, 0x08, 0x90, 0x02,
+	0x93, 0x08, 0xd0, 0x05,
 	0x37, 0x07, 0x02, 0x00,
 	0x33, 0x05, 0xf8, 0x40,
 	0x33, 0x05, 0xe5, 0x00,

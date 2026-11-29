@@ -4,6 +4,10 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <mqueue.h>
+
+#ifndef MQ_PRIO_MAX
+#define MQ_PRIO_MAX 32768
+#endif
 #include <poll.h>
 #include <stdio.h>
 #include <string.h>
@@ -353,7 +357,7 @@ static int case_invalid(struct test_ctx *ctx)
 	mqd_t mq;
 
 	(void)ctx;
-	if (mq_open("bad", O_RDWR) >= 0 || errno != EINVAL)
+	if (mq_open("bad/name", O_RDWR) >= 0 || errno != EINVAL)
 		return test_fail_msg("mqueue: invalid name accepted");
 
 	mq_name(name, sizeof(name), "invalid");
