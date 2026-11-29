@@ -43,11 +43,12 @@ cd "$BUILD"
 	--prefix="$PREFIX" \
 	--target=riscv64 \
 	--disable-shared \
-	CROSS_COMPILE="$CROSS_PREFIX"
+	CROSS_COMPILE="$CROSS_PREFIX" \
+	CFLAGS="-march=rv64gc -mabi=lp64d -fno-pic -fno-pie"
 # Pin the target ISA.  The Linux cross compiler's default -march can
 # include extensions (notably Zcb) that QEMU's rv64gc CPU does not
 # implement; musl's objects must stay within the baseline.
-make -j"$(nproc)" CFLAGS="-march=rv64gc -mabi=lp64d"
+make -j"$(nproc)"
 make install
 
 # The on-target brk-cc links programs by looking for a start symbol in

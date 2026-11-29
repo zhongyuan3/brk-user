@@ -60,8 +60,17 @@ static void link_define(struct brkcc_sym *s)
 
 	if (!s->defined || s->is_static)
 		return;
-	if (link_find(s->name))
+	l = link_find(s->name);
+	if (l) {
+		/* A strong definition supersedes a weak one. */
+		if (s->is_weak && !l->sym->is_weak)
+			return;
+		if (!s->is_weak && l->sym->is_weak) {
+			l->sym = s;
+			return;
+		}
 		brkcc_fatal("duplicate symbol '%s'", s->name);
+	}
 	l = brkcc_xcalloc(1, sizeof(*l));
 	l->name = brkcc_xstrdup(s->name);
 	l->sym = s;
@@ -73,13 +82,22 @@ static unsigned long resolve_sym(struct brkcc_sym *s)
 {
 	struct link_sym *l;
 
+	if (s->defined && s->is_weak) {
+		l = link_find(s->name);
+		if (l && l->sym != s)
+			return l->sym->addr;
+	}
 	if (s->defined)
 		return s->addr;
 	if (s->is_static)
 		brkcc_fatal("undefined static symbol '%s'", s->name);
 	l = link_find(s->name);
-	if (!l)
+	if (!l) {
+		/* ELF weak references resolve to zero at static link time. */
+		if (s->is_weak)
+			return 0;
 		brkcc_fatal("undefined symbol '%s'", s->name);
+	}
 	return l->sym->addr;
 }
 
@@ -905,8 +923,8 @@ static bool global_defined(const char *name)
 		struct brkcc_sym *s;
 
 		for (s = u->syms; s; s = s->next) {
-			if (s->defined && !s->is_static && s->name &&
-			    !strcmp(s->name, name))
+			if (s->defined && !s->is_static && !s->is_weak &&
+			    s->name && !strcmp(s->name, name))
 				return true;
 		}
 	}

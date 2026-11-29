@@ -35,6 +35,7 @@
 
 #define STB_LOCAL 0
 #define STB_GLOBAL 1
+#define STB_WEAK 2
 #define STT_NOTYPE 0
 #define STT_OBJECT 1
 #define STT_FUNC 2
@@ -940,13 +941,15 @@ struct brkcc_unit *brkcc_read_elf_object(const char *path, const unsigned char *
 			if (!memchr(name, '\0', (size_t)(strsz - nameoff)))
 				brkcc_fatal("unterminated symbol name in ELF object '%s'",
 				      path);
-			if (bind != STB_LOCAL && bind != STB_GLOBAL)
+			if (bind != STB_LOCAL && bind != STB_GLOBAL &&
+			    bind != STB_WEAK)
 				brkcc_fatal("unsupported symbol binding for '%s' in '%s'",
 				      name, path);
 
 			s = brkcc_xcalloc(1, sizeof(*s));
 			s->name = brkcc_xstrdup(name);
 			s->is_static = bind == STB_LOCAL;
+			s->is_weak = bind == STB_WEAK;
 			if (shndx == SHN_UNDEF) {
 				s->defined = false;
 				s->sec = type == STT_FUNC ? BRKCC_SEC_TEXT : BRKCC_SEC_DATA;

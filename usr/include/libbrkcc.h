@@ -305,6 +305,7 @@ struct brkcc_sym {
 	int align;
 	bool defined;
 	bool is_static;
+	bool is_weak;
 	unsigned long addr;
 	unsigned char *init;
 	struct brkcc_data_reloc *drel;
