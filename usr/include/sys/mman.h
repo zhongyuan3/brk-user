@@ -33,4 +33,7 @@ int munlock(const void *addr, size_t length);
 int mlockall(int flags);
 int munlockall(void);
 
+int shm_open(const char *name, int oflag, mode_t mode);
+int shm_unlink(const char *name);
+
 #endif

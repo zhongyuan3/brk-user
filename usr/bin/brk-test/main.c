@@ -13,6 +13,7 @@ extern const struct test_suite brktest_net_suite;
 extern const struct test_suite brktest_errno_suite;
 extern const struct test_suite brktest_file_suite;
 extern const struct test_suite brktest_io_suite;
+extern const struct test_suite brktest_ipc_suite;
 extern const struct test_suite brktest_memory_suite;
 extern const struct test_suite brktest_time_suite;
 extern const struct test_suite brktest_sys_suite;
@@ -31,7 +32,7 @@ extern const struct test_suite brktest_stress_mixed_suite;
 static const struct test_suite *const suites[] = {
 	&brktest_process_suite, &brktest_signal_suite, &brktest_fsmeta_suite,
 	&brktest_creds_suite, &brktest_net_suite, &brktest_errno_suite,
-	&brktest_file_suite, &brktest_io_suite,
+	&brktest_file_suite, &brktest_io_suite, &brktest_ipc_suite,
 	&brktest_memory_suite,
 	&brktest_time_suite,	&brktest_sys_suite, &brktest_dev_suite,
 	&brktest_exec_suite,	&brktest_env_suite,
@@ -54,6 +55,7 @@ static void usage(const char *prog)
 		"  errno    invalid arguments, bad fds and faulting pointers\n"
 		"  file     regular file I/O, flags and directories\n"
 		"  io       pipes, vectors, poll/select and SIGPIPE\n"
+		"  ipc      POSIX shared memory objects\n"
 		"  memory   malloc, mmap, mprotect and copy-on-write\n"
 		"  time     POSIX clocks, sleeps and wall-clock changes\n"
 		"  sys      process identity, uname, rusage and /proc\n"

@@ -85,6 +85,7 @@ dd if=/dev/zero of="$IMG" bs=$BLOCK_SIZE count=$BLOCK_COUNT status=none
 rm -rf "$ROOTFS_TREE"
 mkdir -p "$ROOTFS_TREE"/{bin,sbin,etc,home,root,tmp,boot,dev,proc,sys}
 mkdir -p "$ROOTFS_TREE"/run/lock
+mkdir -p "$ROOTFS_TREE"/run/shm
 mkdir -p "$ROOTFS_TREE"/{mnt,media,opt,srv,lib,lib64}
 mkdir -p "$ROOTFS_TREE"/usr/{bin,sbin,lib,include,share}
 mkdir -p "$ROOTFS_TREE"/usr/local/{bin,sbin,lib,include,share}
@@ -92,7 +93,7 @@ mkdir -p "$ROOTFS_TREE"/usr/share/doc/brk
 mkdir -p "$ROOTFS_TREE"/var/{log,tmp,spool,cache,lib}
 
 # FHS: world-writable scratch directories with the sticky bit.
-chmod 1777 "$ROOTFS_TREE/tmp" "$ROOTFS_TREE/var/tmp"
+chmod 1777 "$ROOTFS_TREE/tmp" "$ROOTFS_TREE/var/tmp" "$ROOTFS_TREE/run/shm"
 
 for d in bin sbin etc home root tmp boot dev proc sys run mnt media opt srv \
 	 lib lib64 usr var; do
