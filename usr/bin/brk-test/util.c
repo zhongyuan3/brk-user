@@ -2,6 +2,7 @@
 
 #include <stdarg.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -30,12 +31,11 @@ int test_skip(const char *fmt, ...)
 
 int test_tmpdir(char *buf, size_t size, const char *tag)
 {
-	int n = snprintf(buf, size, "/tmp/brk-test_%s_%ld", tag, (long)getpid());
+	int n = snprintf(buf, size, "/tmp/brk-test_%s_XXXXXX", tag);
 
 	if (n < 0 || (size_t)n >= size)
 		return -1;
-	(void)rmdir(buf);
-	if (mkdir(buf, 0755) != 0)
+	if (!mkdtemp(buf))
 		return -1;
 	return 0;
 }
