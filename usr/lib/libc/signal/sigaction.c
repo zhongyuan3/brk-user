@@ -57,7 +57,7 @@ int sigaction(int signum, const struct sigaction *act, struct sigaction *oldact)
 		}
 	}
 
-	if (syscall(SYS_SET_SIGNAL, signum, pass, oldact ? &kold : NULL) != 0)
+	if (syscall(SYS_SET_SIGACT, signum, pass, oldact ? &kold : NULL) != 0)
 		return -1;
 
 	if (oldact)
@@ -72,5 +72,5 @@ int sigprocmask(int how, const sigset_t *set, sigset_t *oldset)
 
 int sigreturn(void)
 {
-	return syscall(SYS_RESTORE_CONTEXT);
+	return syscall(SYS_RESTORE_CTX);
 }

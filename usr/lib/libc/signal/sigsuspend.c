@@ -20,7 +20,7 @@ int sigsuspend(const sigset_t *mask)
 	if (sigprocmask(SIG_SETMASK, NULL, &old) != 0)
 		return -1;
 
-	if (syscall(SYS_WAIT_SIGNAL, mask, NULL, NULL, SIG_WAIT_SETMASK) != -1 ||
+	if (syscall(SYS_WAIT_SIG, mask, NULL, NULL, SIG_WAIT_SETMASK) != -1 ||
 	    errno != EINTR)
 		return -1;
 

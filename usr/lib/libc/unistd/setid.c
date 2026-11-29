@@ -25,8 +25,8 @@ int setuid(uid_t uid)
 	if (e == 0) {
 		if (syscall(SYS_SET_UID_REAL, uid))
 			return -1;
-		(void)syscall(SYS_SET_UID_EFFECTIVE, uid);
-		(void)syscall(SYS_SET_UID_SAVED, uid);
+		(void)syscall(SYS_SET_UID_EFF, uid);
+		(void)syscall(SYS_SET_UID_SAV, uid);
 		return 0;
 	}
 
@@ -34,7 +34,7 @@ int setuid(uid_t uid)
 		errno = EPERM;
 		return -1;
 	}
-	return syscall(SYS_SET_UID_EFFECTIVE, uid);
+	return syscall(SYS_SET_UID_EFF, uid);
 }
 
 int setgid(gid_t gid)
@@ -47,8 +47,8 @@ int setgid(gid_t gid)
 	if (e == 0) {
 		if (syscall(SYS_SET_GID_REAL, gid))
 			return -1;
-		(void)syscall(SYS_SET_GID_EFFECTIVE, gid);
-		(void)syscall(SYS_SET_GID_SAVED, gid);
+		(void)syscall(SYS_SET_GID_EFF, gid);
+		(void)syscall(SYS_SET_GID_SAV, gid);
 		return 0;
 	}
 
@@ -56,7 +56,7 @@ int setgid(gid_t gid)
 		errno = EPERM;
 		return -1;
 	}
-	return syscall(SYS_SET_GID_EFFECTIVE, gid);
+	return syscall(SYS_SET_GID_EFF, gid);
 }
 
 int setreuid(uid_t ruid, uid_t euid)
@@ -79,7 +79,7 @@ int setreuid(uid_t ruid, uid_t euid)
 
 	if (ruid != (uid_t)-1 && syscall(SYS_SET_UID_REAL, ruid))
 		return -1;
-	if (euid != (uid_t)-1 && syscall(SYS_SET_UID_EFFECTIVE, euid))
+	if (euid != (uid_t)-1 && syscall(SYS_SET_UID_EFF, euid))
 		return -1;
 	return 0;
 }
@@ -104,7 +104,7 @@ int setregid(gid_t rgid, gid_t egid)
 
 	if (rgid != (gid_t)-1 && syscall(SYS_SET_GID_REAL, rgid))
 		return -1;
-	if (egid != (gid_t)-1 && syscall(SYS_SET_GID_EFFECTIVE, egid))
+	if (egid != (gid_t)-1 && syscall(SYS_SET_GID_EFF, egid))
 		return -1;
 	return 0;
 }
@@ -133,9 +133,9 @@ int setresuid(uid_t ruid, uid_t euid, uid_t suid)
 
 	if (ruid != (uid_t)-1 && syscall(SYS_SET_UID_REAL, ruid))
 		return -1;
-	if (euid != (uid_t)-1 && syscall(SYS_SET_UID_EFFECTIVE, euid))
+	if (euid != (uid_t)-1 && syscall(SYS_SET_UID_EFF, euid))
 		return -1;
-	if (suid != (uid_t)-1 && syscall(SYS_SET_UID_SAVED, suid))
+	if (suid != (uid_t)-1 && syscall(SYS_SET_UID_SAV, suid))
 		return -1;
 	return 0;
 }
@@ -164,9 +164,9 @@ int setresgid(gid_t rgid, gid_t egid, gid_t sgid)
 
 	if (rgid != (gid_t)-1 && syscall(SYS_SET_GID_REAL, rgid))
 		return -1;
-	if (egid != (gid_t)-1 && syscall(SYS_SET_GID_EFFECTIVE, egid))
+	if (egid != (gid_t)-1 && syscall(SYS_SET_GID_EFF, egid))
 		return -1;
-	if (sgid != (gid_t)-1 && syscall(SYS_SET_GID_SAVED, sgid))
+	if (sgid != (gid_t)-1 && syscall(SYS_SET_GID_SAV, sgid))
 		return -1;
 	return 0;
 }

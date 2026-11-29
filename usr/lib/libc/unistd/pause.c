@@ -17,7 +17,7 @@ int pause(void)
 	if (sigprocmask(SIG_SETMASK, NULL, &mask) != 0)
 		return -1;
 
-	if (syscall(SYS_WAIT_SIGNAL, &mask, NULL, NULL, SIG_WAIT_SETMASK) != -1 ||
+	if (syscall(SYS_WAIT_SIG, &mask, NULL, NULL, SIG_WAIT_SETMASK) != -1 ||
 	    errno != EINTR)
 		return -1;
 
