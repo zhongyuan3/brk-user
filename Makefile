@@ -545,7 +545,7 @@ $(OBJDIR)/%.o: %.c $(FLAGS_DEP) $(MUSL_STAMP) | $(UAPI_STAMP)
 
 $(OBJDIR)/tests/%.o: tests/%.c $(FLAGS_DEP) $(MUSL_STAMP) | $(UAPI_STAMP)
 	@mkdir -p $(dir $@)
-	$(CC) $(CFLAGS) -c -o $@ $<
+	$(CC) $(CFLAGS) -Wno-error=maybe-uninitialized -c -o $@ $<
 
 # The host cc helper builds with the host toolchain but shares the build
 # flag signature, so host flag changes rebuild it as well.

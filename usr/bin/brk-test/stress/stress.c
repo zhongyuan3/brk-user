@@ -320,7 +320,7 @@ static int case_net_churn(struct test_ctx *ctx)
 		struct sockaddr_in sa = {
 			.sin_family = AF_INET,
 			.sin_port = 0,
-			.sin_addr.s_addr = INADDR_LOOPBACK,
+			.sin_addr.s_addr = htonl(INADDR_LOOPBACK),
 		};
 		socklen_t alen = sizeof(sa);
 		pid_t pid;
