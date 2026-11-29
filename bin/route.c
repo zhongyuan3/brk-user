@@ -60,7 +60,7 @@ int main(int argc, char *argv[])
 	set_inet_addr(&rt.rt_genmask, mask_addr.s_addr);
 	set_inet_addr(&rt.rt_gateway, gw_addr.s_addr);
 	rt.rt_flags = RTF_UP | RTF_GATEWAY;
-	strncpy(rt.rt_dev, ifname, IFNAMSIZ - 1);
+	rt.rt_dev = (char *)ifname;
 
 	err = ioctl(fd, add ? SIOCADDRT : SIOCDELRT, &rt);
 	if (err != 0)

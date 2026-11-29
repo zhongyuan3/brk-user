@@ -936,13 +936,13 @@ void brkcc_set_hosted_mode(bool hosted)
 static int builtin_syscall(const char *name)
 {
 	if (!strcmp(name, "write"))
-		return SYS_WRITE;
+		return __NR_write;
 	if (!strcmp(name, "read"))
-		return SYS_READ;
+		return __NR_read;
 	if (!strcmp(name, "close"))
-		return SYS_CLOSE;
+		return __NR_close;
 	if (!strcmp(name, "open"))
-		return SYS_OPEN;
+		return __NR_openat;
 	return -1;
 }
 
@@ -1017,7 +1017,7 @@ static void gen_call(struct brkcc_node *n)
 		brkcc_i_li(BRKCC_A0, 1);
 		brkcc_i_mv(BRKCC_A1, BRKCC_SP);
 		brkcc_i_li(BRKCC_A2, 1);
-		brkcc_i_li(17, SYS_WRITE); /* a7 = SYS_WRITE */
+		brkcc_i_li(17, __NR_write); /* a7 = __NR_write */
 		brkcc_i_ecall();
 		brkcc_i_addi(BRKCC_SP, BRKCC_SP, 16);
 		return;
@@ -1036,7 +1036,7 @@ static void gen_call(struct brkcc_node *n)
 			gen_expr(n->args[0]);
 		else
 			brkcc_i_li(BRKCC_A0, 0);
-		brkcc_i_li(17, SYS_EXIT); /* a7 = SYS_EXIT */
+		brkcc_i_li(17, __NR_exit); /* a7 = __NR_exit */
 		brkcc_i_ecall();
 		brkcc_emit32(brkcc_enc_j(0x6f, BRKCC_X0, 0));
 		return;
@@ -1212,7 +1212,7 @@ static void gen_call(struct brkcc_node *n)
 		load_s1(BRKCC_T2, indirect_slot * 8);
 
 	brkcc_i_mv(BRKCC_SP, BRKCC_S1);
-	if (sysno == SYS_OPEN) {
+	if (sysno == __NR_openat) {
 		if (n->nargs == 2) {
 			brkcc_i_li(BRKCC_A0 + 3, 0);
 			brkcc_i_mv(BRKCC_A2, BRKCC_A1);
@@ -2304,7 +2304,7 @@ void brkcc_gen_runtime(void)
 	brkcc_i_li(BRKCC_A0, 1);
 	brkcc_i_mv(BRKCC_A1, BRKCC_T0);
 	brkcc_i_mv(BRKCC_A2, BRKCC_T1);
-	brkcc_i_li(17, SYS_WRITE);
+	brkcc_i_li(17, __NR_write);
 	brkcc_i_ecall();
 	/* write(1, "\n", 1) */
 	brkcc_i_addi(BRKCC_SP, BRKCC_SP, -16);
@@ -2313,7 +2313,7 @@ void brkcc_gen_runtime(void)
 	brkcc_i_li(BRKCC_A0, 1);
 	brkcc_i_mv(BRKCC_A1, BRKCC_SP);
 	brkcc_i_li(BRKCC_A2, 1);
-	brkcc_i_li(17, SYS_WRITE);
+	brkcc_i_li(17, __NR_write);
 	brkcc_i_ecall();
 	brkcc_i_addi(BRKCC_SP, BRKCC_SP, 16);
 	brkcc_i_li(BRKCC_A0, 0);
@@ -2374,7 +2374,7 @@ void brkcc_gen_start(struct brkcc_sym *main_sym)
 	start_sym->defined = true;
 	start_sym->offset = brkcc_code.len;
 	brkcc_i_call_sym(main_sym);
-	brkcc_i_li(17, SYS_EXIT);
+	brkcc_i_li(17, __NR_exit);
 	brkcc_i_ecall();
 	brkcc_emit32(brkcc_enc_j(0x6f, BRKCC_X0, 0));
 }

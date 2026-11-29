@@ -63,7 +63,8 @@ fi
 make -C "$USER_ROOT" KERNEL_ROOT="$KERNEL_ROOT" BUILD_ROOT="$BUILD_ROOT" \
 	BUILD="$BUILD" \
 	${CROSS_COMPILE:+CROSS_COMPILE="$CROSS_COMPILE"} \
-	${LIBGCC:+LIBGCC="$LIBGCC"} all tests
+	${MUSL_CROSS_COMPILE:+MUSL_CROSS_COMPILE="$MUSL_CROSS_COMPILE"} \
+	${LIBGCC:+LIBGCC="$LIBGCC"} all
 
 if [[ ! -x $BIN_DIR/init ]]; then
 	echo "${0##*/}: userland binaries not found under $BIN_DIR" >&2
@@ -114,6 +115,9 @@ install_cmds()
 		elif [[ ! -d $entry ]]; then
 			continue
 		fi
+		# A source directory may be deliberately absent from the default
+		# build (currently brk-test while its suites are ported).
+		[[ -x $BIN_DIR/$name ]] || continue
 		"$BRKFS" cp --parents "$BIN_DIR/$name" "$2/$name" "$IMG"
 	done
 }
@@ -170,33 +174,21 @@ if [[ -d $VARIANT_ROOT/tests/libc ]]; then
 	done
 fi
 
-# Dynamic-linking artifacts: /lib/ld-brk.so is the PT_INTERP target
-# every PIE executable names, /lib/libhello.so backs the in-system
-# loader smoke test (dynhello rides along in /home/tests/libc).
-if [[ -f $VARIANT_ROOT/ld-brk.so ]]; then
-	"$BRKFS" cp --parents "$VARIANT_ROOT/ld-brk.so" "/lib/ld-brk.so" "$IMG"
-fi
-if [[ -f $VARIANT_ROOT/libhello.so ]]; then
-	"$BRKFS" cp --parents "$VARIANT_ROOT/libhello.so" "/lib/libhello.so" "$IMG"
-fi
-if [[ -f $VARIANT_ROOT/libplug.so ]]; then
-	"$BRKFS" cp --parents "$VARIANT_ROOT/libplug.so" "/lib/libplug.so" "$IMG"
-fi
-if [[ -f $VARIANT_ROOT/libc.so ]]; then
-	"$BRKFS" cp --parents "$VARIANT_ROOT/libc.so" "/lib/libc.so" "$IMG"
-fi
-if [[ -f $VARIANT_ROOT/libdyn.so ]]; then
-	"$BRKFS" cp --parents "$VARIANT_ROOT/libdyn.so" "/lib/libdyn.so" "$IMG"
-fi
-
-# On-target toolchain: install the full libc header tree plus the kernel
-# UAPI headers it derives its ABI types from.
-if [[ -d $USER_ROOT/usr/include ]]; then
-	"$BRKFS" cp -r --parents "$USER_ROOT/usr/include" "/usr/include" "$IMG"
-fi
+# On-target toolchain: install musl's complete header tree, then the
+# BRK-specific headers (brk/*, libcmdfw.h, libbrkcc.h) that are not part
+# of musl.  The kernel UAPI headers provide <uapi/...> for the few
+# BRK-specific structures.
+rm -rf "$ROOTFS_TREE/usr/include"
+mkdir -p "$ROOTFS_TREE/usr/include"
+cp -a "$BUILD_ROOT/musl/include/." "$ROOTFS_TREE/usr/include/"
+mkdir -p "$ROOTFS_TREE/usr/include/brk"
+cp "$USER_ROOT/usr/include/brk/"*.h "$ROOTFS_TREE/usr/include/brk/"
+cp "$USER_ROOT/usr/include/libcmdfw.h" "$ROOTFS_TREE/usr/include/"
+cp "$USER_ROOT/usr/include/libbrkcc.h" "$ROOTFS_TREE/usr/include/"
 if [[ -d $BUILD_ROOT/include/uapi ]]; then
-	"$BRKFS" cp -r --parents "$BUILD_ROOT/include/uapi" "/usr/include/uapi" "$IMG"
+	cp -a "$BUILD_ROOT/include/uapi" "$ROOTFS_TREE/usr/include/uapi"
 fi
+"$BRKFS" cp -r --parents "$ROOTFS_TREE/usr/include" "/usr/include" "$IMG"
 
 # Install stripped static archives so the on-target cc can link hosted
 # programs (the default) with libc and libgcc.  Debug information is useless
@@ -218,21 +210,14 @@ install_static_lib()
 	"$BRKFS" cp --parents "$ROOTFS_TREE/$name" "$dest" "$IMG"
 }
 
-install_static_lib "$VARIANT_ROOT/libc.a" "/usr/lib/libc.a"
+install_static_lib "$BUILD_ROOT/musl/lib/libc-brk.a" "/usr/lib/libc.a"
 install_static_lib "$VARIANT_ROOT/libcmdfw.a" "/usr/lib/libcmdfw.a"
 
 LIBGCC_A=
-if [[ -n ${CROSS_COMPILE:-} ]]; then
-	LIBGCC_A=$("${CROSS_COMPILE}gcc" -march=rv64gc -mabi=lp64d \
+MUSL_CROSS_COMPILE=${MUSL_CROSS_COMPILE:-riscv64-linux-gnu-}
+if command -v "${MUSL_CROSS_COMPILE}gcc" >/dev/null 2>&1; then
+	LIBGCC_A=$("${MUSL_CROSS_COMPILE}gcc" -march=rv64gc -mabi=lp64d \
 		-print-file-name=libgcc.a 2>/dev/null || true)
-else
-	for gcc in riscv64-unknown-elf-gcc riscv64-elf-gcc riscv64-none-elf-gcc; do
-		if command -v "$gcc" >/dev/null 2>&1; then
-			LIBGCC_A=$("$gcc" -march=rv64gc -mabi=lp64d \
-				-print-file-name=libgcc.a 2>/dev/null || true)
-			[[ -f $LIBGCC_A ]] && break
-		fi
-	done
 fi
 if [[ -f ${LIBGCC_A:-} ]]; then
 	install_static_lib "$LIBGCC_A" "/usr/lib/libgcc.a"

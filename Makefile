@@ -51,12 +51,32 @@ KERNEL_BUILD_ROOT ?= $(KERNEL_ROOT)/build/$(KERNEL_ARCH)/$(KERNEL_BUILD)
 KERNEL_ELF := $(KERNEL_BUILD_ROOT)/brk
 KERNEL_MAKE_ARGS ?=
 
+# musl is built separately from the kernel and from the in-tree command
+# sources.  It needs a Linux-targeting compiler because its startup and
+# syscall stubs implement the Linux ABI; the bare-metal toolchain used by
+# the old libc cannot link it.
+MUSL_SRC ?= ../musl-1.2.6
+MUSL_CROSS_COMPILE ?= $(shell \
+if command -v riscv64-linux-gnu-gcc >/dev/null 2>&1; then \
+	echo riscv64-linux-gnu-; \
+elif command -v riscv64-unknown-linux-gnu-gcc >/dev/null 2>&1; then \
+	echo riscv64-unknown-linux-gnu-; \
+else \
+	echo riscv64-linux-gnu-; \
+fi)
+MUSL_DIR := $(BUILD_ROOT)/musl
+MUSL_SRC_COPY := $(BUILD_ROOT)/musl-src
+MUSL_STAMP := $(MUSL_DIR)/.stamp
+MUSL_CC := $(MUSL_DIR)/bin/musl-gcc
+MUSL_INC := $(MUSL_DIR)/include
+
 UAPI_SRC := $(KERNEL_ROOT)/include/uapi
 UAPI_ARCH_SRC := $(KERNEL_ROOT)/arch/$(KERNEL_ARCH)/include/uapi
 UAPI_DIR := $(BUILD_ROOT)/include/uapi
 UAPI_STAMP := $(UAPI_DIR)/.stamp
-UAPI_HEADERS := $(wildcard $(UAPI_SRC)/*.h)
-UAPI_ARCH_HEADERS := $(wildcard $(UAPI_ARCH_SRC)/asm/*.h)
+UAPI_HEADERS := $(shell find $(UAPI_SRC) -name '*.h' -print 2>/dev/null)
+UAPI_ARCH_HEADERS := $(shell find $(UAPI_ARCH_SRC) -name '*.h' -print \
+	2>/dev/null)
 
 ROOTFS_IMG ?= $(USER_BUILD_ROOT)/rootfs.img
 MKROOTFS := scripts/mkrootfs.sh
@@ -87,28 +107,32 @@ QEMU_OPTS += $(EXTRA_QEMU_OPTS)
 DTB := $(BUILD_ROOT)/qemu_virt.dtb
 DTS := $(BUILD_ROOT)/qemu_virt.dts
 
-CC := $(CROSS_COMPILE)gcc
+# Target compilation and linking go through musl's wrapper.  It supplies
+# musl's include tree, crt startup objects and libc.a while retaining the
+# compiler's runtime library (libgcc) for arithmetic helpers.
+CC := $(MUSL_CC)
 CPP := $(CC) -E
-AR := $(CROSS_COMPILE)ar
-RANLIB := $(CROSS_COMPILE)ranlib
+AR := $(MUSL_CROSS_COMPILE)ar
+RANLIB := $(MUSL_CROSS_COMPILE)ranlib
 HOSTCC ?= cc
 
 CFLAGS := -std=gnu11
+CFLAGS += -D_GNU_SOURCE
 CFLAGS += -Wall -Wextra -Werror
-CFLAGS += -march=rv64gc
-CFLAGS += -ffreestanding -nostdinc
+CFLAGS += -march=rv64gc -mabi=lp64d
 CFLAGS += -fno-stack-protector
 CFLAGS += -fno-pie
-CFLAGS += -I./usr/include -I$(BUILD_ROOT)/include
+CFLAGS += -isystem $(MUSL_INC)
+# BRK-specific headers (brk/*, libcmdfw.h, libbrkcc.h) live alongside
+# the old libc headers.  Search them only after musl so a standard header
+# can never be shadowed by the removed implementation.
+CFLAGS += -idirafter ./usr/include
+CFLAGS += -idirafter $(BUILD_ROOT)/include
 CFLAGS += -MMD -MP
 
-LDFLAGS := -nostdlib -no-pie -z max-page-size=4096 -static
-# The printf engine renders %Lf by narrowing a long double, which the
-# compiler implements with the __trunctfdf2 helper in libgcc.  The
-# archive linker only pulls that one member on demand, so defaulting to
-# -lgcc adds nothing to programs that never print long doubles.
+LDFLAGS := -no-pie -z max-page-size=4096 -static
 LIBGCC ?= -lgcc
-LDLIBS := $(LIBGCC)
+LDLIBS :=
 
 # Build variants, mirroring the kernel's BUILD types: debug keeps
 # frame pointers and full DWARF for guest debugging, release optimizes
@@ -139,21 +163,14 @@ HOST_CFLAGS += -I$(BUILD_ROOT)/include -idirafter usr/include
 USER_LD_SOURCE := user.ld.S
 USER_LD := $(USER_BUILD_ROOT)/user.ld
 
-# The two userland libraries are archived separately.  libcmdfw.a holds
-# the command helpers, libc.a the C library; libcmdfw depends on libc, so
-# programs link libcmdfw first and libc after it.  A future on-target
-# toolchain would ship both archives from usr/lib into the image.
-LIBC_DIR := usr/lib/libc
+# libcmdfw.a holds the BRK command helpers and links against musl.  The
+# C library itself is musl's static archive, supplied by the musl-gcc
+# wrapper after this archive on the link line.
 LIBCMD_DIR := usr/lib/libcmdfw
-LIBC_SRCS := $(sort $(shell find $(LIBC_DIR) -name '*.c' -print))
 LIBCMD_SRCS := $(sort $(shell find $(LIBCMD_DIR) -name '*.c' -print))
-LIBC_OBJS := $(patsubst %.c,$(OBJDIR)/%.o,$(LIBC_SRCS))
 LIBCMD_OBJS := $(patsubst %.c,$(OBJDIR)/%.o,$(LIBCMD_SRCS))
-# The archives are compiled with the variant flags, so they live in the
-# variant root and debug/release libraries never overwrite each other.
-LIBC_A := $(USER_BUILD_ROOT)/libc.a
 LIBCMD_A := $(USER_BUILD_ROOT)/libcmdfw.a
-BASE_LIBS := $(LIBCMD_A) $(LIBC_A)
+BASE_LIBS := $(LIBCMD_A)
 LIBS := $(BASE_LIBS)
 
 # The command tree mirrors the root filesystem: a command under bin/ is
@@ -169,6 +186,9 @@ USER_SINGLE_SRCS := $(sort $(foreach d,$(CMD_DIRS),$(wildcard $(d)/*.c)))
 USER_SINGLE_PROGS := $(basename $(notdir $(USER_SINGLE_SRCS)))
 USER_DIRS := $(sort $(foreach d,$(CMD_DIRS),\
 	$(patsubst %/,%,$(wildcard $(d)/*/))))
+# brk-test still exercises the removed BRK-private ABI.  Keep it out of
+# the default image until its suites are ported to Linux syscalls.
+USER_DIRS := $(filter-out usr/bin/brk-test,$(USER_DIRS))
 USER_DIR_PROGS := $(notdir $(USER_DIRS))
 USER_DIR_SRCS := $(sort $(foreach d,$(USER_DIRS),\
 	$(shell find $(d) -name '*.c' -print)))
@@ -200,6 +220,10 @@ CC_PROG_BINS := $(addprefix $(BINDIR)/,$(CC_PROGS))
 # frontend with its own main(), and the upstream Makefiles.
 LUA_DIR := vendor/lua-5.5.1/src
 CFLAGS_lua := -Wno-error
+# musl annotates snprintf and the status-line formatting intentionally
+# truncates long debug strings; keep that warning out of the error gate.
+CFLAGS_edit := -Wno-error=format-truncation
+CFLAGS_ved := -Wno-error=format-truncation
 LUA_SRCS := $(sort $(filter-out $(LUA_DIR)/luac.c,\
 	$(wildcard $(LUA_DIR)/*.c)))
 LUA_OBJS := $(patsubst $(LUA_DIR)/%.c,$(OBJDIR)/$(LUA_DIR)/%.o,$(LUA_SRCS))
@@ -213,14 +237,15 @@ FLAGS_STAMP := $(USER_BUILD_ROOT)/.build-flags
 FLAGS_DEP := $(FLAGS_STAMP)
 FLAGS_SIGNATURE := BUILD=$(BUILD) CC=$(CC) AR=$(AR) RANLIB=$(RANLIB) \
 	CFLAGS=$(CFLAGS) LDFLAGS=$(LDFLAGS) LDLIBS=$(LDLIBS) \
-	HOSTCC=$(HOSTCC) HOST_CFLAGS=$(HOST_CFLAGS) \
-	CFLAGS_lua=$(CFLAGS_lua)
+	MUSL=$(MUSL_DIR) HOSTCC=$(HOSTCC) HOST_CFLAGS=$(HOST_CFLAGS) \
+	CFLAGS_lua=$(CFLAGS_lua) CFLAGS_edit=$(CFLAGS_edit) \
+	CFLAGS_ved=$(CFLAGS_ved)
 
 USER_PROGS := $(sort $(USER_SINGLE_PROGS) $(USER_DIR_PROGS)) lua
 USER_BINS := $(addprefix $(BINDIR)/,$(USER_PROGS))
 USER_OBJS := $(patsubst %.c,$(OBJDIR)/%.o,\
 	$(USER_SINGLE_SRCS) $(USER_DIR_SRCS))
-DEPS := $(LIBC_OBJS:.o=.d) $(LIBCMD_OBJS:.o=.d) $(USER_OBJS:.o=.d) \
+DEPS := $(LIBCMD_OBJS:.o=.d) $(USER_OBJS:.o=.d) \
 	$(CC_CORE_OBJS:.o=.d) $(LUA_OBJS:.o=.d)
 
 # libc tests are normal library-linked programs under tests/libc.
@@ -229,10 +254,6 @@ TEST_OBJS := $(patsubst tests/%.c,$(OBJDIR)/tests/%.o,$(TEST_SRCS))
 TEST_BINS := $(patsubst tests/%.c,$(USER_BUILD_ROOT)/tests/%,$(TEST_SRCS))
 ABI_GCC_OBJ := $(USER_BUILD_ROOT)/tests/abi_gcc.o
 DEPS += $(TEST_OBJS:.o=.d) $(ABI_GCC_OBJ:.o=.d)
-
-# Keep object files around for debugging and incremental rebuilds.
-.SECONDARY: $(LIBC_OBJS) $(LIBCMD_OBJS) $(USER_OBJS) $(CC_CORE_OBJS) \
-	$(TEST_OBJS) $(LUA_OBJS)
 
 CC_HOST := $(BUILD_ROOT)/cc-host
 CC_HOST_OBJDIR := $(BUILD_ROOT)/cc-host-obj
@@ -246,11 +267,27 @@ DEPS += $(CC_HOST_CORE_OBJS:.o=.d) $(CC_HOST_MAIN_OBJS:.o=.d)
 
 .PHONY: all lib cc-host tests check check-in-system host-tests clean \
 	cc-tests cc-link-tests help hooks list-progs kernel rootfs run debug \
-	gdb-server gdb-client dtb dts FORCE
+	gdb-server gdb-client dtb dts musl FORCE
 
 all: $(USER_BINS)
 
-lib: $(LIBC_A) $(LIBCMD_A)
+lib: $(MUSL_STAMP) $(LIBCMD_A)
+
+musl: $(MUSL_STAMP)
+
+# Build musl in a disposable copy of $(MUSL_SRC), then install a static
+# sysroot under $(MUSL_DIR).  The wrapper installed as musl-gcc carries
+# the include and library paths, so no external sysroot installation is
+# needed.
+$(MUSL_STAMP): scripts/build-musl.sh FORCE
+	$(Q)mkdir -p $(BUILD_ROOT)
+	$(Q)if [ -f $@ ] && [ "$(MUSL_SRC)" -ot "$@" ] && \
+		[ scripts/build-musl.sh -ot "$@" ]; then \
+		:; \
+	else \
+		scripts/build-musl.sh "$(MUSL_SRC)" "$(MUSL_SRC_COPY)" \
+			"$(MUSL_DIR)" "$(MUSL_CROSS_COMPILE)"; \
+	fi
 
 cc-host: $(CC_HOST)
 
@@ -386,19 +423,14 @@ $(DYN_OUT)/tests/libc/dynhello: dyn/test/dynhello.c $(DYN_OUT)/libhello.so
 
 dyn: $(DYN_ARTIFACTS)
 
-rootfs: dyn
-	$(Q)rm -f $(ROOTFS_IMG)
-	$(Q)KERNEL_ROOT="$(abspath $(KERNEL_ROOT))" \
-		BUILD_ROOT="$(abspath $(BUILD_ROOT))" \
-		BUILD="$(BUILD)" \
-		CROSS_COMPILE="$(CROSS_COMPILE)" \
-		$(MKROOTFS) "$(ROOTFS_IMG)"
+rootfs: $(ROOTFS_IMG)
 
-$(ROOTFS_IMG): $(ROOTFS_DEPS)
+$(ROOTFS_IMG): $(ROOTFS_DEPS) $(MUSL_STAMP)
 	$(Q)KERNEL_ROOT="$(abspath $(KERNEL_ROOT))" \
 		BUILD_ROOT="$(abspath $(BUILD_ROOT))" \
 		BUILD="$(BUILD)" \
 		CROSS_COMPILE="$(CROSS_COMPILE)" \
+		MUSL_CROSS_COMPILE="$(MUSL_CROSS_COMPILE)" \
 		$(MKROOTFS) "$@"
 
 run: $(ROOTFS_IMG) kernel
@@ -500,10 +532,9 @@ $(BINDIR): | $(BUILD_ROOT)
 $(UAPI_STAMP): Makefile $(UAPI_SRC) $(UAPI_HEADERS) $(UAPI_ARCH_HEADERS) | $(BUILD_ROOT)
 	$(RM) -rf $(UAPI_DIR)
 	mkdir -p $(UAPI_DIR)
-	cp $(UAPI_HEADERS) $(UAPI_DIR)/
-	@if [ -d "$(UAPI_ARCH_SRC)/asm" ]; then \
-		mkdir -p $(UAPI_DIR)/asm; \
-		cp $(UAPI_ARCH_SRC)/asm/*.h $(UAPI_DIR)/asm/; \
+	cp -a "$(UAPI_SRC)/." "$(UAPI_DIR)/"
+	@if [ -d "$(UAPI_ARCH_SRC)" ]; then \
+		cp -a "$(UAPI_ARCH_SRC)/." "$(UAPI_DIR)/"; \
 	fi
 	touch $@
 
@@ -511,11 +542,11 @@ $(USER_LD): $(USER_LD_SOURCE) $(FLAGS_DEP) | $(BUILD_ROOT)
 	@mkdir -p $(dir $@)
 	$(CPP) $(CFLAGS) -P -o $@ $<
 
-$(OBJDIR)/%.o: %.c $(FLAGS_DEP) | $(UAPI_STAMP)
+$(OBJDIR)/%.o: %.c $(FLAGS_DEP) $(MUSL_STAMP) | $(UAPI_STAMP)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -c -o $@ $<
 
-$(OBJDIR)/tests/%.o: tests/%.c $(FLAGS_DEP) | $(UAPI_STAMP)
+$(OBJDIR)/tests/%.o: tests/%.c $(FLAGS_DEP) $(MUSL_STAMP) | $(UAPI_STAMP)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -c -o $@ $<
 
@@ -550,8 +581,8 @@ $(CC_PROG_BINS): $(CC_CORE_A)
 # and to its link, leaving every other program untouched.
 define ADD_SINGLE_PROGRAM
 $(OBJDIR)/$(2)/$(1).o: CFLAGS += $$(CFLAGS_$(1))
-$(BINDIR)/$(1): $(OBJDIR)/$(2)/$(1).o $(LIBS) $(USER_LD) | $(BINDIR)
-	$(CC) $(CFLAGS) $$(CFLAGS_$(1)) $(LDFLAGS) -T $(USER_LD) -o $$@ $$< $$(LIBS) $(LDLIBS)
+$(BINDIR)/$(1): $(OBJDIR)/$(2)/$(1).o $(LIBS) $(MUSL_STAMP) | $(BINDIR)
+	$(CC) $(CFLAGS) $$(CFLAGS_$(1)) $(LDFLAGS) -o $$@ $$< $$(LIBS) $(LDLIBS)
 endef
 
 # $(1) command name, $(2) source root.  The pattern-specific CFLAGS
@@ -559,8 +590,8 @@ endef
 # sources nest.
 define ADD_DIR_PROGRAM
 $(OBJDIR)/$(2)/$(1)/%.o: CFLAGS += $$(CFLAGS_$(1))
-$(BINDIR)/$(1): $(patsubst %.c,$(OBJDIR)/%.o,$(filter $(2)/$(1)/%,$(USER_DIR_SRCS))) $(LIBS) $(USER_LD) | $(BINDIR)
-	$(CC) $(CFLAGS) $$(CFLAGS_$(1)) $(LDFLAGS) -T $(USER_LD) -o $$@ $$(filter $(OBJDIR)/%.o,$$^) $$(LIBS) $(LDLIBS)
+$(BINDIR)/$(1): $(patsubst %.c,$(OBJDIR)/%.o,$(filter $(2)/$(1)/%,$(USER_DIR_SRCS))) $(LIBS) $(MUSL_STAMP) | $(BINDIR)
+	$(CC) $(CFLAGS) $$(CFLAGS_$(1)) $(LDFLAGS) -o $$@ $$(filter $(OBJDIR)/%.o,$$^) $$(LIBS) $(LDLIBS)
 endef
 
 $(foreach d,$(CMD_DIRS),\
@@ -575,13 +606,13 @@ $(OBJDIR)/$(LUA_DIR)/%.o: $(LUA_DIR)/%.c $(FLAGS_DEP) | $(UAPI_STAMP)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) $(CFLAGS_lua) -c -o $@ $<
 
-$(BINDIR)/lua: $(LUA_OBJS) $(LIBS) $(USER_LD) | $(BINDIR)
-	$(CC) $(CFLAGS) $(CFLAGS_lua) $(LDFLAGS) -T $(USER_LD) -o $@ $(LUA_OBJS) \
+$(BINDIR)/lua: $(LUA_OBJS) $(LIBS) $(MUSL_STAMP) | $(BINDIR)
+	$(CC) $(CFLAGS) $(CFLAGS_lua) $(LDFLAGS) -o $@ $(LUA_OBJS) \
 		$(LIBS) $(LDLIBS)
 
-$(USER_BUILD_ROOT)/tests/%: $(OBJDIR)/tests/%.o $(LIBS) $(USER_LD)
+$(USER_BUILD_ROOT)/tests/%: $(OBJDIR)/tests/%.o $(LIBS) $(MUSL_STAMP)
 	@mkdir -p $(dir $@)
-	$(CC) $(CFLAGS) $(LDFLAGS) -T $(USER_LD) -o $@ $< $(LIBS) $(LDLIBS)
+	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ $< $(LIBS) $(LDLIBS)
 
 $(CC_HOST_CORE_A): $(CC_HOST_CORE_OBJS)
 	$(RM) $@

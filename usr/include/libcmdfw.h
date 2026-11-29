@@ -98,4 +98,7 @@ int cmdfw_parse_ulong(const char *s, unsigned long *out, unsigned long min,
 		      unsigned long max);
 int cmdfw_parse_pid(const char *s, pid_t *out);
 
+/* Local timezone offset east of UTC, in seconds. */
+long brk_tz_offset(void);
+
 #endif

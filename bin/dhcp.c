@@ -256,7 +256,7 @@ static int configure_interface(int fd, const char *name,
 		sin->sin_family = AF_INET;
 		sin->sin_addr.s_addr = lease->router;
 		rt.rt_flags = RTF_UP | RTF_GATEWAY;
-		strncpy(rt.rt_dev, name, IFNAMSIZ - 1);
+		rt.rt_dev = (char *)name;
 		if (ioctl(fd, SIOCADDRT, &rt) != 0 && errno != EEXIST)
 			return -1;
 	}
