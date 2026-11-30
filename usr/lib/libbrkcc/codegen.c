@@ -908,6 +908,14 @@ static void gen_addr(struct brkcc_node *n)
 		gen_expr(n);
 		return;
 	}
+	if (n->kind == BRKCC_ND_COMPOUND) {
+		struct brkcc_node *st;
+
+		for (st = n->body; st; st = st->next)
+			gen_stmt(st);
+		brkcc_i_addi(BRKCC_A0, BRKCC_S0, -n->var->offset);
+		return;
+	}
 	brkcc_fatal("not an lvalue");
 }
 
@@ -1785,6 +1793,10 @@ static void gen_expr(struct brkcc_node *n)
 	case BRKCC_ND_COMMA:
 		gen_expr(n->lhs);
 		gen_expr(n->rhs);
+		return;
+	case BRKCC_ND_COMPOUND:
+		gen_addr(n);
+		load_value(n->ty);
 		return;
 	case BRKCC_ND_COND: {
 		int lelse = brkcc_new_label();

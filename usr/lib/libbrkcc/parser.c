@@ -267,6 +267,7 @@ struct declarator {
 
 static struct declarator parse_declarator(struct brkcc_type *base, bool abstract_ok);
 static struct brkcc_type *parse_type_name(void);
+static struct brkcc_node *parse_compound_literal(struct brkcc_type *ty);
 
 /* ------------------------------------------------------------------ */
 /* parser helpers                                                      */
@@ -279,6 +280,8 @@ static bool is_lvalue(struct brkcc_node *n)
 		       n->ty->kind != BRKCC_TY_FUNC;
 	if (n->kind == BRKCC_ND_MEMBER)
 		return n->ty->kind != BRKCC_TY_ARRAY && n->ty->kind != BRKCC_TY_FUNC;
+	if (n->kind == BRKCC_ND_COMPOUND)
+		return true;
 	return n->kind == BRKCC_ND_DEREF && n->ty->kind != BRKCC_TY_ARRAY &&
 	       n->ty->kind != BRKCC_TY_FUNC;
 }
@@ -1917,6 +1920,76 @@ static int next_named_member(struct brkcc_type *ty, int idx)
 
 static struct init *parse_flat(struct brkcc_type *ty);
 
+static struct brkcc_type *designator_elem(struct brkcc_type *ty, int idx)
+{
+	if (ty->kind == BRKCC_TY_ARRAY) {
+		if (idx < 0 || (ty->array_len >= 0 && idx >= ty->array_len))
+			brkcc_fatal("array initialiser index out of range");
+		return ty->base;
+	}
+	if (ty->kind == BRKCC_TY_STRUCT || ty->kind == BRKCC_TY_UNION) {
+		if (idx < 0 || idx >= ty->nmembers)
+			brkcc_fatal("struct/union initialiser index out of range");
+		return ty->members[idx].ty;
+	}
+	brkcc_fatal("designator on a non-aggregate type");
+	return NULL;
+}
+
+static struct init *parse_designated_value(struct brkcc_type *elem)
+{
+	if (is("{"))
+		return parse_initializer(elem);
+	if (brkcc_is_aggregate(elem) || elem->kind == BRKCC_TY_ARRAY)
+		return parse_flat(elem);
+	return parse_initializer(elem);
+}
+
+static struct init *parse_designated_chain(struct brkcc_type *ty, int *idx_out)
+{
+	int idx = -1;
+	struct brkcc_type *elem;
+	struct init *in;
+
+	if (consume(".")) {
+		char *mname;
+
+		if (ty->kind != BRKCC_TY_STRUCT && ty->kind != BRKCC_TY_UNION)
+			brkcc_fatal("field designator on a non-struct type");
+		if (!is_kind(BRKCC_TK_IDENT))
+			brkcc_fatal("expected field name after '.'");
+		mname = brkcc_xstrdup(cur_token()->text);
+		tok_pos++;
+		idx = member_index(ty, mname);
+		free(mname);
+	} else if (consume("[")) {
+		long v;
+
+		if (ty->kind != BRKCC_TY_ARRAY)
+			brkcc_fatal("array designator on a non-array type");
+		v = eval_const(parse_expr());
+		expect("]");
+		if (v < 0)
+			brkcc_fatal("negative array designator");
+		idx = (int)v;
+	} else {
+		brkcc_fatal("expected a designator");
+	}
+	elem = designator_elem(ty, idx);
+	if (is(".") || is("[")) {
+		int child_idx;
+		struct init *child = parse_designated_chain(elem, &child_idx);
+
+		in = new_init(INIT_LIST);
+		init_add(in, child, child_idx);
+	} else {
+		expect("=");
+		in = parse_designated_value(elem);
+	}
+	*idx_out = idx;
+	return in;
+}
+
 static struct init *parse_initializer(struct brkcc_type *ty)
 {
 	struct init *in;
@@ -1947,75 +2020,24 @@ static struct init *parse_initializer(struct brkcc_type *ty)
 			int next_index = 0;
 
 			for (;;) {
-				struct brkcc_type *elem = NULL;
-				int idx = -1;
+				struct brkcc_type *elem;
+				struct init *item;
+				int idx;
 
-				if (consume(".")) {
-					char *mname;
-
-					if (ty->kind != BRKCC_TY_STRUCT &&
-					    ty->kind != BRKCC_TY_UNION)
-						brkcc_fatal("field designator on a non-struct type");
-					if (!is_kind(BRKCC_TK_IDENT))
-						brkcc_fatal("expected field name after '.'");
-					mname = brkcc_xstrdup(cur_token()->text);
-					tok_pos++;
-					idx = member_index(ty, mname);
-					free(mname);
-					expect("=");
-				} else if (consume("[")) {
-					long v;
-
-					if (ty->kind != BRKCC_TY_ARRAY)
-						brkcc_fatal("array designator on a non-array type");
-					v = eval_const(parse_expr());
-					expect("]");
-					expect("=");
-					if (v < 0)
-						brkcc_fatal("negative array designator");
-					idx = (int)v;
+				if (is(".") || is("[")) {
+					item = parse_designated_chain(ty, &idx);
+					elem = designator_elem(ty, idx);
 				} else {
 					idx = next_index;
 					if (ty->kind == BRKCC_TY_STRUCT ||
 					    ty->kind == BRKCC_TY_UNION)
-						idx = next_named_member(ty,
-									idx);
+						idx = next_named_member(ty, idx);
+					elem = designator_elem(ty, idx);
+					item = parse_designated_value(elem);
 				}
-
-				if (ty->kind == BRKCC_TY_ARRAY) {
-					if (idx < 0 || (ty->array_len >= 0 &&
-							idx >= ty->array_len))
-						brkcc_fatal("array initialiser index out of range");
-					elem = ty->base;
-				} else if (ty->kind == BRKCC_TY_STRUCT) {
-					if (idx < 0 || idx >= ty->nmembers)
-						brkcc_fatal("struct initialiser index out of range");
-					elem = ty->members[idx].ty;
-				} else if (ty->kind == BRKCC_TY_UNION) {
-					if (idx < 0 || idx >= ty->nmembers)
-						brkcc_fatal("union initialiser index out of range");
-					if (in->n >= 1)
-						brkcc_fatal("too many union initialisers");
-					elem = ty->members[idx].ty;
-				} else {
-					brkcc_fatal("invalid braced initialiser");
-					return NULL;
-				}
-
-				if (brkcc_is_aggregate(elem) ||
-				    elem->kind == BRKCC_TY_ARRAY) {
-					if (is("{"))
-						init_add(
-							in,
-							parse_initializer(elem),
-							idx);
-					else
-						init_add(in, parse_flat(elem),
-							 idx);
-				} else {
-					init_add(in, parse_initializer(elem),
-						 idx);
-				}
+				if (ty->kind == BRKCC_TY_UNION && in->n >= 1)
+					brkcc_fatal("too many union initialisers");
+				init_add(in, item, idx);
 
 				next_index = idx + 1;
 				if (consume(",")) {
@@ -3082,6 +3104,44 @@ static struct brkcc_node *parse_postfix(void)
 	return n;
 }
 
+static struct brkcc_node *parse_compound_literal(struct brkcc_type *ty)
+{
+	struct brkcc_obj *v;
+	struct brkcc_node *n;
+	struct brkcc_node *head = NULL;
+	struct brkcc_node **tail = &head;
+	struct brkcc_node *lv;
+	struct init *in;
+
+	if (!current_fn_ret)
+		brkcc_fatal("file-scope compound literals are not supported yet");
+	in = parse_initializer(ty);
+	infer_local_array_size(ty, in, "<compound literal>");
+	if (ty->kind == BRKCC_TY_VOID || ty->kind == BRKCC_TY_FUNC ||
+	    (brkcc_is_aggregate(ty) && !ty->is_complete) || ty->size <= 0)
+		brkcc_fatal("compound literal has an incomplete type");
+	v = brkcc_new_local(".compound", ty, false, 0);
+	lv = brkcc_new_var_node(v);
+	if ((brkcc_is_aggregate(ty) || ty->kind == BRKCC_TY_ARRAY) &&
+	    in->kind != INIT_EXPR) {
+		struct brkcc_node *mz = brkcc_new_node(BRKCC_ND_MEMZERO);
+
+		mz->lhs = lv;
+		mz->val = ty->size;
+		append_stmt(&tail, mz);
+		build_local_init(lv, ty, in, &tail);
+	} else {
+		if (!in->expr)
+			brkcc_fatal("invalid compound literal initialiser");
+		append_expr_stmt(&tail, new_assign(lv, in->expr));
+	}
+	n = brkcc_new_node(BRKCC_ND_COMPOUND);
+	n->var = v;
+	n->body = head;
+	n->ty = ty;
+	return n;
+}
+
 static struct brkcc_node *parse_unary(void)
 {
 	if (consume("+")) {
@@ -3146,6 +3206,8 @@ static struct brkcc_node *parse_unary(void)
 		tok_pos++;
 		ty = parse_type_name();
 		expect(")");
+		if (is("{"))
+			return parse_compound_literal(ty);
 		return new_cast(parse_unary(), ty);
 	}
 	return parse_postfix();
