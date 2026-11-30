@@ -49,6 +49,7 @@
 #define R_RISCV_JAL 17
 #define R_RISCV_CALL 18
 #define R_RISCV_CALL_PLT 19
+#define R_RISCV_GOT_HI20 20
 #define R_RISCV_PCREL_HI20 23
 #define R_RISCV_PCREL_LO12_I 24
 #define R_RISCV_PCREL_LO12_S 25
@@ -1082,6 +1083,9 @@ struct brkcc_unit *brkcc_read_elf_object(const char *path, const unsigned char *
 				case R_RISCV_CALL:
 				case R_RISCV_CALL_PLT:
 					kind = BRKCC_R_CALL;
+					break;
+				case R_RISCV_GOT_HI20:
+					kind = BRKCC_R_GOT_HI20;
 					break;
 				case R_RISCV_PCREL_HI20:
 					kind = BRKCC_R_PCREL_HI20;

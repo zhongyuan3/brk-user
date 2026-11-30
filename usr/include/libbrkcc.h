@@ -437,6 +437,7 @@ struct brkcc_reloc {
 	int kind;
 	struct brkcc_sym *sym;
 	long addend;
+	int got_index;
 	struct brkcc_reloc *next;
 };
 
@@ -450,6 +451,7 @@ enum {
 	BRKCC_R_PCREL_HI20,
 	BRKCC_R_PCREL_LO12I,
 	BRKCC_R_PCREL_LO12S,
+	BRKCC_R_GOT_HI20,
 	BRKCC_R_RVC_BRANCH,
 	BRKCC_R_RVC_JUMP,
 };

@@ -42,6 +42,8 @@ struct link_sym {
 };
 
 static struct link_sym *link_syms;
+static unsigned long got_base;
+static int got_count;
 
 static struct link_sym *link_find(const char *name)
 {
@@ -335,7 +337,8 @@ static struct brkcc_reloc *find_pcrel_hi(struct brkcc_unit *u, struct brkcc_relo
 	struct brkcc_reloc *r;
 
 	for (r = u->relocs; r; r = r->next) {
-		if (r->kind == BRKCC_R_PCREL_HI20 &&
+		if ((r->kind == BRKCC_R_PCREL_HI20 ||
+		     r->kind == BRKCC_R_GOT_HI20) &&
 		    r->pos == lo->sym->offset)
 			return r;
 	}
@@ -373,6 +376,13 @@ static void patch_one_text_reloc(struct brkcc_unit *u, struct brkcc_reloc *r,
 	old = get_u32(u->code + r->pos);
 
 	switch (r->kind) {
+	case BRKCC_R_GOT_HI20:
+		target = got_base + (unsigned long)r->got_index * 8;
+		diff = (long long)target - (long long)pos_abs;
+		data = hi20_value(diff, r->sym->name);
+		put_ins(u->code, r->pos,
+			(old & 0xfff) | ((unsigned int)data << 12));
+		return;
 	case BRKCC_R_HI20:
 		target = add_addend(resolve_sym(r->sym), r->addend, "text",
 				    r->sym->name);
@@ -411,8 +421,11 @@ static void patch_one_text_reloc(struct brkcc_unit *u, struct brkcc_reloc *r,
 		if (!hi)
 			brkcc_fatal("missing PCREL_HI20 pair for '%s'",
 			      r->sym->name);
-		target = add_addend(resolve_sym(hi->sym), hi->addend, "text",
-				    hi->sym->name);
+		if (hi->kind == BRKCC_R_GOT_HI20)
+			target = got_base + (unsigned long)hi->got_index * 8;
+		else
+			target = add_addend(resolve_sym(hi->sym), hi->addend,
+					    "text", hi->sym->name);
 		{
 			unsigned long hi_pos = text_section_base +
 					       u->text_base +
@@ -433,8 +446,11 @@ static void patch_one_text_reloc(struct brkcc_unit *u, struct brkcc_reloc *r,
 		if (!hi)
 			brkcc_fatal("missing PCREL_HI20 pair for '%s'",
 			      r->sym->name);
-		target = add_addend(resolve_sym(hi->sym), hi->addend, "text",
-				    hi->sym->name);
+		if (hi->kind == BRKCC_R_GOT_HI20)
+			target = got_base + (unsigned long)hi->got_index * 8;
+		else
+			target = add_addend(resolve_sym(hi->sym), hi->addend,
+					    "text", hi->sym->name);
 		{
 			unsigned long hi_pos = text_section_base +
 					       u->text_base +
@@ -740,6 +756,15 @@ void brkcc_link_and_write(const char *path)
 			brkcc_fatal("program too large");
 		text_off += (unsigned long)u->code_len;
 	}
+	got_count = 0;
+	for (u = brkcc_units; u; u = u->next) {
+		struct brkcc_reloc *r;
+
+		for (r = u->relocs; r; r = r->next) {
+			if (r->kind == BRKCC_R_GOT_HI20)
+				r->got_index = got_count++;
+		}
+	}
 	for (u = brkcc_units; u; u = u->next) {
 		data_off = align_up(data_off, unit_align(u, BRKCC_SEC_DATA), "data");
 		if (data_off > LINK_MAX_SECTION)
@@ -749,6 +774,11 @@ void brkcc_link_and_write(const char *path)
 		    (unsigned long)LINK_MAX_SECTION - data_off)
 			brkcc_fatal("program too large");
 		data_off += (unsigned long)u->data_len;
+	}
+	{
+		unsigned long got_off = align_up(data_off, 8, "GOT");
+		got_base = got_off; /* relative to data_section_base */
+		data_off = got_off + (unsigned long)got_count * 8;
 	}
 	for (u = brkcc_units; u; u = u->next) {
 		bss_off = align_up(bss_off, unit_align(u, BRKCC_SEC_BSS), "bss");
@@ -773,6 +803,7 @@ void brkcc_link_and_write(const char *path)
 		brkcc_fatal("program too large");
 	data_section_base = align_up(USER_BASE + data_file_off,
 				     section_align(BRKCC_SEC_DATA), "data section");
+	got_base += data_section_base;
 	bss_section_base = align_up(data_section_base + data_off,
 				    section_align(BRKCC_SEC_BSS), "bss section");
 	if (data_section_base - USER_BASE > (unsigned long)INT_MAX)
@@ -829,6 +860,27 @@ void brkcc_link_and_write(const char *path)
 	memcpy(file + TEXT_FILE_OFF, text, (size_t)text_off);
 	if (data_off)
 		memcpy(file + data_file_off, data, (size_t)data_off);
+	{
+		int gi = 0;
+
+		for (u = brkcc_units; u; u = u->next) {
+			struct brkcc_reloc *r;
+
+			for (r = u->relocs; r; r = r->next) {
+				unsigned long val;
+
+				if (r->kind != BRKCC_R_GOT_HI20)
+					continue;
+				val = add_addend(resolve_sym(r->sym), r->addend,
+						 "GOT", r->sym->name);
+				put64(file + data_file_off + got_base -
+				      data_section_base +
+				      (unsigned long)r->got_index * 8, val);
+				gi++;
+			}
+		}
+		(void)gi;
+	}
 
 	/* ELF header */
 	file[0] = 0x7f;
