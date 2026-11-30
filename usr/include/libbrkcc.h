@@ -135,6 +135,8 @@ struct brkcc_type {
 	bool is_unsigned;
 	bool is_complete;
 	bool is_vla;
+	bool is_packed;
+	int attr_align;
 	struct brkcc_type *base;
 	int array_len;
 	struct brkcc_node *vla_len;

@@ -85,26 +85,55 @@ static void expect(const char *s)
 		      cur_token()->col, s, cur_token()->text);
 }
 
-static void skip_attributes(void)
+struct cc_attr {
+	bool packed;
+	int align;
+};
+
+static struct brkcc_node *parse_expr(void);
+static long eval_const(struct brkcc_node *n);
+static void apply_type_attrs(struct brkcc_type *ty, bool packed, int align);
+
+
+static struct cc_attr parse_attributes(void)
 {
+	struct cc_attr a = { false, 0 };
+
 	while (is("__attribute__") || is("__attribute")) {
-		int depth;
+		int depth = 1;
 
 		tok_pos++;
-		if (!consume("("))
-			continue;
-		depth = 1;
+		expect("(");
+		expect("(");
 		while (depth > 0) {
 			if (is_kind(BRKCC_TK_EOF))
 				brkcc_fatal("unterminated __attribute__");
-			if (consume("("))
-				depth++;
-			else if (consume(")"))
-				depth--;
-			else
+			if (is("packed") || is("__packed__")) {
+				a.packed = true;
 				tok_pos++;
+				continue;
+			}
+			if (is("aligned") || is("__aligned__")) {
+				tok_pos++;
+				if (consume("(")) {
+					a.align = (int)eval_const(parse_expr());
+					expect(")");
+				} else {
+					a.align = 16;
+				}
+				continue;
+			}
+			if (consume("(")) {
+				depth++;
+			} else if (consume(")")) {
+				depth--;
+			} else {
+				tok_pos++;
+			}
 		}
+		expect(")");
 	}
+	return a;
 }
 
 /* ---- typedef, tag and enumerator namespaces ---- */
@@ -934,12 +963,16 @@ static struct brkcc_type *parse_declspec_inner(void)
 static struct brkcc_type *parse_declspec(void)
 {
 	struct brkcc_type *ty;
+	struct cc_attr pre;
+	struct cc_attr post;
 
-	skip_attributes();
+	pre = parse_attributes();
 	while (consume("__extension__"))
 		;
 	ty = parse_declspec_inner();
-	skip_attributes();
+	post = parse_attributes();
+	apply_type_attrs(ty, pre.packed || post.packed,
+			 post.align ? post.align : pre.align);
 	return ty;
 }
 
@@ -1112,7 +1145,21 @@ static struct declarator parse_declarator_inner(struct brkcc_type *base, bool ab
 		}
 		d.ty = parse_type_suffix(base);
 	}
-	skip_attributes();
+	{
+		struct cc_attr a = parse_attributes();
+
+		if (a.packed)
+			d.ty->is_packed = true;
+		if (a.align) {
+			struct brkcc_type *copy = brkcc_xmalloc(sizeof(*copy));
+
+			*copy = *d.ty;
+			copy->align = a.align;
+			if (copy->size > 0)
+				copy->size = brkcc_align_to(copy->size, a.align);
+			d.ty = copy;
+		}
+	}
 	if (d.ty->kind == BRKCC_TY_FUNC)
 		check_function_type(d.ty, d.name ? d.name : "<function>");
 	return d;
@@ -1152,12 +1199,61 @@ static void add_member(struct brkcc_type *t, const char *name, struct brkcc_type
 	t->nmembers++;
 }
 
+static void relayout_aggregate(struct brkcc_type *ty, bool packed, int align)
+{
+	int offset = 0;
+	int max_align = 1;
+	int max_size = 0;
+	int i;
+
+	for (i = 0; i < ty->nmembers; i++) {
+		struct brkcc_member *m = &ty->members[i];
+		int a = packed ? 1 : m->ty->align;
+
+		if (m->bit_width > 0)
+			continue;
+		if (ty->kind == BRKCC_TY_UNION) {
+			m->offset = 0;
+			if (m->ty->size > max_size)
+				max_size = m->ty->size;
+		} else {
+			offset = brkcc_align_to(offset, a);
+			m->offset = offset;
+			offset += m->ty->size;
+		}
+		if (a > max_align)
+			max_align = a;
+	}
+	if (align > max_align)
+		max_align = align;
+	ty->align = max_align;
+	ty->size = ty->kind == BRKCC_TY_UNION ?
+			   brkcc_align_to(max_size, max_align) :
+			   brkcc_align_to(offset, max_align);
+}
+
+static void apply_type_attrs(struct brkcc_type *ty, bool packed, int align)
+{
+	if (!ty)
+		return;
+	if (packed)
+		ty->is_packed = true;
+	if (align)
+		ty->attr_align = align;
+	if (brkcc_is_aggregate(ty) && (packed || align || ty->is_packed ||
+				       ty->attr_align))
+		relayout_aggregate(ty, ty->is_packed || packed,
+				   ty->attr_align ? ty->attr_align : align);
+}
+
 static struct brkcc_type *parse_struct_spec(int kind)
 {
 	int tag_kind = kind == BRKCC_TY_STRUCT ? TAG_STRUCT : TAG_UNION;
 	char *tag = NULL;
 	struct brkcc_type *ty;
+	struct cc_attr attrs;
 
+	attrs = parse_attributes();
 	if (is_kind(BRKCC_TK_IDENT)) {
 		tag = brkcc_xstrdup(cur_token()->text);
 		tok_pos++;
@@ -1308,12 +1404,14 @@ static struct brkcc_type *parse_struct_spec(int kind)
 		ty->size = kind == BRKCC_TY_STRUCT ? brkcc_align_to(offset, max_align) :
 					       brkcc_align_to(max_size, max_align);
 		ty->is_complete = true;
+		apply_type_attrs(ty, attrs.packed, attrs.align);
 		free(tag);
 		return ty;
 	}
 	if (!tag)
 		brkcc_fatal("expected struct/union tag or definition");
 	ty = find_tag(tag_kind, tag);
+	apply_type_attrs(ty, attrs.packed, attrs.align);
 	free(tag);
 	return ty;
 }

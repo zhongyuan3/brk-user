@@ -120,6 +120,8 @@ cc -std=c99 -ffreestanding /home/tests/cc/c99_wchar.c -o /tmp/c99_wchar
 /tmp/c99_wchar
 cc -std=c99 -ffreestanding /home/tests/cc/c99_compound_static.c -o /tmp/c99_compound_static
 /tmp/c99_compound_static
+cc -std=gnu99 -ffreestanding /home/tests/cc/gnu_attr.c -o /tmp/gnu_attr
+/tmp/gnu_attr
 
 # Front-end feature fixtures
 cc -ffreestanding /home/tests/cc/front_float.c -o /tmp/front_float
