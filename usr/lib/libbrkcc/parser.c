@@ -229,6 +229,7 @@ static bool is_typename_at(int pos)
 		"extern", "register", "inline", "struct", "union",   "enum",
 		"typedef", "__builtin_va_list", "typeof", "__typeof__", "__typeof",
 		"__inline__", "__restrict__", "__const__", "__volatile__",
+		"_Noreturn",
 	};
 
 	if (pos < 0 || pos >= brkcc_ntokens || brkcc_tokens[pos].kind != BRKCC_TK_IDENT)
@@ -858,9 +859,9 @@ static struct brkcc_type *parse_declspec_inner(void)
 			declspec_extern = true;
 		} else if (consume("const") || consume("volatile") ||
 			   consume("restrict") || consume("register") ||
-			   consume("inline") || consume("__const__") ||
-			   consume("__volatile__") || consume("__restrict__") ||
-			   consume("__inline__")) {
+			   consume("inline") || consume("_Noreturn") ||
+			   consume("__const__") || consume("__volatile__") ||
+			   consume("__restrict__") || consume("__inline__")) {
 			/* qualifiers are accepted and ignored */
 		} else if (consume("typedef")) {
 			declspec_typedef = true;
@@ -3083,6 +3084,88 @@ static struct brkcc_member *find_member(struct brkcc_type *ty, const char *name)
 	return NULL;
 }
 
+static long builtin_member_offset(struct brkcc_type *ty, const char *name)
+{
+	int i;
+
+	if (ty->kind != BRKCC_TY_STRUCT && ty->kind != BRKCC_TY_UNION)
+		brkcc_fatal("offsetof requires a struct or union type");
+	for (i = 0; i < ty->nmembers; i++) {
+		if (ty->members[i].name && !strcmp(ty->members[i].name, name))
+			return ty->members[i].offset;
+	}
+	brkcc_fatal("no member named '%s' in offsetof", name);
+	return 0;
+}
+
+static struct brkcc_node *parse_builtin_offsetof(void)
+{
+	struct brkcc_type *ty;
+	long off = 0;
+
+	ty = parse_type_name();
+	expect(",");
+	if (!is_kind(BRKCC_TK_IDENT))
+		brkcc_fatal("expected member name in offsetof");
+	for (;;) {
+		char *name = brkcc_xstrdup(cur_token()->text);
+		int i;
+
+		tok_pos++;
+		off += builtin_member_offset(ty, name);
+		if (ty->kind == BRKCC_TY_STRUCT || ty->kind == BRKCC_TY_UNION) {
+			for (i = 0; i < ty->nmembers; i++) {
+				if (ty->members[i].name &&
+				    !strcmp(ty->members[i].name, name)) {
+					ty = ty->members[i].ty;
+					break;
+				}
+			}
+		}
+		free(name);
+		if (consume("."))
+			continue;
+		if (consume("[")) {
+			off += (long)eval_const(parse_expr()) * ty->size;
+			expect("]");
+			if (consume("."))
+				continue;
+		}
+		break;
+	}
+	expect(")");
+	return brkcc_new_num(off);
+}
+
+static struct brkcc_node *parse_builtin_call(struct brkcc_node *n)
+{
+	const char *name = n->var->name;
+
+	if (!strcmp(name, "__builtin_offsetof"))
+		return parse_builtin_offsetof();
+	if (!strcmp(name, "__builtin_constant_p")) {
+		struct brkcc_node *e;
+
+		e = parse_assign();
+		expect(")");
+		return brkcc_new_num(const_expr_p(e));
+	}
+	if (!strcmp(name, "__builtin_expect")) {
+		struct brkcc_node *e;
+
+		e = parse_assign();
+		expect(",");
+		(void)parse_assign();
+		expect(")");
+		return e;
+	}
+	if (!strcmp(name, "__builtin_unreachable")) {
+		expect(")");
+		return brkcc_new_num(0);
+	}
+	return NULL;
+}
+
 static struct brkcc_node *parse_postfix(void)
 {
 	struct brkcc_node *n = parse_primary();
@@ -3120,6 +3203,20 @@ static struct brkcc_node *parse_postfix(void)
 			continue;
 		}
 		if (consume("(")) {
+			if (n->kind == BRKCC_ND_VAR &&
+			    n->var->name &&
+			    !strncmp(n->var->name, "__builtin_", 10) &&
+			    strncmp(n->var->name, "__builtin_va_", 13)) {
+				struct brkcc_node *builtin =
+					parse_builtin_call(n);
+
+				if (builtin) {
+					n = builtin;
+					continue;
+				}
+				brkcc_fatal("unsupported builtin '%s'",
+				      n->var->name);
+			}
 			if (n->kind == BRKCC_ND_VAR && n->var->name &&
 			    !strcmp(n->var->name, "__builtin_va_arg")) {
 				struct brkcc_node *ap = parse_assign();

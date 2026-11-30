@@ -114,6 +114,8 @@ cc -std=c99 -ffreestanding /home/tests/cc/c99_tentative.c -o /tmp/c99_tentative
 /tmp/c99_tentative
 cc -std=c99 -ffreestanding /home/tests/cc/c99_vla.c -o /tmp/c99_vla
 /tmp/c99_vla
+cc -std=gnu99 -ffreestanding /home/tests/cc/gnu_builtin.c -o /tmp/gnu_builtin
+/tmp/gnu_builtin
 
 # Front-end feature fixtures
 cc -ffreestanding /home/tests/cc/front_float.c -o /tmp/front_float
