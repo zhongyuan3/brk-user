@@ -65,6 +65,7 @@ struct brkcc_token {
 	bool is_float32; /* BRKCC_TK_FLOAT with an f/F suffix */
 	unsigned char *str;
 	int str_len;
+	int str_width; /* 1, 2 or 4 bytes per code unit */
 	int line;
 	int col;
 };

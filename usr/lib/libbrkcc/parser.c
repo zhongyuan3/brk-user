@@ -1799,14 +1799,15 @@ static void materialize_scalar_global(struct brkcc_sym *s, struct brkcc_type *ty
 	store_int(s->init + offset, eval_const(expr), ty->size);
 }
 
-static struct brkcc_sym *new_string_sym(const unsigned char *bytes, int len)
+static struct brkcc_sym *new_string_sym(const unsigned char *bytes, int len,
+					int align)
 {
 	static int str_id;
 	char name[32];
 	struct brkcc_sym *s;
 
 	snprintf(name, sizeof(name), ".Lstr%d", str_id++);
-	s = brkcc_new_sym(name, BRKCC_SEC_DATA, len, 1);
+	s = brkcc_new_sym(name, BRKCC_SEC_DATA, len, align);
 	s->init = brkcc_xmalloc((size_t)(len > 0 ? len : 1));
 	memcpy(s->init, bytes, (size_t)len);
 	s->defined = true;
@@ -1816,23 +1817,28 @@ static struct brkcc_sym *new_string_sym(const unsigned char *bytes, int len)
 }
 
 /* Concatenate adjacent string literal tokens, as C does. */
-static int concat_strings(unsigned char **out)
+static int concat_strings(unsigned char **out, int *width)
 {
 	struct brkcc_buf b;
+	int w = 0;
 
 	brkcc_buf_init(&b);
 	while (is_kind(BRKCC_TK_STR)) {
 		struct brkcc_token *t = cur_token();
 		int n = t->str_len;
 
+		if (w && t->str_width != w)
+			brkcc_fatal("cannot concatenate strings with different element widths");
+		w = t->str_width;
 		if (b.len > 0)
-			b.len--; /* drop the previous terminating NUL */
+			b.len -= w; /* drop the previous terminating code unit */
 		brkcc_buf_grow(&b, n);
 		memcpy(b.data + b.len, t->str, (size_t)n);
 		b.len += n;
 		tok_pos++;
 	}
 	*out = b.data;
+	*width = w ? w : 1;
 	return b.len;
 }
 
@@ -1851,6 +1857,7 @@ struct init {
 	int max_index;
 	unsigned char *str;
 	int str_len;
+	int str_width;
 };
 
 static struct init *parse_initializer(struct brkcc_type *ty);
@@ -1919,9 +1926,10 @@ static void parse_global_var(struct declarator d, bool is_static,
 		}
 	}
 	if (init && init->kind == INIT_STRING) {
-		if (d.ty->kind != BRKCC_TY_ARRAY || d.ty->base->kind != BRKCC_TY_CHAR)
+		if (d.ty->kind != BRKCC_TY_ARRAY ||
+		    d.ty->base->size != init->str_width)
 			brkcc_fatal("invalid string initialiser");
-		if (init->str_len - 1 > d.ty->array_len)
+		if (init->str_len / init->str_width - 1 > d.ty->array_len)
 			brkcc_fatal("initialiser string too long");
 	}
 	if (!v)
@@ -2083,10 +2091,10 @@ static struct init *parse_initializer(struct brkcc_type *ty)
 {
 	struct init *in;
 
-	if (ty->kind == BRKCC_TY_ARRAY && ty->base->kind == BRKCC_TY_CHAR &&
-	    is_kind(BRKCC_TK_STR)) {
+	if (ty->kind == BRKCC_TY_ARRAY && is_kind(BRKCC_TK_STR) &&
+	    ty->base->size == cur_token()->str_width) {
 		in = new_init(INIT_STRING);
-		in->str_len = concat_strings(&in->str);
+		in->str_len = concat_strings(&in->str, &in->str_width);
 		return in;
 	}
 
@@ -2255,17 +2263,24 @@ static void build_local_init(struct brkcc_node *lv, struct brkcc_type *ty, struc
 		return;
 	}
 	if (in->kind == INIT_STRING) {
-		int copy;
+		int copy, elem, j;
 
-		if (ty->kind != BRKCC_TY_ARRAY || ty->base->kind != BRKCC_TY_CHAR)
+		if (ty->kind != BRKCC_TY_ARRAY ||
+		    ty->base->size != in->str_width)
 			brkcc_fatal("invalid string initialiser");
-		copy = in->str_len < ty->array_len ? in->str_len :
-						     ty->array_len;
+		copy = in->str_len / in->str_width;
+		if (copy > ty->array_len)
+			copy = ty->array_len;
 		for (i = 0; i < copy; i++) {
 			struct brkcc_node *el = new_element_node(lv, i);
+			unsigned long v = 0;
 
+			for (j = 0; j < in->str_width; j++)
+				v |= (unsigned long)in->str[i * in->str_width + j] <<
+				     (j * 8);
+			elem = (int)v;
 			append_expr_stmt(tail,
-					 new_assign(el, brkcc_new_num(in->str[i])));
+					 new_assign(el, brkcc_new_num(elem)));
 		}
 		return;
 	}
@@ -2467,10 +2482,12 @@ static void materialize_global_init(struct brkcc_sym *s, struct brkcc_type *ty,
 	if (in->kind == INIT_STRING) {
 		int copy;
 
-		if (ty->kind != BRKCC_TY_ARRAY || ty->base->kind != BRKCC_TY_CHAR)
+		if (ty->kind != BRKCC_TY_ARRAY ||
+		    ty->base->size != in->str_width)
 			brkcc_fatal("invalid string initialiser");
-		copy = in->str_len < ty->array_len ? in->str_len :
-						     ty->array_len;
+		copy = in->str_len;
+		if (copy > ty->array_len * in->str_width)
+			copy = ty->array_len * in->str_width;
 		memcpy(s->init + offset, in->str, (size_t)copy);
 		return;
 	}
@@ -2575,7 +2592,7 @@ static void infer_local_array_size(struct brkcc_type *ty, struct init *in,
 	if (!in)
 		brkcc_fatal("array '%s' needs a size", name);
 	if (in->kind == INIT_STRING)
-		len = in->str_len;
+		len = in->str_len / in->str_width;
 	else if (in->kind == INIT_LIST)
 		len = in->max_index;
 	else
@@ -2670,9 +2687,9 @@ static struct brkcc_node *parse_local_decl(void)
 			infer_local_array_size(d.ty, in, d.name);
 		if (in && in->kind == INIT_STRING) {
 			if (d.ty->kind != BRKCC_TY_ARRAY ||
-			    d.ty->base->kind != BRKCC_TY_CHAR)
+			    d.ty->base->size != in->str_width)
 				brkcc_fatal("invalid string initialiser");
-			if (in->str_len - 1 > d.ty->array_len)
+			if (in->str_len / in->str_width - 1 > d.ty->array_len)
 				brkcc_fatal("initialiser string too long");
 		}
 		if (is_extern) {
@@ -3005,13 +3022,19 @@ static struct brkcc_node *parse_primary(void)
 	}
 	if (is_kind(BRKCC_TK_STR)) {
 		unsigned char *bytes;
-		int len = concat_strings(&bytes);
-		struct brkcc_sym *s = new_string_sym(bytes, len);
-		struct brkcc_node *n = brkcc_new_node(BRKCC_ND_STR);
+		int width;
+		int len = concat_strings(&bytes, &width);
+		struct brkcc_type *base;
+		struct brkcc_sym *s;
+		struct brkcc_node *n;
 
+		base = width == 1 ? brkcc_ty_char :
+		       width == 2 ? brkcc_ty_ushort : brkcc_ty_int;
+		s = new_string_sym(bytes, len, width);
+		n = brkcc_new_node(BRKCC_ND_STR);
 		free(bytes);
 		n->sym = s;
-		n->ty = brkcc_ty_array(brkcc_ty_char, len);
+		n->ty = brkcc_ty_array(base, len / width);
 		return n;
 	}
 	if (is_kind(BRKCC_TK_IDENT)) {

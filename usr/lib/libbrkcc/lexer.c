@@ -121,12 +121,13 @@ static int read_escape(void)
 	}
 }
 
-static void lex_string(void)
+static void lex_string(int width)
 {
 	int line = lex_line;
 	int col = lex_col;
 	struct brkcc_buf b;
 	char *raw;
+	int i;
 
 	advancec(); /* opening quote */
 	brkcc_buf_init(&b);
@@ -139,13 +140,16 @@ static void lex_string(void)
 			break;
 		if (c == '\\')
 			c = read_escape();
-		brkcc_buf_byte(&b, c);
+		for (i = 0; i < width; i++)
+			brkcc_buf_byte(&b, (c >> (i * 8)) & 0xff);
 	}
-	brkcc_buf_byte(&b, 0);
+	for (i = 0; i < width; i++)
+		brkcc_buf_byte(&b, 0);
 	raw = brkcc_xstrndup((const char *)b.data, (size_t)b.len);
 	push_token(BRKCC_TK_STR, raw, 0, line, col);
 	brkcc_tokens[brkcc_ntokens - 1].str = (unsigned char *)raw;
 	brkcc_tokens[brkcc_ntokens - 1].str_len = b.len;
+	brkcc_tokens[brkcc_ntokens - 1].str_width = width;
 	free(b.data);
 }
 
@@ -509,6 +513,37 @@ void brkcc_lex_all(const char *src, int len)
 		if (c == '#')
 			brkcc_fatal("%d:%d: preprocessor directives are not supported",
 			      lex_line, lex_col);
+		if (c == 'L' && (peekc2() == '"' || peekc2() == '\'')) {
+			advancec();
+			if (peekc() == '"')
+				lex_string(4);
+			else
+				lex_char();
+			continue;
+		}
+		if (c == 'u' && peekc2() == '8' && lex_pos + 2 < lex_len &&
+		    lex_src[lex_pos + 2] == '"') {
+			advancec();
+			advancec();
+			lex_string(1);
+			continue;
+		}
+		if (c == 'u' && (peekc2() == '"' || peekc2() == '\'')) {
+			advancec();
+			if (peekc() == '"')
+				lex_string(2);
+			else
+				lex_char();
+			continue;
+		}
+		if (c == 'U' && (peekc2() == '"' || peekc2() == '\'')) {
+			advancec();
+			if (peekc() == '"')
+				lex_string(4);
+			else
+				lex_char();
+			continue;
+		}
 		if (brkcc_starts_ident(c)) {
 			lex_ident();
 			continue;
@@ -526,7 +561,7 @@ void brkcc_lex_all(const char *src, int len)
 			continue;
 		}
 		if (c == '"') {
-			lex_string();
+			lex_string(1);
 			continue;
 		}
 		if (lex_operator())
