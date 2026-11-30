@@ -62,10 +62,15 @@ static void link_define(struct brkcc_sym *s)
 		return;
 	l = link_find(s->name);
 	if (l) {
-		/* A strong definition supersedes a weak one. */
-		if (s->is_weak && !l->sym->is_weak)
+		/*
+		 * A strong definition supersedes a weak one.  The first of
+		 * several weak definitions wins, as with GNU ld; archive
+		 * members such as close.o and __stdio_close.o both provide
+		 * a weak __aio_close.
+		 */
+		if (s->is_weak)
 			return;
-		if (!s->is_weak && l->sym->is_weak) {
+		if (l->sym->is_weak) {
 			l->sym = s;
 			return;
 		}
