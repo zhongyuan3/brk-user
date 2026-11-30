@@ -1914,7 +1914,7 @@ static void parse_global_var(struct declarator d, bool is_static,
 			if (!init)
 				brkcc_fatal("array size is missing for '%s'", d.name);
 			if (init->kind == INIT_STRING)
-				len = init->str_len;
+				len = init->str_len / init->str_width;
 			else if (init->kind == INIT_LIST)
 				len = init->max_index;
 			else
