@@ -21,6 +21,10 @@ compiler with common GNU extensions and standard ELF support.
 4. Common GNU builtins (`offsetof`, `constant_p`, `expect`, `unreachable`).
 5. Standard ELF improvements: `.note.GNU-stack`, `PT_GNU_STACK` and
    `SHN_COMMON` input symbols.
+6. File-scope compound literals, packed/aligned attributes and the GNU
+   `weak` attribute.
+7. Static PIC object input via linker-synthesized GOT entries
+   (`R_RISCV_GOT_HI20`).
 
 ## Remaining C99 work
 
@@ -34,8 +38,8 @@ compiler with common GNU extensions and standard ELF support.
 
 ## Remaining GNU work
 
-- `__attribute__` parsing and semantics (`packed`, `aligned`, `section`,
-  `weak`, `alias`, `visibility`, `constructor`, `destructor`, `cleanup`).
+- Remaining `__attribute__` semantics (`section`, `alias`, `visibility`,
+  `constructor`, `destructor`, `cleanup`).
 - Statement expressions, local labels, case ranges and computed goto.
 - Extended inline asm, `__int128`, `__auto_type`, `__thread`.
 - Remaining builtins (`bswap`, `clz`, `ctz`, `popcount`, overflow,
