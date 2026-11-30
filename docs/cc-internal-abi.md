@@ -138,21 +138,23 @@ unusual mixed base types.
 
 - `e_machine = EM_RISCV`, `e_flags` selects the LP64D double-float ABI;
 - sections: `.text`, `.data`, `.bss`, `.rela.text`, `.rela.data`, `.symtab`,
-  `.strtab`, `.shstrtab`;
+  `.strtab`, `.note.GNU-stack`, `.shstrtab`;
 - relocations: `R_RISCV_HI20`/`R_RISCV_LO12_I` for address materialization,
   `R_RISCV_JAL` for calls, and `R_RISCV_32`/`R_RISCV_64` for initialized
   data pointers;
 - a `.riscv.attributes` section with `Tag_RISCV_stack_align = 16` and an
   `rv64i2p1_m2p0_f2p2_d2p2` architecture string;
+- a zero-sized `.note.GNU-stack` section, so GNU linkers can mark the
+  process stack non-executable;
 - the section header table is present, so GNU `readelf`/`objdump` and
   `ld -r` consume the objects directly.
 
 Linker relaxation is not emitted.
 
 The built-in linker also reads GCC-produced ELF objects and static archives,
-extracting archive members on demand.  It supports the RVC branch/jump,
-`CALL_PLT`, PC-relative HI20/LO12, LO12_S and 32/64-bit data relocations used
-by the in-tree libc and libgcc.  The previous private CCO2 and CCO1 formats
+extracting archive members on demand.  It supports `SHN_COMMON` tentative
+symbols, the RVC branch/jump, `CALL_PLT`, PC-relative HI20/LO12, LO12_S and
+32/64-bit data relocations used by the in-tree libc and libgcc.  The previous private CCO2 and CCO1 formats
 remain readable; `--cco2-object` can still write CCO2 for compatibility
 testing.
 

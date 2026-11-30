@@ -853,7 +853,7 @@ void brkcc_link_and_write(const char *path)
 	put32(file + 48, out_flags);
 	put16(file + 52, 64); /* e_ehsize */
 	put16(file + 54, 56); /* e_phentsize */
-	put16(file + 56, 2); /* e_phnum */
+	put16(file + 56, 3); /* e_phnum */
 	put16(file + 58, 0); /* e_shentsize */
 	put16(file + 60, 0); /* e_shnum */
 	put16(file + 62, 0); /* e_shstrndx */
@@ -877,6 +877,16 @@ void brkcc_link_and_write(const char *path)
 	put64(file + 152, data_off);
 	put64(file + 160, mem_len - data_file_off);
 	put64(file + 168, 0x1000);
+
+	/* program header 2: non-executable stack marker */
+	put32(file + 176, 0x6474e551); /* PT_GNU_STACK */
+	put32(file + 180, 6); /* R|W */
+	put64(file + 184, 0);
+	put64(file + 192, 0);
+	put64(file + 200, 0);
+	put64(file + 208, 0);
+	put64(file + 216, 0);
+	put64(file + 224, 0x10);
 
 	fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0755);
 	if (fd < 0)

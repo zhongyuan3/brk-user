@@ -80,6 +80,7 @@ enum {
 	SH_SYMTAB,
 	SH_STRTAB,
 	SH_ATTR,
+	SH_NOTE,
 	SH_SHSTRTAB,
 	SH_COUNT,
 };
@@ -423,7 +424,7 @@ void brkcc_write_elf_object(const char *path, struct brkcc_unit *u)
 		static const char *const names[SH_COUNT] = {
 			"", ".text", ".data", ".bss", ".rela.text",
 			".rela.data", ".symtab", ".strtab",
-			".riscv.attributes", ".shstrtab",
+			".riscv.attributes", ".note.GNU-stack", ".shstrtab",
 		};
 
 		for (i = 1; i < SH_COUNT; i++)
@@ -479,6 +480,9 @@ void brkcc_write_elf_object(const char *path, struct brkcc_unit *u)
 	shalign[SH_ATTR] = 1;
 	elf_append(&out, attr.data, attr.len);
 
+	shoff[SH_NOTE] = (unsigned long)out.len;
+	shsize[SH_NOTE] = 0;
+	shalign[SH_NOTE] = 1;
 	shoff[SH_SHSTRTAB] = (unsigned long)out.len;
 	shsize[SH_SHSTRTAB] = (unsigned long)shstrtab.len;
 	shalign[SH_SHSTRTAB] = 1;
@@ -559,6 +563,9 @@ void brkcc_write_elf_object(const char *path, struct brkcc_unit *u)
 			break;
 		case SH_ATTR:
 			type = SHT_RISCV_ATTRIBUTES;
+			break;
+		case SH_NOTE:
+			type = SHT_PROGBITS;
 			break;
 		default:
 			break;
@@ -957,8 +964,21 @@ struct brkcc_unit *brkcc_read_elf_object(const char *path, const unsigned char *
 				s->size = 0;
 				s->align = 8;
 			} else if (shndx == SHN_COMMON) {
-				brkcc_fatal("common symbol '%s' in '%s' is not supported",
-				      name, path);
+				unsigned long align = value ? value : 8;
+
+				if (align > 4096 || (align & (align - 1)))
+					brkcc_fatal("bad common alignment for '%s' in '%s'",
+					      name, path);
+				bss_len = er_align(bss_len, align, path);
+				if (size > (unsigned long)INT_MAX - bss_len)
+					brkcc_fatal("common symbol too large in '%s'",
+					      path);
+				s->defined = true;
+				s->sec = BRKCC_SEC_BSS;
+				s->offset = (int)bss_len;
+				s->size = (int)size;
+				s->align = (int)align;
+				bss_len += size;
 			} else if (shndx >= nsecs) {
 				brkcc_fatal("symbol '%s' in '%s' has an unsupported section index",
 				      name, path);
@@ -993,6 +1013,8 @@ struct brkcc_unit *brkcc_read_elf_object(const char *path, const unsigned char *
 			tail = s;
 		}
 	}
+
+	u->bss_len = (int)bss_len;
 
 	for (i = 1; i < nsecs; i++) {
 		const struct elf_section *rs = &secs[i];
