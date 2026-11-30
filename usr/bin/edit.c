@@ -1,33 +1,33 @@
-#include <getopt.h>
 #include <err.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <getopt.h>
 #include <signal.h>
 #include <stdarg.h>
+#include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/ioctl.h>
+#include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/syscall.h>
+#include <sys/types.h>
 #include <termios.h>
 #include <unistd.h>
-#include <stdbool.h>
-#include <sys/socket.h>
-#include <sys/types.h>
 
-#define TAB_WIDTH 8
-#define MAX_FILE_SIZE (4 * 1024 * 1024)
-#define OUTBUF_SIZE 4096
+#define ED_TAB_WIDTH 8
+#define ED_MAX_FILE_SIZE (4 * 1024 * 1024)
+#define ED_OUTBUF_SIZE 4096
 
-struct line {
+struct ed_line {
 	char *data;
 	size_t len;
 	size_t cap;
 };
 
-struct editor {
-	struct line *lines;
+struct ed_editor {
+	struct ed_line *lines;
 	size_t nlines;
 	size_t cap;
 
@@ -49,25 +49,23 @@ struct editor {
 	char status[192];
 };
 
-struct outbuf {
-	char data[OUTBUF_SIZE];
+struct ed_outbuf {
+	char data[ED_OUTBUF_SIZE];
 	size_t len;
 };
 
-struct key_state {
+struct ed_key_state {
 	int esc;
 	int ticks;
 	unsigned char seq[8];
 	size_t n;
 };
 
-static struct termios saved_termios;
-static volatile int termios_saved;
-static volatile int winch_flag;
+static struct termios ed_saved_termios;
+static volatile int ed_termios_saved;
+static volatile int ed_winch_flag;
 
-/* ---- basic allocation helpers ---- */
-
-static char *xstrndup(const char *s, size_t n)
+static char *ed_xstrndup(const char *s, size_t n)
 {
 	char *p = malloc(n + 1);
 
@@ -78,7 +76,7 @@ static char *xstrndup(const char *s, size_t n)
 	return p;
 }
 
-static int line_reserve(struct line *line, size_t need)
+static int ed_line_reserve(struct ed_line *line, size_t need)
 {
 	size_t cap;
 	char *p;
@@ -103,9 +101,9 @@ static int line_reserve(struct line *line, size_t need)
 	return 0;
 }
 
-static int line_assign(struct line *line, const char *s, size_t n)
+static int ed_line_assign(struct ed_line *line, const char *s, size_t n)
 {
-	if (line_reserve(line, n + 1))
+	if (ed_line_reserve(line, n + 1))
 		return -1;
 	memcpy(line->data, s, n);
 	line->data[n] = '\0';
@@ -113,12 +111,12 @@ static int line_assign(struct line *line, const char *s, size_t n)
 	return 0;
 }
 
-static int line_insert_bytes(struct line *line, size_t pos, const char *s,
-			     size_t n)
+static int ed_line_insert_bytes(struct ed_line *line, size_t pos, const char *s,
+				size_t n)
 {
 	if (pos > line->len)
 		return -1;
-	if (line_reserve(line, line->len + n + 1))
+	if (ed_line_reserve(line, line->len + n + 1))
 		return -1;
 
 	memmove(line->data + pos + n, line->data + pos, line->len - pos);
@@ -128,22 +126,21 @@ static int line_insert_bytes(struct line *line, size_t pos, const char *s,
 	return 0;
 }
 
-static void line_delete_bytes(struct line *line, size_t pos, size_t n)
+static void ed_line_delete_bytes(struct ed_line *line, size_t pos, size_t n)
 {
 	if (pos >= line->len)
 		return;
 	if (n > line->len - pos)
 		n = line->len - pos;
-	memmove(line->data + pos, line->data + pos + n,
-		line->len - pos - n);
+	memmove(line->data + pos, line->data + pos + n, line->len - pos - n);
 	line->len -= n;
 	line->data[line->len] = '\0';
 }
 
-static int ed_reserve_lines(struct editor *ed, size_t n)
+static int ed_reserve_lines(struct ed_editor *ed, size_t n)
 {
 	size_t cap;
-	struct line *p;
+	struct ed_line *p;
 
 	if (n <= ed->cap)
 		return 0;
@@ -167,7 +164,7 @@ static int ed_reserve_lines(struct editor *ed, size_t n)
 	return 0;
 }
 
-static int ed_insert_line(struct editor *ed, size_t idx)
+static int ed_insert_line(struct ed_editor *ed, size_t idx)
 {
 	if (idx > ed->nlines)
 		return -1;
@@ -181,7 +178,7 @@ static int ed_insert_line(struct editor *ed, size_t idx)
 	return 0;
 }
 
-static void ed_remove_line(struct editor *ed, size_t idx)
+static void ed_remove_line(struct ed_editor *ed, size_t idx)
 {
 	if (idx >= ed->nlines)
 		return;
@@ -193,16 +190,14 @@ static void ed_remove_line(struct editor *ed, size_t idx)
 	memset(&ed->lines[ed->nlines], 0, sizeof(ed->lines[0]));
 }
 
-static int ed_append_line(struct editor *ed, const char *s, size_t n)
+static int ed_append_line(struct ed_editor *ed, const char *s, size_t n)
 {
 	if (ed_insert_line(ed, ed->nlines))
 		return -1;
-	return line_assign(&ed->lines[ed->nlines - 1], s, n);
+	return ed_line_assign(&ed->lines[ed->nlines - 1], s, n);
 }
 
-/* ---- file loading ---- */
-
-static int load_file(struct editor *ed)
+static int ed_load_file(struct ed_editor *ed)
 {
 	struct stat st;
 	char *buf = NULL;
@@ -219,7 +214,7 @@ static int load_file(struct editor *ed)
 	}
 
 	if (fstat(fd, &st) || st.st_size < 0 ||
-	    (unsigned long)st.st_size > MAX_FILE_SIZE) {
+	    (unsigned long)st.st_size > ED_MAX_FILE_SIZE) {
 		close(fd);
 		errno = EFBIG;
 		return -1;
@@ -276,9 +271,7 @@ static int load_file(struct editor *ed)
 	return 0;
 }
 
-/* ---- output helpers ---- */
-
-static int write_all(int fd, const char *buf, size_t len)
+static int ed_write_all(int fd, const char *buf, size_t len)
 {
 	size_t off = 0;
 
@@ -297,17 +290,17 @@ static int write_all(int fd, const char *buf, size_t len)
 	return 0;
 }
 
-static int out_flush(struct outbuf *out)
+static int ed_out_flush(struct ed_outbuf *out)
 {
 	if (out->len == 0)
 		return 0;
-	if (write_all(STDOUT_FILENO, out->data, out->len))
+	if (ed_write_all(STDOUT_FILENO, out->data, out->len))
 		return -1;
 	out->len = 0;
 	return 0;
 }
 
-static int out_write(struct outbuf *out, const char *s, size_t n)
+static int ed_out_write(struct ed_outbuf *out, const char *s, size_t n)
 {
 	while (n > 0) {
 		size_t room = sizeof(out->data) - out->len;
@@ -318,23 +311,23 @@ static int out_write(struct outbuf *out, const char *s, size_t n)
 		s += chunk;
 		n -= chunk;
 
-		if (out->len == sizeof(out->data) && out_flush(out))
+		if (out->len == sizeof(out->data) && ed_out_flush(out))
 			return -1;
 	}
 	return 0;
 }
 
-static int out_str(struct outbuf *out, const char *s)
+static int ed_out_str(struct ed_outbuf *out, const char *s)
 {
-	return out_write(out, s, strlen(s));
+	return ed_out_write(out, s, strlen(s));
 }
 
-static int out_char(struct outbuf *out, char c)
+static int ed_out_char(struct ed_outbuf *out, char c)
 {
-	return out_write(out, &c, 1);
+	return ed_out_write(out, &c, 1);
 }
 
-static int out_fmt(struct outbuf *out, const char *fmt, ...)
+static int ed_out_fmt(struct ed_outbuf *out, const char *fmt, ...)
 {
 	char tmp[256];
 	va_list ap;
@@ -348,12 +341,10 @@ static int out_fmt(struct outbuf *out, const char *fmt, ...)
 		return -1;
 	if ((size_t)n >= sizeof(tmp))
 		n = (int)sizeof(tmp) - 1;
-	return out_write(out, tmp, (size_t)n);
+	return ed_out_write(out, tmp, (size_t)n);
 }
 
-/* ---- display geometry ---- */
-
-static size_t line_width(const struct line *line, size_t col)
+static size_t ed_line_width(const struct ed_line *line, size_t col)
 {
 	size_t width = 0;
 
@@ -362,16 +353,16 @@ static size_t line_width(const struct line *line, size_t col)
 
 	for (size_t i = 0; i < col; i++) {
 		if (line->data[i] == '\t')
-			width += TAB_WIDTH - (width % TAB_WIDTH);
+			width += ED_TAB_WIDTH - (width % ED_TAB_WIDTH);
 		else
 			width++;
 	}
 	return width;
 }
 
-static void clamp_cursor(struct editor *ed)
+static void ed_clamp_cursor(struct ed_editor *ed)
 {
-	struct line *line;
+	struct ed_line *line;
 
 	if (ed->nlines == 0)
 		return;
@@ -385,13 +376,13 @@ static void clamp_cursor(struct editor *ed)
 		ed->col = line->len;
 }
 
-static void ensure_visible(struct editor *ed)
+static void ed_ensure_visible(struct ed_editor *ed)
 {
 	int text_rows = ed->rows > 1 ? ed->rows - 1 : 1;
-	struct line *line;
+	struct ed_line *line;
 	size_t width;
 
-	clamp_cursor(ed);
+	ed_clamp_cursor(ed);
 
 	if (ed->row >= ed->top + (size_t)text_rows)
 		ed->top = ed->row - (size_t)text_rows + 1;
@@ -399,7 +390,7 @@ static void ensure_visible(struct editor *ed)
 		ed->top = ed->row;
 
 	line = &ed->lines[ed->row];
-	width = line_width(line, ed->col);
+	width = ed_line_width(line, ed->col);
 
 	if (width < ed->left)
 		ed->left = width;
@@ -407,8 +398,8 @@ static void ensure_visible(struct editor *ed)
 		ed->left = width - (size_t)ed->cols + 1;
 }
 
-static int render_line(struct outbuf *out, const struct line *line,
-		       size_t left, size_t cols)
+static int ed_render_line(struct ed_outbuf *out, const struct ed_line *line,
+			  size_t left, size_t cols)
 {
 	size_t disp = 0;
 	size_t i = 0;
@@ -418,7 +409,7 @@ static int render_line(struct outbuf *out, const struct line *line,
 		size_t next;
 
 		if (c == '\t')
-			next = disp + (TAB_WIDTH - (disp % TAB_WIDTH));
+			next = disp + (ED_TAB_WIDTH - (disp % ED_TAB_WIDTH));
 		else
 			next = disp + 1;
 
@@ -427,13 +418,12 @@ static int render_line(struct outbuf *out, const struct line *line,
 				size_t d = disp < left ? left : disp;
 
 				for (; d < next && d < left + cols; d++)
-					if (out_char(out, ' '))
+					if (ed_out_char(out, ' '))
 						return -1;
 			} else if (disp >= left) {
-				char show = (c >= 0x20 && c != 0x7f) ?
-						    (char)c :
-						    '.';
-				if (out_char(out, show))
+				char show = (c >= 0x20 && c != 0x7f) ? (char)c :
+								       '.';
+				if (ed_out_char(out, show))
 					return -1;
 			}
 		}
@@ -442,88 +432,84 @@ static int render_line(struct outbuf *out, const struct line *line,
 	return 0;
 }
 
-static int draw(struct editor *ed)
+static int ed_draw(struct ed_editor *ed)
 {
-	struct outbuf out = { .len = 0 };
+	struct ed_outbuf out = { .len = 0 };
 	char status[256];
 	int text_rows = ed->rows > 1 ? ed->rows - 1 : 1;
 	size_t width;
 	size_t crow;
 	size_t ccol;
-	ensure_visible(ed);
+	ed_ensure_visible(ed);
 
-	if (out_str(&out, "\033[?25l\033[H"))
+	if (ed_out_str(&out, "\033[?25l\033[H"))
 		return -1;
 
 	for (int r = 0; r < text_rows; r++) {
 		size_t idx = ed->top + (size_t)r;
 
 		if (idx < ed->nlines &&
-		    render_line(&out, &ed->lines[idx], ed->left,
-				(size_t)ed->cols))
+		    ed_render_line(&out, &ed->lines[idx], ed->left,
+				   (size_t)ed->cols))
 			return -1;
-		if (out_str(&out, "\033[K\r\n"))
+		if (ed_out_str(&out, "\033[K\r\n"))
 			return -1;
 	}
 
-	if (out_str(&out, "\033[0m"))
+	if (ed_out_str(&out, "\033[0m"))
 		return -1;
 
-	snprintf(status, sizeof(status), " %s%s  %lu:%lu  %s%s%s",
-		 ed->path, ed->dirty ? " [modified]" : "",
-		 (unsigned long)(ed->row + 1), (unsigned long)(ed->col + 1),
-		 ed->debug_keys ? "keys: " : "",
-		 ed->debug_keys ? ed->keylog : "",
-		 ed->status);
+	snprintf(status, sizeof(status), " %s%s  %lu:%lu  %s%s%s", ed->path,
+		 ed->dirty ? " [modified]" : "", (unsigned long)(ed->row + 1),
+		 (unsigned long)(ed->col + 1), ed->debug_keys ? "keys: " : "",
+		 ed->debug_keys ? ed->keylog : "", ed->status);
 
 	size_t status_len = strlen(status);
 
-	if (out_str(&out, "\033[7m"))
+	if (ed_out_str(&out, "\033[7m"))
 		return -1;
 	/* Avoid writing the very last cell: it can trigger terminal wrap. */
 	for (int i = 0; i < ed->cols - 1; i++) {
 		char c = i < (int)status_len ? status[i] : ' ';
 
-		if (out_char(&out, c))
+		if (ed_out_char(&out, c))
 			return -1;
 	}
-	if (out_str(&out, "\033[0m\033[K"))
+	if (ed_out_str(&out, "\033[0m\033[K"))
 		return -1;
 
-	width = line_width(&ed->lines[ed->row], ed->col);
+	width = ed_line_width(&ed->lines[ed->row], ed->col);
 	crow = ed->row - ed->top + 1;
 	ccol = width >= ed->left ? width - ed->left + 1 : 1;
-	if (out_fmt(&out, "\033[%lu;%luH\033[?25h", (unsigned long)crow,
-		    (unsigned long)ccol))
+	if (ed_out_fmt(&out, "\033[%lu;%luH\033[?25h", (unsigned long)crow,
+		       (unsigned long)ccol))
 		return -1;
 
-	return out_flush(&out);
+	return ed_out_flush(&out);
 }
 
-/* ---- editing operations ---- */
-
-static void mark_dirty(struct editor *ed)
+static void ed_mark_dirty(struct ed_editor *ed)
 {
 	ed->dirty = 1;
 	ed->quit_armed = 0;
 	ed->status[0] = '\0';
 }
 
-static void move_up(struct editor *ed)
+static void ed_move_up(struct ed_editor *ed)
 {
 	if (ed->row > 0)
 		ed->row--;
-	clamp_cursor(ed);
+	ed_clamp_cursor(ed);
 }
 
-static void move_down(struct editor *ed)
+static void ed_move_down(struct ed_editor *ed)
 {
 	if (ed->row + 1 < ed->nlines)
 		ed->row++;
-	clamp_cursor(ed);
+	ed_clamp_cursor(ed);
 }
 
-static void move_left(struct editor *ed)
+static void ed_move_left(struct ed_editor *ed)
 {
 	if (ed->col > 0) {
 		ed->col--;
@@ -533,9 +519,9 @@ static void move_left(struct editor *ed)
 	}
 }
 
-static void move_right(struct editor *ed)
+static void ed_move_right(struct ed_editor *ed)
 {
-	struct line *line = &ed->lines[ed->row];
+	struct ed_line *line = &ed->lines[ed->row];
 
 	if (ed->col < line->len) {
 		ed->col++;
@@ -545,17 +531,17 @@ static void move_right(struct editor *ed)
 	}
 }
 
-static void move_home(struct editor *ed)
+static void ed_move_home(struct ed_editor *ed)
 {
 	ed->col = 0;
 }
 
-static void move_end(struct editor *ed)
+static void ed_move_end(struct ed_editor *ed)
 {
 	ed->col = ed->lines[ed->row].len;
 }
 
-static void move_page(struct editor *ed, int direction)
+static void ed_move_page(struct ed_editor *ed, int direction)
 {
 	int text_rows = ed->rows > 1 ? ed->rows - 1 : 1;
 	size_t step = (size_t)text_rows;
@@ -569,30 +555,30 @@ static void move_page(struct editor *ed, int direction)
 		if (ed->row > last)
 			ed->row = last;
 	}
-	clamp_cursor(ed);
+	ed_clamp_cursor(ed);
 }
 
-static void insert_byte(struct editor *ed, unsigned char c)
+static void ed_insert_byte(struct ed_editor *ed, unsigned char c)
 {
-	struct line *line = &ed->lines[ed->row];
+	struct ed_line *line = &ed->lines[ed->row];
 
-	if (line_insert_bytes(line, ed->col, (const char *)&c, 1))
+	if (ed_line_insert_bytes(line, ed->col, (const char *)&c, 1))
 		return;
 	ed->col++;
-	mark_dirty(ed);
+	ed_mark_dirty(ed);
 }
 
-static void insert_newline(struct editor *ed)
+static void ed_insert_newline(struct ed_editor *ed)
 {
-	struct line *line = &ed->lines[ed->row];
+	struct ed_line *line = &ed->lines[ed->row];
 	size_t tail = line->len - ed->col;
 
 	if (ed_insert_line(ed, ed->row + 1))
 		return;
 
 	line = &ed->lines[ed->row];
-	if (line_assign(&ed->lines[ed->row + 1],
-			line->data ? line->data + ed->col : "", tail))
+	if (ed_line_assign(&ed->lines[ed->row + 1],
+			   line->data ? line->data + ed->col : "", tail))
 		return;
 
 	line->len = ed->col;
@@ -601,74 +587,72 @@ static void insert_newline(struct editor *ed)
 
 	ed->row++;
 	ed->col = 0;
-	mark_dirty(ed);
+	ed_mark_dirty(ed);
 }
 
-static void backspace(struct editor *ed)
+static void ed_backspace(struct ed_editor *ed)
 {
-	struct line *line = &ed->lines[ed->row];
+	struct ed_line *line = &ed->lines[ed->row];
 
 	if (ed->col > 0) {
-		line_delete_bytes(line, ed->col - 1, 1);
+		ed_line_delete_bytes(line, ed->col - 1, 1);
 		ed->col--;
-		mark_dirty(ed);
+		ed_mark_dirty(ed);
 	} else if (ed->row > 0) {
-		struct line *prev = &ed->lines[ed->row - 1];
+		struct ed_line *prev = &ed->lines[ed->row - 1];
 		size_t old_len = prev->len;
 
-		if (line->len &&
-		    line_insert_bytes(prev, prev->len, line->data, line->len))
+		if (line->len && ed_line_insert_bytes(prev, prev->len,
+						      line->data, line->len))
 			return;
 		ed_remove_line(ed, ed->row);
 		ed->row--;
 		ed->col = old_len;
-		mark_dirty(ed);
+		ed_mark_dirty(ed);
 	}
 }
 
-static void delete_forward(struct editor *ed)
+static void ed_delete_forward(struct ed_editor *ed)
 {
-	struct line *line = &ed->lines[ed->row];
+	struct ed_line *line = &ed->lines[ed->row];
 
 	if (ed->col < line->len) {
-		line_delete_bytes(line, ed->col, 1);
-		mark_dirty(ed);
+		ed_line_delete_bytes(line, ed->col, 1);
+		ed_mark_dirty(ed);
 	} else if (ed->row + 1 < ed->nlines) {
-		struct line *next = &ed->lines[ed->row + 1];
+		struct ed_line *next = &ed->lines[ed->row + 1];
 
-		if (next->len &&
-		    line_insert_bytes(line, line->len, next->data, next->len))
+		if (next->len && ed_line_insert_bytes(line, line->len,
+						      next->data, next->len))
 			return;
 		ed_remove_line(ed, ed->row + 1);
-		mark_dirty(ed);
+		ed_mark_dirty(ed);
 	}
 }
 
-static void kill_to_eol(struct editor *ed)
+static void ed_kill_to_eol(struct ed_editor *ed)
 {
-	struct line *line = &ed->lines[ed->row];
+	struct ed_line *line = &ed->lines[ed->row];
 
 	if (ed->col >= line->len)
 		return;
 	line->len = ed->col;
 	line->data[line->len] = '\0';
-	mark_dirty(ed);
+	ed_mark_dirty(ed);
 }
 
-/* ---- saving ---- */
-
-static char *parent_dir(const char *path)
+static char *ed_parent_dir(const char *path)
 {
 	const char *slash = strrchr(path, '/');
 
 	if (!slash)
-		return xstrndup(".", 1);
+		return ed_xstrndup(".", 1);
 	if (slash == path)
-		return xstrndup("/", 1);
-	return xstrndup(path, (size_t)(slash - path));
+		return ed_xstrndup("/", 1);
+	return ed_xstrndup(path, (size_t)(slash - path));
 }
 
-static int save_file(struct editor *ed)
+static int ed_save_file(struct ed_editor *ed)
 {
 	size_t plen = strlen(ed->path);
 	char *tmp = malloc(plen + 16);
@@ -688,18 +672,17 @@ static int save_file(struct editor *ed)
 	}
 
 	for (size_t i = 0; i < ed->nlines; i++) {
-		struct line *line = &ed->lines[i];
+		struct ed_line *line = &ed->lines[i];
 		bool newline = (i + 1 < ed->nlines) || line->len > 0;
 
-		if (line->len &&
-		    write_all(fd, line->data, line->len)) {
-			snprintf(ed->status, sizeof(ed->status),
-				 "write: %s", strerror(errno));
+		if (line->len && ed_write_all(fd, line->data, line->len)) {
+			snprintf(ed->status, sizeof(ed->status), "write: %s",
+				 strerror(errno));
 			goto out_close;
 		}
-		if (newline && write_all(fd, "\n", 1)) {
-			snprintf(ed->status, sizeof(ed->status),
-				 "write: %s", strerror(errno));
+		if (newline && ed_write_all(fd, "\n", 1)) {
+			snprintf(ed->status, sizeof(ed->status), "write: %s",
+				 strerror(errno));
 			goto out_close;
 		}
 	}
@@ -749,9 +732,7 @@ out_free:
 	return result;
 }
 
-/* ---- key handling ---- */
-
-static void request_quit(struct editor *ed)
+static void ed_request_quit(struct ed_editor *ed)
 {
 	if (ed->dirty && !ed->quit_armed) {
 		snprintf(ed->status, sizeof(ed->status),
@@ -762,7 +743,7 @@ static void request_quit(struct editor *ed)
 	ed->quit = 1;
 }
 
-static void reset_escape(struct key_state *keys)
+static void ed_reset_escape(struct ed_key_state *keys)
 {
 	keys->esc = 0;
 	keys->ticks = 0;
@@ -770,7 +751,7 @@ static void reset_escape(struct key_state *keys)
 }
 
 /* Return 0: need more bytes, 1: handled, -1: invalid sequence. */
-static int parse_escape(struct editor *ed, struct key_state *keys)
+static int ed_parse_escape(struct ed_editor *ed, struct ed_key_state *keys)
 {
 	char tmp[sizeof(keys->seq) + 1];
 	size_t n = keys->n;
@@ -787,13 +768,13 @@ static int parse_escape(struct editor *ed, struct key_state *keys)
 			return 0;
 		if (n == 2) {
 			if (tmp[1] == 'A')
-				move_up(ed);
+				ed_move_up(ed);
 			else if (tmp[1] == 'B')
-				move_down(ed);
+				ed_move_down(ed);
 			else if (tmp[1] == 'C')
-				move_right(ed);
+				ed_move_right(ed);
 			else if (tmp[1] == 'D')
-				move_left(ed);
+				ed_move_left(ed);
 			else
 				return -1;
 			return 1;
@@ -810,22 +791,22 @@ static int parse_escape(struct editor *ed, struct key_state *keys)
 	if (final >= 'A' && final <= 'Z') {
 		switch (final) {
 		case 'A':
-			move_up(ed);
+			ed_move_up(ed);
 			break;
 		case 'B':
-			move_down(ed);
+			ed_move_down(ed);
 			break;
 		case 'C':
-			move_right(ed);
+			ed_move_right(ed);
 			break;
 		case 'D':
-			move_left(ed);
+			ed_move_left(ed);
 			break;
 		case 'H':
-			move_home(ed);
+			ed_move_home(ed);
 			break;
 		case 'F':
-			move_end(ed);
+			ed_move_end(ed);
 			break;
 		default:
 			return -1;
@@ -839,20 +820,20 @@ static int parse_escape(struct editor *ed, struct key_state *keys)
 		switch (code) {
 		case 1:
 		case 7:
-			move_home(ed);
+			ed_move_home(ed);
 			break;
 		case 4:
 		case 8:
-			move_end(ed);
+			ed_move_end(ed);
 			break;
 		case 3:
-			delete_forward(ed);
+			ed_delete_forward(ed);
 			break;
 		case 5:
-			move_page(ed, -1);
+			ed_move_page(ed, -1);
 			break;
 		case 6:
-			move_page(ed, 1);
+			ed_move_page(ed, 1);
 			break;
 		default:
 			return -1;
@@ -866,62 +847,61 @@ static int parse_escape(struct editor *ed, struct key_state *keys)
 	return -1;
 }
 
-static void handle_key(struct editor *ed, unsigned char c)
+static void ed_handle_key(struct ed_editor *ed, unsigned char c)
 {
 	switch (c) {
 	case 0x02: /* ^B */
-		move_left(ed);
+		ed_move_left(ed);
 		break;
 	case 0x06: /* ^F */
-		move_right(ed);
+		ed_move_right(ed);
 		break;
 	case 0x0e: /* ^N */
-		move_down(ed);
+		ed_move_down(ed);
 		break;
 	case 0x10: /* ^P */
-		move_up(ed);
+		ed_move_up(ed);
 		break;
 	case 0x01: /* ^A */
-		move_home(ed);
+		ed_move_home(ed);
 		break;
 	case 0x05: /* ^E */
-		move_end(ed);
+		ed_move_end(ed);
 		break;
 	case 0x0b: /* ^K */
-		kill_to_eol(ed);
+		ed_kill_to_eol(ed);
 		break;
 	case 0x0a:
 	case 0x0d:
-		insert_newline(ed);
+		ed_insert_newline(ed);
 		break;
 	case 0x08:
 	case 0x7f:
-		backspace(ed);
+		ed_backspace(ed);
 		break;
 	case 0x09:
-		insert_byte(ed, '\t');
+		ed_insert_byte(ed, '\t');
 		break;
 	case 0x11: /* ^Q */
-		request_quit(ed);
+		ed_request_quit(ed);
 		break;
 	case 0x13: /* ^S */
-		save_file(ed);
+		ed_save_file(ed);
 		break;
 	default:
 		if (c >= 0x20 && c < 0x7f)
-			insert_byte(ed, c);
+			ed_insert_byte(ed, c);
 		break;
 	}
 }
 
-static void feed_byte(struct editor *ed, struct key_state *keys,
-		      unsigned char c)
+static void ed_feed_byte(struct ed_editor *ed, struct ed_key_state *keys,
+			 unsigned char c)
 {
 	if (ed->debug_keys) {
 		size_t n = strlen(ed->keylog);
 
-		snprintf(ed->keylog + n, sizeof(ed->keylog) - n, "%02x ",
-			 c);
+		snprintf(ed->keylog + n, sizeof(ed->keylog) - n, "%02x ", c);
 		if (strlen(ed->keylog) > 40) {
 			memmove(ed->keylog, ed->keylog + 12,
 				strlen(ed->keylog + 12) + 1);
@@ -957,8 +937,8 @@ static void feed_byte(struct editor *ed, struct key_state *keys,
 
 		/* A lone ESC followed by a normal byte: drop ESC, keep byte. */
 		if (keys->n == 0 && c != '[' && c != 'O') {
-			reset_escape(keys);
-			handle_key(ed, c);
+			ed_reset_escape(keys);
+			ed_handle_key(ed, c);
 			return;
 		}
 
@@ -966,9 +946,9 @@ static void feed_byte(struct editor *ed, struct key_state *keys,
 		if (keys->n < sizeof(keys->seq))
 			keys->seq[keys->n++] = c;
 
-		r = parse_escape(ed, keys);
+		r = ed_parse_escape(ed, keys);
 		if (r != 0)
-			reset_escape(keys);
+			ed_reset_escape(keys);
 		return;
 	}
 
@@ -979,12 +959,10 @@ static void feed_byte(struct editor *ed, struct key_state *keys,
 		return;
 	}
 
-	handle_key(ed, c);
+	ed_handle_key(ed, c);
 }
 
-/* ---- terminal setup / teardown ---- */
-
-static void get_winsize(struct editor *ed)
+static void ed_get_winsize(struct ed_editor *ed)
 {
 	struct winsize ws;
 
@@ -1005,54 +983,54 @@ static void get_winsize(struct editor *ed)
 
 static volatile int alt_screen_active;
 
-static int enter_alt_screen(void)
+static int ed_enter_alt_screen(void)
 {
 	static const char enter[] = "\033[?1049h\033[H\033[2J";
 
-	if (write_all(STDOUT_FILENO, enter, sizeof(enter) - 1))
+	if (ed_write_all(STDOUT_FILENO, enter, sizeof(enter) - 1))
 		return -1;
 	alt_screen_active = 1;
 	return 0;
 }
 
-static void restore_terminal(void)
+static void ed_restore_terminal(void)
 {
 	static const char leave[] = "\033[?1049l";
 	static const char show[] = "\033[?25h\033[0m\r\n";
 	int had_alt = alt_screen_active;
 
 	if (had_alt) {
-		(void)write_all(STDOUT_FILENO, leave, sizeof(leave) - 1);
+		(void)ed_write_all(STDOUT_FILENO, leave, sizeof(leave) - 1);
 		alt_screen_active = 0;
 	}
-	if (!termios_saved)
+	if (!ed_termios_saved)
 		return;
-	(void)write_all(STDOUT_FILENO, show, had_alt ? sizeof(show) - 3 :
-		       sizeof(show) - 1);
-	(void)ioctl(STDIN_FILENO, TCSETS, &saved_termios);
-	termios_saved = 0;
+	(void)ed_write_all(STDOUT_FILENO, show,
+			   had_alt ? sizeof(show) - 3 : sizeof(show) - 1);
+	(void)ioctl(STDIN_FILENO, TCSETS, &ed_saved_termios);
+	ed_termios_saved = 0;
 }
 
-static void on_winch(int sig)
+static void ed_on_winch(int sig)
 {
 	(void)sig;
-	winch_flag = 1;
+	ed_winch_flag = 1;
 }
 
-static void on_fatal(int sig)
+static void ed_on_fatal(int sig)
 {
-	restore_terminal();
+	ed_restore_terminal();
 	_exit(128 + sig);
 }
 
-static int set_raw_mode(void)
+static int ed_set_raw_mode(void)
 {
 	struct termios raw;
 
-	if (ioctl(STDIN_FILENO, TCGETS, &saved_termios) != 0)
+	if (ioctl(STDIN_FILENO, TCGETS, &ed_saved_termios) != 0)
 		return -1;
 
-	raw = saved_termios;
+	raw = ed_saved_termios;
 	raw.c_lflag &= ~(ICANON | ECHO | ISIG | IEXTEN);
 	raw.c_iflag &= ~(ICRNL | INLCR | IGNCR | IXON | IXOFF);
 	raw.c_oflag &= ~OPOST;
@@ -1062,11 +1040,11 @@ static int set_raw_mode(void)
 	if (ioctl(STDIN_FILENO, TCSETS, &raw) != 0)
 		return -1;
 
-	termios_saved = 1;
+	ed_termios_saved = 1;
 	return 0;
 }
 
-static void free_editor(struct editor *ed)
+static void ed_free_editor(struct ed_editor *ed)
 {
 	for (size_t i = 0; i < ed->nlines; i++)
 		free(ed->lines[i].data);
@@ -1077,8 +1055,8 @@ static void free_editor(struct editor *ed)
 
 int main(int argc, char *argv[])
 {
-	struct editor ed;
-	struct key_state keys = { 0 };
+	struct ed_editor ed;
+	struct ed_key_state keys = { 0 };
 	char buf[128];
 	int err = 0;
 
@@ -1090,13 +1068,16 @@ int main(int argc, char *argv[])
 	int opt;
 	int debug_keys = 0;
 
-	while ((opt = getopt_long(argc, argv, optstring, options, NULL)) != -1) {
+	while ((opt = getopt_long(argc, argv, optstring, options, NULL)) !=
+	       -1) {
 		if (opt == 'k')
 			debug_keys = 1;
 	}
 
-	if ((argc - optind) != 1)
-		{ fprintf(stderr, "%s\n", "Usage: edit [-k] FILE"); exit(2); }
+	if ((argc - optind) != 1) {
+		fprintf(stderr, "%s\n", "Usage: edit [-k] FILE");
+		exit(2);
+	}
 
 	const char *term = getenv("TERM");
 
@@ -1114,37 +1095,37 @@ int main(int argc, char *argv[])
 	ed.path = strdup(argv[optind]);
 	if (!ed.path)
 		warnx("out of memory");
-	ed.dir = parent_dir(ed.path);
+	ed.dir = ed_parent_dir(ed.path);
 	if (!ed.dir)
 		warnx("out of memory");
 	ed.rows = 24;
 	ed.cols = 80;
 
-	if (load_file(&ed)) {
+	if (ed_load_file(&ed)) {
 		warnx("cannot load %s: %s", ed.path, strerror(errno));
-		free_editor(&ed);
+		ed_free_editor(&ed);
 		return 1;
 	}
 
-	get_winsize(&ed);
+	ed_get_winsize(&ed);
 
-	if (set_raw_mode()) {
+	if (ed_set_raw_mode()) {
 		warnx("standard input is not a terminal");
-		free_editor(&ed);
+		ed_free_editor(&ed);
 		return 1;
 	}
-	if (enter_alt_screen()) {
+	if (ed_enter_alt_screen()) {
 		warnx("cannot enter alternate screen");
-		restore_terminal();
-		free_editor(&ed);
+		ed_restore_terminal();
+		ed_free_editor(&ed);
 		return 1;
 	}
 
-	signal(SIGWINCH, on_winch);
-	signal(SIGTERM, on_fatal);
-	signal(SIGHUP, on_fatal);
+	signal(SIGWINCH, ed_on_winch);
+	signal(SIGTERM, ed_on_fatal);
+	signal(SIGHUP, ed_on_fatal);
 
-	if (draw(&ed)) {
+	if (ed_draw(&ed)) {
 		err = 1;
 		goto done;
 	}
@@ -1152,10 +1133,10 @@ int main(int argc, char *argv[])
 	for (;;) {
 		ssize_t n;
 
-		if (winch_flag) {
-			winch_flag = 0;
-			get_winsize(&ed);
-			if (draw(&ed)) {
+		if (ed_winch_flag) {
+			ed_winch_flag = 0;
+			ed_get_winsize(&ed);
+			if (ed_draw(&ed)) {
 				err = 1;
 				break;
 			}
@@ -1181,8 +1162,8 @@ int main(int argc, char *argv[])
 			 * to arrive before discarding it.
 			 */
 			if (keys.esc && ++keys.ticks >= 30) {
-				reset_escape(&keys);
-				if (draw(&ed)) {
+				ed_reset_escape(&keys);
+				if (ed_draw(&ed)) {
 					err = 1;
 					break;
 				}
@@ -1191,17 +1172,17 @@ int main(int argc, char *argv[])
 		}
 
 		for (ssize_t i = 0; i < n; i++)
-			feed_byte(&ed, &keys, (unsigned char)buf[i]);
+			ed_feed_byte(&ed, &keys, (unsigned char)buf[i]);
 
 		/* Wait for an in-flight ESC sequence before redrawing. */
-		if (!keys.esc && draw(&ed)) {
+		if (!keys.esc && ed_draw(&ed)) {
 			err = 1;
 			break;
 		}
 	}
 
 done:
-	restore_terminal();
-	free_editor(&ed);
+	ed_restore_terminal();
+	ed_free_editor(&ed);
 	return err;
 }
