@@ -190,23 +190,34 @@ static long lex_hex_float(void)
 	int col = lex_col;
 	int start = lex_pos;
 	bool is32 = false;
-	int suffix = 0;
 	bool has_digit = false;
 	bool has_exponent = false;
-	char *text;
-	char *end;
+	bool fractional = false;
+	unsigned long long mant = 0;
+	int frac_digits = 0;
+	int exponent = 0;
+	int sign = 1;
 	double v;
+	int e;
 
 	advancec(); /* 0 */
 	advancec(); /* x */
 	while (peekc() >= 0 && hexval(peekc()) >= 0) {
 		has_digit = true;
+		if (mant <= (~0ULL - 15) / 16)
+			mant = mant * 16 + (unsigned)hexval(peekc());
+		if (fractional)
+			frac_digits++;
 		advancec();
 	}
 	if (peekc() == '.') {
+		fractional = true;
 		advancec();
 		while (peekc() >= 0 && hexval(peekc()) >= 0) {
 			has_digit = true;
+			if (mant <= (~0ULL - 15) / 16)
+				mant = mant * 16 + (unsigned)hexval(peekc());
+			frac_digits++;
 			advancec();
 		}
 	}
@@ -216,23 +227,24 @@ static long lex_hex_float(void)
 	if (peekc() == 'p' || peekc() == 'P') {
 		has_exponent = true;
 		advancec();
-		if (peekc() == '+' || peekc() == '-')
+		if (peekc() == '+' || peekc() == '-') {
+			if (peekc() == '-')
+				sign = -1;
 			advancec();
+		}
 		if (peekc() < '0' || peekc() > '9')
 			brkcc_fatal("%d:%d: malformed hexadecimal floating literal",
 			      line, col);
 		while (peekc() >= '0' && peekc() <= '9')
-			advancec();
+			exponent = exponent * 10 + (advancec() - '0');
 	}
 	if (!has_exponent)
 		brkcc_fatal("%d:%d: hexadecimal floating literal requires a p exponent",
 		      line, col);
 	if (peekc() == 'f' || peekc() == 'F') {
 		is32 = true;
-		suffix = 1;
 		advancec();
 	} else if (peekc() == 'l' || peekc() == 'L') {
-		suffix = 1;
 		advancec();
 	}
 	if (peekc() == '.' || brkcc_starts_ident(peekc()) ||
@@ -240,15 +252,24 @@ static long lex_hex_float(void)
 		brkcc_fatal("%d:%d: malformed hexadecimal floating literal",
 		      line, col);
 
-	text = brkcc_xstrndup(lex_src + start, (size_t)(lex_pos - start));
-	v = strtod(text, &end);
-	if (end == text ||
-	    end != text + (size_t)(lex_pos - start) - (size_t)suffix) {
-		free(text);
-		brkcc_fatal("%d:%d: malformed hexadecimal floating literal",
-		      line, col);
+	/*
+	 * Avoid strtod here: musl's strtod pulls the long-double libgcc
+	 * helpers, which contain Zbb instructions on some cross toolchains.
+	 * Convert the accumulated integer mantissa directly instead.
+	 */
+	v = (double)mant;
+	e = sign * exponent - 4 * frac_digits;
+	while (e > 0) {
+		v *= 2.0;
+		e--;
 	}
-	push_token(BRKCC_TK_FLOAT, text, 0, line, col);
+	while (e < 0) {
+		v /= 2.0;
+		e++;
+	}
+	push_token(BRKCC_TK_FLOAT,
+		   brkcc_xstrndup(lex_src + start, (size_t)(lex_pos - start)), 0,
+		   line, col);
 	brkcc_tokens[brkcc_ntokens - 1].fval = v;
 	brkcc_tokens[brkcc_ntokens - 1].is_float32 = is32;
 	return 0;
@@ -278,56 +299,71 @@ static long lex_float(void)
 	int col = lex_col;
 	int start = lex_pos;
 	bool is32 = false;
-	int suffix = 0;
+	bool fractional = false;
+	unsigned long long mant = 0;
+	int frac_digits = 0;
+	int exponent = 0;
+	int sign = 1;
 	char *text;
-	char *end;
 	double v;
+	int i;
 
 	if (peekc() == '.') {
+		fractional = true;
 		advancec();
-		while (peekc() >= '0' && peekc() <= '9')
+		while (peekc() >= '0' && peekc() <= '9') {
+			if (mant <= (~0ULL - 9) / 10)
+				mant = mant * 10 + (unsigned)(peekc() - '0');
+			frac_digits++;
 			advancec();
+		}
 	} else {
-		while (peekc() >= '0' && peekc() <= '9')
+		while (peekc() >= '0' && peekc() <= '9') {
+			if (mant <= (~0ULL - 9) / 10)
+				mant = mant * 10 + (unsigned)(peekc() - '0');
 			advancec();
+		}
 		if (peekc() == '.') {
+			fractional = true;
 			advancec();
-			while (peekc() >= '0' && peekc() <= '9')
+			while (peekc() >= '0' && peekc() <= '9') {
+				if (mant <= (~0ULL - 9) / 10)
+					mant = mant * 10 + (unsigned)(peekc() - '0');
+				frac_digits++;
 				advancec();
+			}
 		}
 	}
 	if (peekc() == 'e' || peekc() == 'E') {
 		advancec();
-		if (peekc() == '+' || peekc() == '-')
+		if (peekc() == '+' || peekc() == '-') {
+			if (peekc() == '-')
+				sign = -1;
 			advancec();
+		}
 		while (peekc() >= '0' && peekc() <= '9')
-			advancec();
+			exponent = exponent * 10 + (advancec() - '0');
 	}
 	if (peekc() == 'f' || peekc() == 'F') {
 		is32 = true;
-		suffix = 1;
 		advancec();
 	} else if (peekc() == 'l' || peekc() == 'L') {
-		/* long double is represented as double */
-		suffix = 1;
 		advancec();
 	}
-
 	if (peekc() == '.' || brkcc_starts_ident(peekc()) ||
 	    (peekc() >= '0' && peekc() <= '9'))
 		brkcc_fatal("%d:%d: malformed floating literal", line, col);
+	(void)fractional;
 
 	text = brkcc_xstrndup(lex_src + start, (size_t)(lex_pos - start));
-	v = strtod(text, &end);
-	if (end == text ||
-	    end != text + (size_t)(lex_pos - start) - (size_t)suffix) {
-		/*
-		 * strtod rejects "1e" and "1.2.3" by stopping early; the
-		 * suffix was already consumed above, so anything left
-		 * before it is malformed.
-		 */
-		free(text);
-		brkcc_fatal("%d:%d: malformed floating literal", line, col);
+	v = (double)mant;
+	for (i = 0; i < frac_digits; i++)
+		v /= 10.0;
+	for (i = 0; i < exponent; i++) {
+		if (sign > 0)
+			v *= 10.0;
+		else
+			v /= 10.0;
 	}
 	push_token(BRKCC_TK_FLOAT, text, 0, line, col);
 	brkcc_tokens[brkcc_ntokens - 1].fval = v;
