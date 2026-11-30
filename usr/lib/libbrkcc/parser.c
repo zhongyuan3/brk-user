@@ -3345,13 +3345,28 @@ static struct brkcc_node *parse_compound_literal(struct brkcc_type *ty)
 	struct brkcc_node *lv;
 	struct init *in;
 
-	if (!current_fn_ret)
-		brkcc_fatal("file-scope compound literals are not supported yet");
 	in = parse_initializer(ty);
 	infer_local_array_size(ty, in, "<compound literal>");
 	if (ty->kind == BRKCC_TY_VOID || ty->kind == BRKCC_TY_FUNC ||
 	    (brkcc_is_aggregate(ty) && !ty->is_complete) || ty->size <= 0)
 		brkcc_fatal("compound literal has an incomplete type");
+	if (!current_fn_ret) {
+		struct brkcc_sym *sym;
+		struct brkcc_obj *g;
+		char *name = new_local_sym_name(".compound");
+
+		sym = brkcc_new_sym(name, BRKCC_SEC_DATA, ty->size, ty->align);
+		sym->defined = true;
+		sym->is_static = true;
+		sym->init = brkcc_xcalloc(1, (size_t)ty->size);
+		materialize_global_init(sym, ty, in, 0);
+		g = brkcc_new_global(name, ty);
+		g->defined = true;
+		g->is_function = false;
+		g->sym = sym;
+		free(name);
+		return brkcc_new_var_node(g);
+	}
 	v = brkcc_new_local(".compound", ty, false, 0);
 	lv = brkcc_new_var_node(v);
 	if ((brkcc_is_aggregate(ty) || ty->kind == BRKCC_TY_ARRAY) &&

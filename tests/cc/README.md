@@ -118,6 +118,8 @@ cc -std=gnu99 -ffreestanding /home/tests/cc/gnu_builtin.c -o /tmp/gnu_builtin
 /tmp/gnu_builtin
 cc -std=c99 -ffreestanding /home/tests/cc/c99_wchar.c -o /tmp/c99_wchar
 /tmp/c99_wchar
+cc -std=c99 -ffreestanding /home/tests/cc/c99_compound_static.c -o /tmp/c99_compound_static
+/tmp/c99_compound_static
 
 # Front-end feature fixtures
 cc -ffreestanding /home/tests/cc/front_float.c -o /tmp/front_float
