@@ -225,7 +225,7 @@ static bool is_typename_at(int pos)
 {
 	static const char *const names[] = {
 		"void",	  "char",   "short", "int",	"long",	   "float",
-		"double", "unsigned", "signed", "const", "volatile", "static",
+		"double", "_Bool", "unsigned", "signed", "const", "volatile", "static",
 		"extern", "register", "inline", "struct", "union",   "enum",
 		"typedef", "__builtin_va_list",
 	};
@@ -322,7 +322,8 @@ static struct brkcc_type *int_of_size(int size)
 
 static struct brkcc_type *promote_int_type(struct brkcc_type *t)
 {
-	if (t->kind == BRKCC_TY_CHAR || t->kind == BRKCC_TY_SHORT)
+	if (t->kind == BRKCC_TY_BOOL || t->kind == BRKCC_TY_CHAR ||
+	    t->kind == BRKCC_TY_SHORT)
 		return brkcc_ty_int;
 	return t;
 }
@@ -777,6 +778,7 @@ static struct brkcc_type *parse_declspec_inner(void)
 		BS_SHORT,
 		BS_INT,
 		BS_LONG,
+		BS_BOOL,
 		BS_FLOAT,
 		BS_DOUBLE
 	} base = BS_NONE;
@@ -816,6 +818,9 @@ static struct brkcc_type *parse_declspec_inner(void)
 			seen = true;
 		} else if (consume("long")) {
 			base = BS_LONG;
+			seen = true;
+		} else if (consume("_Bool")) {
+			base = BS_BOOL;
 			seen = true;
 		} else if (consume("unsigned")) {
 			uns = true;
@@ -882,6 +887,11 @@ static struct brkcc_type *parse_declspec_inner(void)
 		return uns ? brkcc_ty_ushort : brkcc_ty_short;
 	case BS_LONG:
 		return uns ? brkcc_ty_ulong : brkcc_ty_long;
+	case BS_BOOL:
+		if (has_sign)
+			brkcc_fatal("%d:%d: _Bool cannot be signed or unsigned",
+			      line, col);
+		return brkcc_ty_bool;
 	case BS_INT:
 		return uns ? brkcc_ty_uint : brkcc_ty_int;
 	case BS_FLOAT:
@@ -1432,8 +1442,10 @@ static void parse_function(struct declarator d, bool is_static)
 
 static long truncate_const(long v, struct brkcc_type *ty)
 {
-	if (ty->kind == BRKCC_TY_PTR || ty->kind == BRKCC_TY_ARRAY || ty->kind == BRKCC_TY_FUNC ||
-	    ty->size >= 8)
+	if (ty->kind == BRKCC_TY_BOOL)
+		return v != 0;
+	if (ty->kind == BRKCC_TY_PTR || ty->kind == BRKCC_TY_ARRAY ||
+	    ty->kind == BRKCC_TY_FUNC || ty->size >= 8)
 		return v;
 	if (ty->size == 1) {
 		v &= 0xff;

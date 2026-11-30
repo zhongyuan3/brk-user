@@ -12,7 +12,7 @@ static void usage(const char *argv0)
 {
 	fprintf(stderr,
 		"usage: %s [-o output.i] [-I dir] [-D name[=value]] "
-		"[-U name] input.c [...]\n",
+		"[-U name] [-std=c99|gnu99|c11|gnu11|c17|gnu17] input.c [...]\n",
 		argv0);
 }
 
@@ -62,6 +62,12 @@ int main(int argc, char **argv)
 			brkcc_record_cli_macro(true, argv[++i]);
 		} else if (!strncmp(argv[i], "-U", 2) && argv[i][2]) {
 			brkcc_record_cli_macro(true, argv[i] + 2);
+		} else if (!strcmp(argv[i], "-std")) {
+			if (i + 1 >= argc)
+				usage(argv[0]);
+			brkcc_pp_set_std(argv[++i]);
+		} else if (!strncmp(argv[i], "-std=", 5) && argv[i][5]) {
+			brkcc_pp_set_std(argv[i] + 5);
 		} else if (!strcmp(argv[i], "-E")) {
 			/* Accepted for compatibility with the cc driver. */
 		} else if (!strcmp(argv[i], "-h") ||

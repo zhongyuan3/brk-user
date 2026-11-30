@@ -249,6 +249,7 @@ static void usage(const char *argv0)
 	fprintf(stderr,
 		"usage: %s [-c] [-E] [-S] [-o output] [-I dir] [-L dir] "
 		"[-D name[=value]] [-U name] [-l name] [-fhosted|-ffreestanding] "
+		"[-std=c99|gnu99|c11|gnu11|c17|gnu17] "
 		"[--cco2-object] [--save-temps] [-v] input.c|input.s|input.o [...]\n",
 		argv0);
 }
@@ -510,6 +511,13 @@ int main(int argc, char **argv)
 			args_push(&d.cpp_opts, "-U");
 			args_push(&d.cpp_opts, argv[++i]);
 		} else if (!strncmp(argv[i], "-U", 2) && argv[i][2]) {
+			args_push(&d.cpp_opts, argv[i]);
+		} else if (!strcmp(argv[i], "-std")) {
+			if (i + 1 >= argc)
+				usage(argv[0]);
+			args_push(&d.cpp_opts, "-std");
+			args_push(&d.cpp_opts, argv[++i]);
+		} else if (!strncmp(argv[i], "-std=", 5) && argv[i][5]) {
 			args_push(&d.cpp_opts, argv[i]);
 		} else if (!strcmp(argv[i], "-v")) {
 			verbose = true;

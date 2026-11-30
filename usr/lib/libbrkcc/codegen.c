@@ -143,9 +143,14 @@ static void i_fsd(int fs2, int rs1, int imm)
 
 static void cast_to(struct brkcc_type *ty)
 {
-	if (ty->kind == BRKCC_TY_VOID || ty->kind == BRKCC_TY_PTR || ty->kind == BRKCC_TY_ARRAY ||
-	    ty->kind == BRKCC_TY_FUNC || brkcc_is_float(ty))
+	if (ty->kind == BRKCC_TY_VOID || ty->kind == BRKCC_TY_PTR ||
+	    ty->kind == BRKCC_TY_ARRAY || ty->kind == BRKCC_TY_FUNC ||
+	    brkcc_is_float(ty))
 		return;
+	if (ty->kind == BRKCC_TY_BOOL) {
+		brkcc_i_snez(BRKCC_A0, BRKCC_A0);
+		return;
+	}
 	if (ty->size == 1) {
 		if (ty->is_unsigned) {
 			brkcc_emit32(brkcc_enc_i(0x13, BRKCC_A0, 7, BRKCC_A0, 0xff)); /* andi */

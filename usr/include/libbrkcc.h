@@ -82,6 +82,7 @@ void brkcc_reset_lexer_state(void);
 /* ------------------------------------------------------------------ */
 
 void brkcc_pp_add_inc_path(const char *path);
+void brkcc_pp_set_std(const char *std);
 void brkcc_record_cli_macro(bool undef, const char *arg);
 void brkcc_apply_cli_macros(void);
 int brkcc_try_read_file(const char *path, char **out, int *out_len);
@@ -98,6 +99,7 @@ enum {
 	BRKCC_TY_SHORT,
 	BRKCC_TY_INT,
 	BRKCC_TY_LONG,
+	BRKCC_TY_BOOL,
 	BRKCC_TY_FLOAT,
 	BRKCC_TY_DOUBLE,
 	BRKCC_TY_PTR,
@@ -149,6 +151,7 @@ extern struct brkcc_type *brkcc_ty_int;
 extern struct brkcc_type *brkcc_ty_uint;
 extern struct brkcc_type *brkcc_ty_long;
 extern struct brkcc_type *brkcc_ty_ulong;
+extern struct brkcc_type *brkcc_ty_bool;
 extern struct brkcc_type *brkcc_ty_float;
 extern struct brkcc_type *brkcc_ty_double;
 

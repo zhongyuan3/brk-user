@@ -9,6 +9,7 @@ struct brkcc_type *brkcc_ty_int;
 struct brkcc_type *brkcc_ty_uint;
 struct brkcc_type *brkcc_ty_long;
 struct brkcc_type *brkcc_ty_ulong;
+struct brkcc_type *brkcc_ty_bool;
 struct brkcc_type *brkcc_ty_float;
 struct brkcc_type *brkcc_ty_double;
 
@@ -84,14 +85,16 @@ void brkcc_init_types(void)
 	brkcc_ty_uint = brkcc_new_type(BRKCC_TY_INT, 4, 4, true);
 	brkcc_ty_long = brkcc_new_type(BRKCC_TY_LONG, 8, 8, false);
 	brkcc_ty_ulong = brkcc_new_type(BRKCC_TY_LONG, 8, 8, true);
+	brkcc_ty_bool = brkcc_new_type(BRKCC_TY_BOOL, 1, 1, true);
 	brkcc_ty_float = brkcc_new_type(BRKCC_TY_FLOAT, 4, 4, false);
 	brkcc_ty_double = brkcc_new_type(BRKCC_TY_DOUBLE, 8, 8, false);
 }
 
 bool brkcc_is_integer(struct brkcc_type *t)
 {
-	return t->kind == BRKCC_TY_CHAR || t->kind == BRKCC_TY_SHORT || t->kind == BRKCC_TY_INT ||
-	       t->kind == BRKCC_TY_LONG;
+	return t->kind == BRKCC_TY_CHAR || t->kind == BRKCC_TY_SHORT ||
+	       t->kind == BRKCC_TY_INT || t->kind == BRKCC_TY_LONG ||
+	       t->kind == BRKCC_TY_BOOL;
 }
 
 bool brkcc_is_float(struct brkcc_type *t)

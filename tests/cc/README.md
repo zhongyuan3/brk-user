@@ -105,6 +105,10 @@ cc -ffreestanding /home/tests/cc/gaddr.c -o /tmp/gaddr
 cc -ffreestanding /home/tests/cc/blockfn.c -o /tmp/blockfn
 /tmp/blockfn
 
+# C99 core fixtures
+cc -std=c99 -ffreestanding /home/tests/cc/c99_core.c -o /tmp/c99_core
+/tmp/c99_core
+
 # Front-end feature fixtures
 cc -ffreestanding /home/tests/cc/front_float.c -o /tmp/front_float
 /tmp/front_float

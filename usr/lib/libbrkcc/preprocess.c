@@ -55,6 +55,9 @@ static int pp_include_depth;
 #define PP_MAX_INCLUDE 32
 #define PP_MAX_EXPAND 100
 
+static const char *pp_std_version = "201112L";
+static bool pp_strict_ansi;
+
 static struct macro *find_macro(const char *name)
 {
 	struct macro *m;
@@ -133,6 +136,33 @@ static void undef_macro(const char *name)
 			free(m);
 			return;
 		}
+	}
+}
+
+void brkcc_pp_set_std(const char *std)
+{
+	if (!std)
+		return;
+	if (!strcmp(std, "c99")) {
+		pp_std_version = "199901L";
+		pp_strict_ansi = true;
+	} else if (!strcmp(std, "gnu99")) {
+		pp_std_version = "199901L";
+		pp_strict_ansi = false;
+	} else if (!strcmp(std, "c11")) {
+		pp_std_version = "201112L";
+		pp_strict_ansi = true;
+	} else if (!strcmp(std, "gnu11")) {
+		pp_std_version = "201112L";
+		pp_strict_ansi = false;
+	} else if (!strcmp(std, "c17") || !strcmp(std, "c18")) {
+		pp_std_version = "201710L";
+		pp_strict_ansi = true;
+	} else if (!strcmp(std, "gnu17") || !strcmp(std, "gnu18")) {
+		pp_std_version = "201710L";
+		pp_strict_ansi = false;
+	} else {
+		brkcc_fatal("unknown C standard '%s'", std);
 	}
 }
 
@@ -374,6 +404,10 @@ void brkcc_apply_cli_macros(void)
 
 	macros = NULL;
 	define_predefs();
+	define_macro("__STDC_HOSTED__", "1");
+	define_macro("__STDC_VERSION__", pp_std_version);
+	if (pp_strict_ansi)
+		define_macro("__STRICT_ANSI__", "1");
 	for (m = cli_macros; m; m = m->next) {
 		if (m->undef)
 			pp_undef_cli(m->arg);
@@ -711,7 +745,7 @@ static void expand_into(struct brkcc_buf *out, const char *text, struct hide *hi
 				continue;
 			}
 			if (!strcmp(name, "__STDC_VERSION__")) {
-				static const char ver[] = "201112L";
+				const char *ver = pp_std_version;
 				int k;
 
 				for (k = 0; ver[k]; k++)

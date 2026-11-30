@@ -169,10 +169,94 @@ static void lex_char(void)
 	push_token(BRKCC_TK_NUM, brkcc_xstrdup("0"), (long)(unsigned char)c, line, col);
 }
 
+static bool hex_is_float(void)
+{
+	int i = lex_pos;
+
+	if (i + 1 >= lex_len || lex_src[i] != '0' ||
+	    (lex_src[i + 1] != 'x' && lex_src[i + 1] != 'X'))
+		return false;
+	i += 2;
+	while (i < lex_len && hexval(lex_src[i]) >= 0)
+		i++;
+	if (i < lex_len && lex_src[i] == '.')
+		return true;
+	return i < lex_len && (lex_src[i] == 'p' || lex_src[i] == 'P');
+}
+
+static long lex_hex_float(void)
+{
+	int line = lex_line;
+	int col = lex_col;
+	int start = lex_pos;
+	bool is32 = false;
+	int suffix = 0;
+	bool has_digit = false;
+	bool has_exponent = false;
+	char *text;
+	char *end;
+	double v;
+
+	advancec(); /* 0 */
+	advancec(); /* x */
+	while (peekc() >= 0 && hexval(peekc()) >= 0) {
+		has_digit = true;
+		advancec();
+	}
+	if (peekc() == '.') {
+		advancec();
+		while (peekc() >= 0 && hexval(peekc()) >= 0) {
+			has_digit = true;
+			advancec();
+		}
+	}
+	if (!has_digit)
+		brkcc_fatal("%d:%d: malformed hexadecimal floating literal",
+		      line, col);
+	if (peekc() == 'p' || peekc() == 'P') {
+		has_exponent = true;
+		advancec();
+		if (peekc() == '+' || peekc() == '-')
+			advancec();
+		if (peekc() < '0' || peekc() > '9')
+			brkcc_fatal("%d:%d: malformed hexadecimal floating literal",
+			      line, col);
+		while (peekc() >= '0' && peekc() <= '9')
+			advancec();
+	}
+	if (!has_exponent)
+		brkcc_fatal("%d:%d: hexadecimal floating literal requires a p exponent",
+		      line, col);
+	if (peekc() == 'f' || peekc() == 'F') {
+		is32 = true;
+		suffix = 1;
+		advancec();
+	} else if (peekc() == 'l' || peekc() == 'L') {
+		suffix = 1;
+		advancec();
+	}
+	if (peekc() == '.' || brkcc_starts_ident(peekc()) ||
+	    (peekc() >= '0' && peekc() <= '9'))
+		brkcc_fatal("%d:%d: malformed hexadecimal floating literal",
+		      line, col);
+
+	text = brkcc_xstrndup(lex_src + start, (size_t)(lex_pos - start));
+	v = strtod(text, &end);
+	if (end == text ||
+	    end != text + (size_t)(lex_pos - start) - (size_t)suffix) {
+		free(text);
+		brkcc_fatal("%d:%d: malformed hexadecimal floating literal",
+		      line, col);
+	}
+	push_token(BRKCC_TK_FLOAT, text, 0, line, col);
+	brkcc_tokens[brkcc_ntokens - 1].fval = v;
+	brkcc_tokens[brkcc_ntokens - 1].is_float32 = is32;
+	return 0;
+}
+
 /*
  * A decimal number is a floating constant when a '.', 'e' or 'E' follows
- * the leading digit sequence.  Hexadecimal integers keep their old
- * behaviour; hexadecimal floating constants are not supported.
+ * the leading digit sequence.
  */
 static bool decimal_is_float(void)
 {
@@ -260,6 +344,8 @@ static long lex_number(void)
 	int start = lex_pos;
 	int c;
 
+	if (hex_is_float())
+		return lex_hex_float();
 	if (decimal_is_float())
 		return lex_float();
 	if (peekc() == '0' && (peekc2() == 'x' || peekc2() == 'X')) {
