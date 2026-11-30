@@ -211,7 +211,6 @@ CFLAGS_lua := -Wno-error
 # musl annotates snprintf and the status-line formatting intentionally
 # truncates long debug strings; keep that warning out of the error gate.
 CFLAGS_edit := -Wno-error=format-truncation
-CFLAGS_ved := -Wno-error=format-truncation
 LUA_SRCS := $(sort $(filter-out $(LUA_DIR)/luac.c,\
 	$(wildcard $(LUA_DIR)/*.c)))
 LUA_OBJS := $(patsubst $(LUA_DIR)/%.c,$(OBJDIR)/$(LUA_DIR)/%.o,$(LUA_SRCS))
@@ -226,8 +225,7 @@ FLAGS_DEP := $(FLAGS_STAMP)
 FLAGS_SIGNATURE := BUILD=$(BUILD) CC=$(CC) AR=$(AR) RANLIB=$(RANLIB) \
 	CFLAGS=$(CFLAGS) LDFLAGS=$(LDFLAGS) LDLIBS=$(LDLIBS) \
 	MUSL=$(MUSL_DIR) HOSTCC=$(HOSTCC) HOST_CFLAGS=$(HOST_CFLAGS) \
-	CFLAGS_lua=$(CFLAGS_lua) CFLAGS_edit=$(CFLAGS_edit) \
-	CFLAGS_ved=$(CFLAGS_ved)
+	CFLAGS_lua=$(CFLAGS_lua) CFLAGS_edit=$(CFLAGS_edit)
 
 USER_PROGS := $(sort $(USER_SINGLE_PROGS) $(USER_DIR_PROGS)) lua
 USER_BINS := $(addprefix $(BINDIR)/,$(USER_PROGS))

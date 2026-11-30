@@ -43,14 +43,10 @@ A command is either a single source file (`bin/foo.c`) or a directory
 of sources (`bin/foo/**/*.c`).  The build system links all sources in a
 command directory into a single executable named after that directory.
 
-## Editors
+## Editor
 
 `/usr/bin/edit` is the small, dependency-free editor: cursor movement,
 insertion, deletion, save and quit, without syntax highlighting.
-
-`/usr/bin/ved` is the richer visual editor.  It adds syntax highlighting
-(C/C++/assembly, shell, and Lua), line numbers, find/replace, undo/redo,
-marks with copy/cut/paste, go-to-line, and a help screen.  Press `F1` inside `ved` for the key list.
 
 ## Requirements
 
