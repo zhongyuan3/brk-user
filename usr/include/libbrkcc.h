@@ -111,6 +111,7 @@ enum {
 };
 
 struct brkcc_obj;
+struct brkcc_node;
 
 struct brkcc_param {
 	char *name;
@@ -132,8 +133,10 @@ struct brkcc_type {
 	int align;
 	bool is_unsigned;
 	bool is_complete;
+	bool is_vla;
 	struct brkcc_type *base;
 	int array_len;
+	struct brkcc_node *vla_len;
 	struct brkcc_param *params;
 	int nparams;
 	bool variadic;
@@ -158,6 +161,8 @@ extern struct brkcc_type *brkcc_ty_double;
 struct brkcc_type *brkcc_new_type(int kind, int size, int align, bool uns);
 struct brkcc_type *brkcc_ty_ptr(struct brkcc_type *base);
 struct brkcc_type *brkcc_ty_array(struct brkcc_type *base, int len);
+struct brkcc_type *brkcc_ty_vla(struct brkcc_type *base,
+				struct brkcc_node *len);
 struct brkcc_type *brkcc_ty_func(struct brkcc_type *ret, struct brkcc_param *params, int n,
 		     bool variadic);
 struct brkcc_type *brkcc_new_aggregate_type(int kind, const char *tag);
@@ -214,6 +219,8 @@ enum {
 	BRKCC_ND_COND,
 	BRKCC_ND_COMMA,
 	BRKCC_ND_COMPOUND,
+	BRKCC_ND_VLA_ALLOC,
+	BRKCC_ND_SIZEOF_VLA,
 	BRKCC_ND_VA_ARG,
 	BRKCC_ND_RETURN,
 	BRKCC_ND_IF,
@@ -322,6 +329,8 @@ struct brkcc_obj {
 	bool is_local;
 	bool is_function;
 	bool defined;
+	bool is_tentative;
+	bool is_vla;
 	int offset;
 	bool is_param;
 	int param_index;

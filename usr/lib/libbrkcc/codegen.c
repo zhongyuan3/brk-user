@@ -876,7 +876,9 @@ static void gen_stmt(struct brkcc_node *n);
 static void gen_addr(struct brkcc_node *n)
 {
 	if (n->kind == BRKCC_ND_VAR) {
-		if (n->var->is_local) {
+		if (n->var->is_vla) {
+			brkcc_i_ld(BRKCC_A0, BRKCC_S0, -n->var->offset);
+		} else if (n->var->is_local) {
 			brkcc_i_addi(BRKCC_A0, BRKCC_S0, -n->var->offset);
 		} else {
 			brkcc_i_la(BRKCC_A0, n->var->sym, 0);
@@ -1787,6 +1789,11 @@ static void gen_expr(struct brkcc_node *n)
 		gen_expr(n->lhs);
 		cast_convert(n->lhs->ty, n->ty);
 		return;
+	case BRKCC_ND_SIZEOF_VLA:
+		gen_expr(n->cond);
+		brkcc_i_li(BRKCC_T0, n->val);
+		brkcc_i_r(1, 0, BRKCC_A0, BRKCC_A0, BRKCC_T0);
+		return;
 	case BRKCC_ND_VA_ARG:
 		gen_va_arg(n);
 		return;
@@ -2012,6 +2019,16 @@ static void gen_stmt(struct brkcc_node *n)
 		return;
 	switch (n->kind) {
 	case BRKCC_ND_NULL:
+		return;
+	case BRKCC_ND_VLA_ALLOC:
+		gen_expr(n->cond);
+		brkcc_i_li(BRKCC_T0, n->val);
+		brkcc_i_r(1, 0, BRKCC_A0, BRKCC_A0, BRKCC_T0);
+		brkcc_i_addi(BRKCC_A0, BRKCC_A0, 15);
+		brkcc_i_li(BRKCC_T0, -16);
+		brkcc_i_r(0, 7, BRKCC_A0, BRKCC_A0, BRKCC_T0);
+		brkcc_i_r(0x20, 0, BRKCC_SP, BRKCC_SP, BRKCC_A0);
+		brkcc_i_sd(BRKCC_SP, BRKCC_S0, -n->var->offset);
 		return;
 	case BRKCC_ND_MEMZERO:
 		gen_addr(n->lhs);

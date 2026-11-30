@@ -110,6 +110,10 @@ cc -std=c99 -ffreestanding /home/tests/cc/c99_core.c -o /tmp/c99_core
 /tmp/c99_core
 cc -std=c99 -ffreestanding /home/tests/cc/c99_compound.c -o /tmp/c99_compound
 /tmp/c99_compound
+cc -std=c99 -ffreestanding /home/tests/cc/c99_tentative.c -o /tmp/c99_tentative
+/tmp/c99_tentative
+cc -std=c99 -ffreestanding /home/tests/cc/c99_vla.c -o /tmp/c99_vla
+/tmp/c99_vla
 
 # Front-end feature fixtures
 cc -ffreestanding /home/tests/cc/front_float.c -o /tmp/front_float

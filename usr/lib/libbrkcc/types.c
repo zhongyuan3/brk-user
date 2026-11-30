@@ -53,6 +53,19 @@ struct brkcc_type *brkcc_ty_array(struct brkcc_type *base, int len)
 	return t;
 }
 
+struct brkcc_type *brkcc_ty_vla(struct brkcc_type *base,
+				struct brkcc_node *len)
+{
+	struct brkcc_type *t = brkcc_new_type(BRKCC_TY_ARRAY, 0, base->align,
+					     false);
+
+	t->base = base;
+	t->array_len = -2;
+	t->is_vla = true;
+	t->vla_len = len;
+	return t;
+}
+
 struct brkcc_type *brkcc_ty_func(struct brkcc_type *ret, struct brkcc_param *params, int n,
 		     bool variadic)
 {

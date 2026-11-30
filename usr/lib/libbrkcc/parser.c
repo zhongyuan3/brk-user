@@ -227,7 +227,8 @@ static bool is_typename_at(int pos)
 		"void",	  "char",   "short", "int",	"long",	   "float",
 		"double", "_Bool", "unsigned", "signed", "const", "volatile", "static",
 		"extern", "register", "inline", "struct", "union",   "enum",
-		"typedef", "__builtin_va_list",
+		"typedef", "__builtin_va_list", "typeof", "__typeof__", "__typeof",
+		"__inline__", "__restrict__", "__const__", "__volatile__",
 	};
 
 	if (pos < 0 || pos >= brkcc_ntokens || brkcc_tokens[pos].kind != BRKCC_TK_IDENT)
@@ -795,13 +796,31 @@ static struct brkcc_type *parse_declspec_inner(void)
 	declspec_extern = false;
 	declspec_typedef = false;
 	for (;;) {
+		if (is("typeof") || is("__typeof__") || is("__typeof")) {
+			struct brkcc_type *ty;
+
+			tok_pos++;
+			expect("(");
+			if (is_typename()) {
+				ty = parse_type_name();
+			} else {
+				struct brkcc_node *e = parse_expr();
+
+				ty = e->ty;
+			}
+			expect(")");
+			return ty;
+		}
 		if (!seen && is_kind(BRKCC_TK_IDENT)) {
 			struct brkcc_type *td = find_typedef(cur_token()->text);
 
 			if (td) {
 				tok_pos++;
 				while (consume("const") || consume("volatile") ||
-				       consume("restrict"))
+				       consume("restrict") ||
+				       consume("__const__") ||
+				       consume("__volatile__") ||
+				       consume("__restrict__"))
 					;
 				return td;
 			}
@@ -839,7 +858,9 @@ static struct brkcc_type *parse_declspec_inner(void)
 			declspec_extern = true;
 		} else if (consume("const") || consume("volatile") ||
 			   consume("restrict") || consume("register") ||
-			   consume("inline")) {
+			   consume("inline") || consume("__const__") ||
+			   consume("__volatile__") || consume("__restrict__") ||
+			   consume("__inline__")) {
 			/* qualifiers are accepted and ignored */
 		} else if (consume("typedef")) {
 			declspec_typedef = true;
@@ -914,6 +935,8 @@ static struct brkcc_type *parse_declspec(void)
 	struct brkcc_type *ty;
 
 	skip_attributes();
+	while (consume("__extension__"))
+		;
 	ty = parse_declspec_inner();
 	skip_attributes();
 	return ty;
@@ -944,15 +967,66 @@ static struct brkcc_type *replace_placeholder(struct brkcc_type *t, struct brkcc
 	return t;
 }
 
+static bool const_expr_p(struct brkcc_node *n)
+{
+	if (!n)
+		return true;
+	switch (n->kind) {
+	case BRKCC_ND_NUM:
+		return true;
+	case BRKCC_ND_CAST:
+	case BRKCC_ND_NEG:
+	case BRKCC_ND_NOT:
+	case BRKCC_ND_BITNOT:
+		return const_expr_p(n->lhs);
+	case BRKCC_ND_ADD:
+	case BRKCC_ND_SUB:
+	case BRKCC_ND_MUL:
+	case BRKCC_ND_DIV:
+	case BRKCC_ND_MOD:
+	case BRKCC_ND_BITAND:
+	case BRKCC_ND_BITOR:
+	case BRKCC_ND_BITXOR:
+	case BRKCC_ND_SHL:
+	case BRKCC_ND_SHR:
+	case BRKCC_ND_EQ:
+	case BRKCC_ND_NE:
+	case BRKCC_ND_LT:
+	case BRKCC_ND_LE:
+	case BRKCC_ND_GT:
+	case BRKCC_ND_GE:
+	case BRKCC_ND_LOGAND:
+	case BRKCC_ND_LOGOR:
+		return const_expr_p(n->lhs) && const_expr_p(n->rhs);
+	case BRKCC_ND_COND:
+		return const_expr_p(n->cond) && const_expr_p(n->then) &&
+		       const_expr_p(n->els);
+	case BRKCC_ND_COMMA:
+		return const_expr_p(n->lhs) && const_expr_p(n->rhs);
+	default:
+		return false;
+	}
+}
+
 static struct brkcc_type *parse_type_suffix(struct brkcc_type *ty)
 {
 	if (consume("[")) {
 		int len = -1;
 
 		if (!is("]")) {
-			len = (int)eval_const(parse_expr());
-			if (len < 0)
-				brkcc_fatal("negative array size");
+			struct brkcc_node *size = parse_expr();
+
+			if (!brkcc_is_integer(brkcc_decay(size->ty)))
+				brkcc_fatal("array size is not an integer");
+			if (const_expr_p(size)) {
+				len = (int)eval_const(size);
+				if (len < 0)
+					brkcc_fatal("negative array size");
+			} else {
+				expect("]");
+				ty = parse_type_suffix(ty);
+				return brkcc_ty_vla(ty, size);
+			}
 		}
 		expect("]");
 		ty = parse_type_suffix(ty);
@@ -1012,7 +1086,9 @@ static struct declarator parse_declarator_inner(struct brkcc_type *base, bool ab
 	memset(&d, 0, sizeof(d));
 	while (consume("*")) {
 		base = brkcc_ty_ptr(base);
-		while (consume("const") || consume("volatile") || consume("restrict"))
+		while (consume("const") || consume("volatile") ||
+		       consume("restrict") || consume("__const__") ||
+		       consume("__volatile__") || consume("__restrict__"))
 			;
 	}
 	if (consume("(")) {
@@ -1796,6 +1872,8 @@ static void parse_global_var(struct declarator d, bool is_static,
 		brkcc_fatal("unexpected function declarator");
 	if (d.ty->kind == BRKCC_TY_VOID)
 		brkcc_fatal("incomplete type for '%s'", d.name);
+	if (d.ty->is_vla)
+		brkcc_fatal("variable-length array '%s' cannot have file scope", d.name);
 	if (brkcc_is_aggregate(d.ty) && !d.ty->is_complete)
 		brkcc_fatal("incomplete type for '%s'", d.name);
 	v = brkcc_find_global(d.name);
@@ -1805,7 +1883,15 @@ static void parse_global_var(struct declarator d, bool is_static,
 	if (v && v->defined) {
 		if (is_extern && !has_init)
 			return;
-		brkcc_fatal("redefinition of '%s'", d.name);
+		/*
+		 * C99 tentative definitions may be repeated, and a later
+		 * declaration with an initializer completes them.  Two real
+		 * initializers are still a redefinition.
+		 */
+		if (has_init && !v->is_tentative)
+			brkcc_fatal("redefinition of '%s'", d.name);
+		if (!has_init && !v->is_tentative)
+			return;
 	}
 	if (has_init) {
 		tok_pos++;
@@ -1853,6 +1939,7 @@ static void parse_global_var(struct declarator d, bool is_static,
 	s->align = d.ty->align;
 	if (has_init) {
 		v->defined = true;
+		v->is_tentative = false;
 		s->defined = true;
 		s->sec = BRKCC_SEC_DATA;
 		s->size = d.ty->size;
@@ -1866,6 +1953,7 @@ static void parse_global_var(struct declarator d, bool is_static,
 		if (d.ty->kind == BRKCC_TY_ARRAY && d.ty->array_len < 0)
 			brkcc_fatal("array size is missing for '%s'", d.name);
 		v->defined = true;
+		v->is_tentative = true;
 		s->defined = true;
 		s->sec = BRKCC_SEC_BSS;
 		s->size = d.ty->size;
@@ -2481,7 +2569,7 @@ static void infer_local_array_size(struct brkcc_type *ty, struct init *in,
 {
 	int len;
 
-	if (ty->kind != BRKCC_TY_ARRAY || ty->array_len >= 0)
+	if (ty->kind != BRKCC_TY_ARRAY || ty->array_len >= 0 || ty->is_vla)
 		return;
 	if (!in)
 		brkcc_fatal("array '%s' needs a size", name);
@@ -2534,6 +2622,28 @@ static struct brkcc_node *parse_local_decl(void)
 
 		if (!d.name)
 			brkcc_fatal("variable name is missing");
+		if (d.ty->is_vla) {
+			struct brkcc_node *alloc;
+			struct brkcc_obj *vla;
+
+			if (is_static || is_extern)
+				brkcc_fatal("VLA '%s' must have automatic storage", d.name);
+			if (is("="))
+				brkcc_fatal("VLA '%s' cannot be initialized", d.name);
+			vla = brkcc_new_local(d.name, brkcc_ty_ptr(d.ty->base),
+					      false, 0);
+			vla->ty = d.ty;
+			vla->is_vla = true;
+			alloc = brkcc_new_node(BRKCC_ND_VLA_ALLOC);
+			alloc->var = vla;
+			alloc->cond = d.ty->vla_len;
+			alloc->val = d.ty->base->size;
+			append_stmt(&tail, alloc);
+			if (consume(","))
+				continue;
+			expect(";");
+			break;
+		}
 		if (d.ty->kind == BRKCC_TY_FUNC) {
 			if (is_static)
 				brkcc_fatal("block-scope static function declaration '%s'",
@@ -2943,6 +3053,8 @@ static struct brkcc_node *parse_primary(void)
 
 static long sizeof_type(struct brkcc_type *ty)
 {
+	if (ty->is_vla)
+		brkcc_fatal("sizeof on a variable-length array is not constant");
 	if (brkcc_is_aggregate(ty) && !ty->is_complete)
 		brkcc_fatal("sizeof on an incomplete struct/union");
 	if (ty->kind == BRKCC_TY_ARRAY && ty->array_len < 0)
@@ -3142,8 +3254,20 @@ static struct brkcc_node *parse_compound_literal(struct brkcc_type *ty)
 	return n;
 }
 
+static struct brkcc_node *sizeof_vla_node(struct brkcc_type *ty)
+{
+	struct brkcc_node *n = brkcc_new_node(BRKCC_ND_SIZEOF_VLA);
+
+	n->cond = ty->vla_len;
+	n->val = ty->base->size;
+	n->ty = brkcc_ty_ulong;
+	return n;
+}
+
 static struct brkcc_node *parse_unary(void)
 {
+	if (consume("__extension__"))
+		return parse_unary();
 	if (consume("+")) {
 		struct brkcc_node *e = parse_unary();
 
@@ -3190,6 +3314,8 @@ static struct brkcc_node *parse_unary(void)
 			tok_pos++;
 			ty = parse_type_name();
 			expect(")");
+			if (ty->is_vla)
+				return sizeof_vla_node(ty);
 			return brkcc_new_num(sizeof_type(ty));
 		}
 		{
@@ -3197,6 +3323,8 @@ static struct brkcc_node *parse_unary(void)
 
 			if (e->kind == BRKCC_ND_MEMBER && e->bit_width > 0)
 				brkcc_fatal("sizeof cannot be applied to a bit-field");
+			if (e->ty->is_vla)
+				return sizeof_vla_node(e->ty);
 			return brkcc_new_num(sizeof_type(e->ty));
 		}
 	}
