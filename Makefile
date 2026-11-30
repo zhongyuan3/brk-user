@@ -55,7 +55,7 @@ KERNEL_MAKE_ARGS ?=
 # sources.  It needs a Linux-targeting compiler because its startup and
 # syscall stubs implement the Linux ABI; the bare-metal toolchain used by
 # the old libc cannot link it.
-MUSL_SRC ?= ../musl-1.2.6
+MUSL_SRC ?= vendor/musl-1.2.6
 MUSL_CROSS_COMPILE ?= $(shell \
 if command -v riscv64-linux-gnu-gcc >/dev/null 2>&1; then \
 	echo riscv64-linux-gnu-; \

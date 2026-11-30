@@ -12,17 +12,16 @@ bin/                    # single-file commands installed under /bin (*.c)
 sbin/                   # commands installed under /sbin (init/)
 usr/
 ├── bin/                # complex commands installed under /usr/bin
-├── include/            # public headers (libcmdfw.h, libbrkcc.h, POSIX headers)
+├── include/            # BRK-specific headers (brk/*, libcmdfw.h, libbrkcc.h)
 └── lib/
-    ├── libc/           # BRK C library (libc API; math/ written from scratch)
     ├── libcmdfw/       # command helper library (cmdfw_* API)
     └── libbrkcc/       # compiler core (build-only libbrkcc.a)
 vendor/
-└── lua-5.5.1/          # upstream Lua 5.5.1 tree, copied verbatim (installed as lua)
-tests/                  # host float validation + cc/libc/lua suites
+├── lua-5.5.1/          # upstream Lua 5.5.1 tree, copied verbatim (installed as lua)
+└── musl-1.2.6/         # upstream musl 1.2.6 tree, copied verbatim (C library)
+tests/                  # cc and in-system integration suites
 etc/                    # copied into the rootfs as /etc
 scripts/                # rootfs packaging and host-side utilities
-user.ld.S               # user program linker script
 ```
 
 The command tree mirrors the root filesystem: a command under `bin/` is
@@ -34,10 +33,11 @@ links such as `/bin/cc -> /usr/bin/brk-cc` and `/bin/sh -> /usr/bin/brk-sh`.
 `vendor/`, `tests/` and `scripts/` are host-side assets organized by
 role instead of install location.
 
-The `libc` and `libcmdfw` sources are archived into separate `libc.a` and
-`libcmdfw.a` archives; every user program links both.  `make lib` builds
-them.  A future on-target toolchain would install `usr/include` and
-the archives under `/usr` the same way.
+The C library is musl, built from `vendor/musl-1.2.6` into a static
+riscv64 sysroot under `build/musl`; every program links it through
+`musl-gcc`.  `libcmdfw` remains a BRK archive layered on top.  The
+on-target compiler receives musl headers and a startup-augmented
+`libc.a` from the rootfs.
 
 A command is either a single source file (`bin/foo.c`) or a directory
 of sources (`bin/foo/**/*.c`).  The build system links all sources in a
@@ -257,6 +257,14 @@ The allocator test covers small and large allocations, `calloc`, `realloc`,
 coalescing, invalid sizes and concurrent allocation.  See
 [`tests/libc/README.md`](tests/libc/README.md) for details.
 
+### musl
+
+`vendor/musl-1.2.6` is a verbatim copy of the upstream musl 1.2.6 release
+tree (https://musl.libc.org, MIT license, as carried by the file headers).
+It is configured for a freestanding riscv64 static build, with
+`-march=rv64gc -mabi=lp64d -fno-pic -fno-pie` so the on-target linker can
+consume the archive.
+
 ### Lua
 
 `vendor/lua-5.5.1` is a verbatim copy of the upstream Lua 5.5.1 release
@@ -264,27 +272,12 @@ tree (https://www.lua.org, MIT license, as carried by the file headers),
 so it can be diffed against the tarball at any time; the sources live
 under `src/`.  The build compiles every `src/*.c` except `luac.c`, the
 standalone bytecode-compiler frontend with its own `main()`, links the
-interpreter statically against `libc.a` and `libcmdfw.a` and installs it
-as `/usr/bin/lua`.  It exercises the whole floating-point stack: the
-BRK libm, correctly rounded `strtod` and printf
-conversions, `setjmp`-based error handling and the kernel's FP context
-switching.  The in-system smoke test:
+interpreter statically against musl and `libcmdfw.a` and installs it
+as `/usr/bin/lua`.  It exercises the floating-point stack, `setjmp`-based
+error handling and the kernel's FP context switching.  The in-system smoke test:
 
 ```sh
 lua /home/tests/lua/smoke.lua
-```
-
-### Host float validation
-
-The math, strtod and printf-float engines are pure arithmetic with no OS
-dependencies, so their host behavior transfers to the riscv64 build
-unchanged.  `tests/host/run.sh` compiles them straight from the libc
-sources and compares against glibc: math within 2 ULP, strtod for value,
-endptr and errno agreement, printf byte-for-byte with `%a` checked by
-round-trip.  No kernel boot is needed:
-
-```sh
-make host-tests
 ```
 
 ## License
