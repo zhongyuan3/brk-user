@@ -87,6 +87,7 @@ static void expect(const char *s)
 
 struct cc_attr {
 	bool packed;
+	bool weak;
 	int align;
 };
 
@@ -97,7 +98,7 @@ static void apply_type_attrs(struct brkcc_type *ty, bool packed, int align);
 
 static struct cc_attr parse_attributes(void)
 {
-	struct cc_attr a = { false, 0 };
+	struct cc_attr a = { false, false, 0 };
 
 	while (is("__attribute__") || is("__attribute")) {
 		int depth = 1;
@@ -110,6 +111,11 @@ static struct cc_attr parse_attributes(void)
 				brkcc_fatal("unterminated __attribute__");
 			if (is("packed") || is("__packed__")) {
 				a.packed = true;
+				tok_pos++;
+				continue;
+			}
+			if (is("weak") || is("__weak__")) {
+				a.weak = true;
 				tok_pos++;
 				continue;
 			}
@@ -294,6 +300,7 @@ static void check_function_type(struct brkcc_type *ty, const char *name);
 struct declarator {
 	char *name;
 	struct brkcc_type *ty;
+	bool is_weak;
 };
 
 static struct declarator parse_declarator(struct brkcc_type *base, bool abstract_ok);
@@ -1148,6 +1155,7 @@ static struct declarator parse_declarator_inner(struct brkcc_type *base, bool ab
 	{
 		struct cc_attr a = parse_attributes();
 
+		d.is_weak = a.weak;
 		if (a.packed)
 			d.ty->is_packed = true;
 		if (a.align) {
@@ -1569,6 +1577,8 @@ static void declare_function(struct declarator d, bool is_static)
 		fn->sym = brkcc_new_sym(d.name, BRKCC_SEC_TEXT, 0, 4);
 	if (is_static)
 		brkcc_make_local_sym(fn->sym);
+	if (d.is_weak && !fn->sym->is_static)
+		fn->sym->is_weak = true;
 	patch_calls_for(fn);
 }
 
@@ -1586,6 +1596,8 @@ static void parse_function(struct declarator d, bool is_static)
 	fn_state_for(fn)->implicit = false;
 	if (is_static)
 		brkcc_make_local_sym(fn->sym);
+	if (d.is_weak && !fn->sym->is_static)
+		fn->sym->is_weak = true;
 	patch_calls_for(fn);
 	brkcc_locals_size = 24;
 	brkcc_enter_scope();
@@ -2042,6 +2054,8 @@ static void parse_global_var(struct declarator d, bool is_static,
 	}
 	if (is_static)
 		brkcc_make_local_sym(s);
+	if (d.is_weak && !s->is_static)
+		s->is_weak = true;
 	s->size = d.ty->size;
 	s->align = d.ty->align;
 	if (has_init) {

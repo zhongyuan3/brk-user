@@ -36,6 +36,7 @@ enum {
 	ASV_NONE = 0,
 	ASV_GLOBAL,
 	ASV_LOCAL,
+	ASV_WEAK,
 };
 
 struct as_vis {
@@ -338,6 +339,7 @@ static struct brkcc_sym *sym_get(const char *name, int sec)
 	s = brkcc_new_sym(name, sec, 0, 1);
 	s->defined = false;
 	s->is_static = vis_get(name) == ASV_LOCAL;
+	s->is_weak = vis_get(name) == ASV_WEAK;
 	return s;
 }
 
@@ -363,7 +365,8 @@ static void define_label(const char *name)
 	else
 		s->offset = bss_len;
 	s->align = cur_align > 0 ? cur_align : 1;
-	s->is_static = vis != ASV_GLOBAL;
+	s->is_static = vis != ASV_GLOBAL && vis != ASV_WEAK;
+	s->is_weak = vis == ASV_WEAK;
 }
 
 /* ------------------------------------------------------------------ */
@@ -1383,6 +1386,25 @@ static void directive(struct atok *t, int ti, int n)
 			vis_set(t[ti].text, ASV_GLOBAL);
 			s = sym_get(t[ti].text, BRKCC_SEC_TEXT);
 			s->is_static = false;
+			ti++;
+		}
+		return;
+	}
+	if (!strcmp(d, ".weak")) {
+		while (ti < n) {
+			struct brkcc_sym *s;
+
+			if (t[ti].kind == AT_PUNCT && t[ti].punct == ',') {
+				ti++;
+				continue;
+			}
+			if (t[ti].kind != AT_IDENT)
+				brkcc_fatal("%s:%d: expected symbol", asm_path,
+				      asm_line);
+			vis_set(t[ti].text, ASV_WEAK);
+			s = sym_get(t[ti].text, BRKCC_SEC_TEXT);
+			s->is_static = false;
+			s->is_weak = true;
 			ti++;
 		}
 		return;

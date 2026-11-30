@@ -499,14 +499,17 @@ static void print_declarations(FILE *fp, struct brkcc_unit *u)
 	for (s = u->syms; s; s = s->next) {
 		if (s->defined)
 			continue;
-		fprintf(fp, "\t.%s %s\n", s->is_static ? "local" : "globl",
+		fprintf(fp, "\t.%s %s\n",
+			s->is_weak ? "weak" : (s->is_static ? "local" : "globl"),
 			s->name);
 	}
 }
 
 static void print_symbol_header(FILE *fp, struct brkcc_sym *s, const char *type)
 {
-	if (!s->is_static)
+	if (s->is_weak)
+		fprintf(fp, "\t.weak %s\n", s->name);
+	else if (!s->is_static)
 		fprintf(fp, "\t.globl %s\n", s->name);
 	fprintf(fp, "\t.type %s, @%s\n", s->name, type);
 	fprintf(fp, "%s:\n", s->name);

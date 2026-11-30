@@ -308,7 +308,7 @@ void brkcc_write_elf_object(const char *path, struct brkcc_unit *u)
 			continue;
 		s = arr[i];
 		brkcc_buf_u32(&symtab, elf_str_add(&strtab, s->name));
-		brkcc_buf_byte(&symtab, (STB_GLOBAL << 4) |
+		brkcc_buf_byte(&symtab, ((s->is_weak ? STB_WEAK : STB_GLOBAL) << 4) |
 				   (s->sec == BRKCC_SEC_TEXT ? STT_FUNC : STT_OBJECT));
 		brkcc_buf_byte(&symtab, 0);
 		if (s->defined) {
