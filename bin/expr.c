@@ -1,4 +1,4 @@
-#include <libcmdfw.h>
+#include <err.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -249,16 +249,15 @@ int main(int argc, char *argv[])
 		.index = 0,
 	};
 
-	cmdfw_init(argc, argv);
 	if (argc > 1 && !strcmp(argv[1], "--help"))
-		cmdfw_help_exit(usage);
+		{ puts(usage); exit(0); }
 	if (argc < 2)
-		cmdfw_usage(usage);
+		{ fprintf(stderr, "%s\n", usage); exit(2); }
 
 	struct val result = parse_or(&p);
 
 	if (p.error || p.index != p.argc) {
-		cmdfw_error("invalid expression");
+		warnx("invalid expression");
 		return 2;
 	}
 

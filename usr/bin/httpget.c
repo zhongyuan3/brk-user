@@ -1,5 +1,6 @@
 #include <arpa/inet.h>
-#include <libcmdfw.h>
+#include <getopt.h>
+#include <err.h>
 #include <errno.h>
 #include <netdb.h>
 #include <netinet/in.h>
@@ -8,6 +9,34 @@
 #include <string.h>
 #include <sys/socket.h>
 #include <unistd.h>
+#include <stdlib.h>
+#include <sys/types.h>
+#include <limits.h>
+
+static int parse_ulong_arg(const char *s, unsigned long *out,
+			   unsigned long min, unsigned long max)
+{
+	char *end;
+	unsigned long n;
+
+	if (!s || !s[0]) {
+		warnx("invalid number");
+		return -1;
+	}
+
+	n = strtoul(s, &end, 10);
+	if (*end != '\0') {
+		warnx("invalid number '%s'", s);
+		return -1;
+	}
+	if (n < min || n > max) {
+		warnx("number out of range: '%s'", s);
+		return -1;
+	}
+
+	*out = n;
+	return 0;
+}
 
 static const char usage[] =
 	"Usage: httpget [-i] URL\n"
@@ -17,11 +46,11 @@ static const char usage[] =
 	"  -i       include response headers\n"
 	"  --help   display this help and exit";
 
-static const struct cmdfw_option opts[] = {
-	{ 'i', 'i', NULL, CMDFW_OPT_NO_ARG },
-	{ CMDFW_OPT_HELP, 0, "help", CMDFW_OPT_NO_ARG },
-	CMDFW_OPTION_END,
+static const struct option opts[] = {
+	{ "help", no_argument, NULL, 1 },
+	{ NULL, 0, NULL, 0 },
 };
+static const char optstring[] = "+i";
 
 static int write_all(int fd, const char *buf, size_t len)
 {
@@ -70,7 +99,7 @@ static int read_body(int fd, bool include_headers)
 		if (n < 0) {
 			if (errno == EINTR)
 				continue;
-			return cmdfw_fail_errno("recv failed");
+			return (warn("%s", "recv failed"), 1);
 		}
 		if (n == 0)
 			break;
@@ -109,33 +138,29 @@ static int read_body(int fd, bool include_headers)
 		}
 
 		if (left && write_stdout(p, left) != 0)
-			return cmdfw_fail_errno("write stdout failed");
+			return (warn("%s", "write stdout failed"), 1);
 	}
-	return CMDFW_EXIT_OK;
+	return 0;
 }
 
 int main(int argc, char *argv[])
 {
-	struct cmdfw_optctx ctx;
 	bool include_headers = false;
 	int opt;
 
-	cmdfw_init(argc, argv);
-	cmdfw_optctx_init(&ctx, argc, argv);
-
-	while ((opt = cmdfw_optparse(&ctx, opts)) != 0) {
+	while ((opt = getopt_long(argc, argv, optstring, opts, NULL)) != -1) {
 		if (opt == '?' || opt == ':')
-			return CMDFW_EXIT_USAGE;
-		if (opt == CMDFW_OPT_HELP)
-			cmdfw_help_exit(usage);
+			return 2;
+		if (opt == 1)
+			{ puts(usage); exit(0); }
 		if (opt == 'i')
 			include_headers = true;
 	}
 
-	if (cmdfw_operand_count(&ctx) != 1)
-		cmdfw_usage(usage);
+	if ((argc - optind) != 1)
+		{ fprintf(stderr, "%s\n", usage); exit(2); }
 
-	const char *url = cmdfw_operand(&ctx, 0);
+	const char *url = argv[optind];
 
 	if (!strncmp(url, "http://", 7))
 		url += 7;
@@ -147,7 +172,7 @@ int main(int argc, char *argv[])
 	size_t hostlen = slash ? (size_t)(slash - url) : strlen(url);
 
 	if (!hostlen || hostlen >= sizeof(hostport))
-		return cmdfw_fail("invalid URL");
+		return (warnx("invalid URL"), 1);
 
 	memcpy(hostport, url, hostlen);
 	hostport[hostlen] = '\0';
@@ -157,14 +182,14 @@ int main(int argc, char *argv[])
 
 	if (colon) {
 		*colon = '\0';
-		if (cmdfw_parse_ulong(colon + 1, &port, 1, 65535) != 0)
-			return CMDFW_EXIT_FAIL;
+		if (parse_ulong_arg(colon + 1, &port, 1, 65535) != 0)
+			return 1;
 	}
 
 	struct hostent *he = gethostbyname(hostport);
 
 	if (!he)
-		return cmdfw_fail("cannot resolve '%s'", hostport);
+		return (warnx("cannot resolve '%s'", hostport), 1);
 
 	struct in_addr addr;
 
@@ -179,13 +204,13 @@ int main(int argc, char *argv[])
 	int fd = socket(AF_INET, SOCK_STREAM, 0);
 
 	if (fd < 0)
-		return cmdfw_fail_errno("socket failed");
+		return (warn("%s", "socket failed"), 1);
 	if (connect(fd, (struct sockaddr *)&sa, sizeof(sa)) != 0) {
 		int err = errno;
 
 		close(fd);
 		errno = err;
-		return cmdfw_fail_errno("connect failed");
+		return (warn("%s", "connect failed"), 1);
 	}
 
 	char request[1024];
@@ -199,7 +224,7 @@ int main(int argc, char *argv[])
 	if (rlen < 0 || (size_t)rlen >= sizeof(request) ||
 	    write_all(fd, request, (size_t)rlen) != 0) {
 		close(fd);
-		return cmdfw_fail_errno("send request failed");
+		return (warn("%s", "send request failed"), 1);
 	}
 	shutdown(fd, SHUT_WR);
 

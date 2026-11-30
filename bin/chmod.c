@@ -1,4 +1,4 @@
-#include <libcmdfw.h>
+#include <err.h>
 #include <brk/limits.h>
 #include <dirent.h>
 #include <errno.h>
@@ -8,6 +8,9 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#include <limits.h>
+#include <stdlib.h>
+#include <sys/types.h>
 
 static const char usage[] =
 	"Usage: chmod [-R] MODE FILE...\n"
@@ -156,11 +159,11 @@ static int do_chmod(const char *path, const char *spec, bool octal,
 		struct stat st;
 
 		if (stat(path, &st) != 0) {
-			cmdfw_error("%s: %s", path, strerror(errno));
+			warnx("%s: %s", path, strerror(errno));
 			return -1;
 		}
 		if (apply_symbolic(spec, st.st_mode, &mode) != 0) {
-			cmdfw_error("invalid mode '%s'", spec);
+			warnx("invalid mode '%s'", spec);
 			return -1;
 		}
 	} else {
@@ -168,7 +171,7 @@ static int do_chmod(const char *path, const char *spec, bool octal,
 	}
 
 	if (chmod(path, mode) != 0) {
-		cmdfw_error("%s: %s", path, strerror(errno));
+		warnx("%s: %s", path, strerror(errno));
 		return -1;
 	}
 	return 0;
@@ -190,7 +193,7 @@ static int chmod_tree(const char *path, const char *spec, bool octal,
 
 	int fd = open(path, O_RDONLY | O_DIRECTORY);
 	if (fd < 0) {
-		cmdfw_error("%s: %s", path, strerror(errno));
+		warnx("%s: %s", path, strerror(errno));
 		return -1;
 	}
 
@@ -205,7 +208,7 @@ static int chmod_tree(const char *path, const char *spec, bool octal,
 		if (rcnt < 0) {
 			if (errno == EINTR)
 				continue;
-			cmdfw_error("%s: %s", path, strerror(errno));
+			warnx("%s: %s", path, strerror(errno));
 			ret = -1;
 			break;
 		}
@@ -225,7 +228,7 @@ static int chmod_tree(const char *path, const char *spec, bool octal,
 
 				if (join_path(child, sizeof(child), path,
 					      d->d_name) != 0) {
-					cmdfw_error("%s: path too long",
+					warnx("%s: path too long",
 						      path);
 					ret = -1;
 				} else if (chmod_tree(child, spec, octal,
@@ -250,13 +253,11 @@ int main(int argc, char *argv[])
 	bool octal;
 	mode_t oct_mode = 0;
 	int i = 1;
-	int ret = CMDFW_EXIT_OK;
-
-	cmdfw_init(argc, argv);
+	int ret = 0;
 
 	while (i < argc) {
 		if (!strcmp(argv[i], "--help"))
-			cmdfw_help_exit(usage);
+			{ puts(usage); exit(0); }
 		if (!strcmp(argv[i], "-R") || !strcmp(argv[i], "--recursive")) {
 			recursive = true;
 			i++;
@@ -270,7 +271,7 @@ int main(int argc, char *argv[])
 	}
 
 	if (argc - i < 2)
-		cmdfw_usage(usage);
+		{ fprintf(stderr, "%s\n", usage); exit(2); }
 
 	spec = argv[i++];
 	octal = parse_octal(spec, &oct_mode) == 0;
@@ -279,12 +280,12 @@ int main(int argc, char *argv[])
 		mode_t dummy;
 
 		if (apply_symbolic(spec, 0, &dummy) != 0)
-			cmdfw_usage(usage);
+			{ fprintf(stderr, "%s\n", usage); exit(2); }
 	}
 
 	for (; i < argc; i++) {
 		if (chmod_tree(argv[i], spec, octal, oct_mode, recursive) != 0)
-			ret = CMDFW_EXIT_FAIL;
+			ret = 1;
 	}
 
 	return ret;

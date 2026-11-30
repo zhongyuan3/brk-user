@@ -1,4 +1,5 @@
-#include <libcmdfw.h>
+#include <getopt.h>
+#include <err.h>
 #include <errno.h>
 #include <stdbool.h>
 #include <stdio.h>
@@ -15,12 +16,13 @@ static const char usage[] =
 	"  -u NAME  remove NAME from the environment\n"
 	"  --help   display this help and exit";
 
-static const struct cmdfw_option opts[] = {
-	{ 'i', 'i', "ignore-environment", CMDFW_OPT_NO_ARG },
-	{ 'u', 'u', "unset", CMDFW_OPT_REQUIRED_ARG },
-	{ CMDFW_OPT_HELP, 0, "help", CMDFW_OPT_NO_ARG },
-	CMDFW_OPTION_END,
+static const struct option opts[] = {
+	{ "ignore-environment", no_argument, NULL, 'i' },
+	{ "unset", required_argument, NULL, 'u' },
+	{ "help", no_argument, NULL, 1 },
+	{ NULL, 0, NULL, 0 },
 };
+static const char optstring[] = "+iu:";
 
 static int set_assignment(const char *assignment)
 {
@@ -41,47 +43,43 @@ static int set_assignment(const char *assignment)
 
 int main(int argc, char *argv[])
 {
-	struct cmdfw_optctx ctx;
 	bool ignore_env = false;
 	int opt;
 
-	cmdfw_init(argc, argv);
-	cmdfw_optctx_init(&ctx, argc, argv);
-
-	while ((opt = cmdfw_optparse(&ctx, opts)) != 0) {
+	while ((opt = getopt_long(argc, argv, optstring, opts, NULL)) != -1) {
 		if (opt == '?' || opt == ':')
-			return CMDFW_EXIT_USAGE;
-		if (opt == CMDFW_OPT_HELP)
-			cmdfw_help_exit(usage);
+			return 2;
+		if (opt == 1)
+			{ puts(usage); exit(0); }
 		if (opt == 'i')
 			ignore_env = true;
-		if (opt == 'u' && unsetenv(ctx.arg) != 0)
-			return cmdfw_fail_errno("unsetenv");
+		if (opt == 'u' && unsetenv(optarg) != 0)
+			return (warn("%s", "unsetenv"), 1);
 	}
 
 	if (ignore_env)
 		(void)clearenv();
 
-	int i = ctx.index;
+	int i = optind;
 
-	while (i < ctx.argc && strchr(argv[i], '=')) {
+	while (i < argc && strchr(argv[i], '=')) {
 		if (set_assignment(argv[i]) != 0)
-			return cmdfw_fail(
-				"invalid environment assignment: %s", argv[i]);
+			return (warnx(
+				"invalid environment assignment: %s", argv[i]), 1);
 		i++;
 	}
 
-	if (i >= ctx.argc) {
+	if (i >= argc) {
 		if (environ) {
 			for (int j = 0; environ[j]; j++)
 				printf("%s\n", environ[j]);
 		}
-		return CMDFW_EXIT_OK;
+		return 0;
 	}
 
 	execvp(argv[i], &argv[i]);
 	int saved_errno = errno;
 
-	cmdfw_error_errno(argv[i]);
+	warn("%s", argv[i]);
 	return saved_errno == ENOENT ? 127 : 126;
 }

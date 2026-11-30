@@ -1,9 +1,11 @@
-#include <libcmdfw.h>
+#include <getopt.h>
+#include <err.h>
 #include <errno.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/types.h>
 
 static const char help[] = "Usage: sort [-nru] [FILE...]\n"
 			   "Sort lines from FILE(s), or standard input.\n"
@@ -88,30 +90,24 @@ static int read_lines(FILE *f, char ***lines, size_t *nr, size_t *cap)
 
 int main(int argc, char *argv[])
 {
-	struct cmdfw_optctx ctx;
 	char **lines = NULL;
 	size_t nr = 0;
 	size_t cap = 0;
 	bool unique = false;
 	int opt;
-	int ret = CMDFW_EXIT_OK;
+	int ret = 0;
 
-	cmdfw_init(argc, argv);
-	cmdfw_optctx_init(&ctx, argc, argv);
-
-	static const struct cmdfw_option opts[] = {
-		{ 'n', 'n', NULL, CMDFW_OPT_NO_ARG },
-		{ 'r', 'r', NULL, CMDFW_OPT_NO_ARG },
-		{ 'u', 'u', NULL, CMDFW_OPT_NO_ARG },
-		{ CMDFW_OPT_HELP, 0, "help", CMDFW_OPT_NO_ARG },
-		CMDFW_OPTION_END,
+	static const struct option opts[] = {
+		{ "help", no_argument, NULL, 1 },
+		{ NULL, 0, NULL, 0 },
 	};
+	static const char optstring[] = "+nru";
 
-	while ((opt = cmdfw_optparse(&ctx, opts)) != 0) {
+	while ((opt = getopt_long(argc, argv, optstring, opts, NULL)) != -1) {
 		if (opt == '?' || opt == ':')
-			return CMDFW_EXIT_USAGE;
-		if (opt == CMDFW_OPT_HELP)
-			cmdfw_help_exit(help);
+			return 2;
+		if (opt == 1)
+			{ puts(help); exit(0); }
 		if (opt == 'n')
 			numeric = true;
 		if (opt == 'r')
@@ -120,22 +116,22 @@ int main(int argc, char *argv[])
 			unique = true;
 	}
 
-	if (cmdfw_operand_count(&ctx) == 0) {
+	if ((argc - optind) == 0) {
 		if (read_lines(stdin, &lines, &nr, &cap) != 0) {
 			free(lines);
-			return cmdfw_fail_errno("read");
+			return (warn("%s", "read"), 1);
 		}
 	} else {
-		for (int i = 0; i < cmdfw_operand_count(&ctx); i++) {
-			const char *path = cmdfw_operand(&ctx, i);
+		for (int i = 0; i < (argc - optind); i++) {
+			const char *path = argv[optind + i];
 			FILE *f = !strcmp(path, "-") ? stdin : fopen(path, "r");
 
 			if (!f) {
-				ret = cmdfw_fail_errno(path);
+				ret = (warn("%s", path), 1);
 				continue;
 			}
 			if (read_lines(f, &lines, &nr, &cap) != 0)
-				ret = cmdfw_fail_errno(path);
+				ret = (warn("%s", path), 1);
 			if (f != stdin)
 				fclose(f);
 		}

@@ -1,4 +1,5 @@
-#include <libcmdfw.h>
+#include <getopt.h>
+#include <err.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <stdbool.h>
@@ -6,6 +7,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include <sys/types.h>
 
 static const char help[] =
 	"Usage: cmp [-s] [-l] FILE1 FILE2\n"
@@ -16,12 +18,11 @@ static const char help[] =
 	"  -l       print every differing byte\n"
 	"  --help   display this help and exit";
 
-static const struct cmdfw_option opts[] = {
-	{ 's', 's', NULL, CMDFW_OPT_NO_ARG },
-	{ 'l', 'l', NULL, CMDFW_OPT_NO_ARG },
-	{ CMDFW_OPT_HELP, 0, "help", CMDFW_OPT_NO_ARG },
-	CMDFW_OPTION_END,
+static const struct option opts[] = {
+	{ "help", no_argument, NULL, 1 },
+	{ NULL, 0, NULL, 0 },
 };
+static const char optstring[] = "+sl";
 
 static ssize_t read_chunk(int fd, unsigned char *buf, size_t cap)
 {
@@ -44,44 +45,39 @@ static ssize_t read_chunk(int fd, unsigned char *buf, size_t cap)
 
 int main(int argc, char *argv[])
 {
-	struct cmdfw_optctx ctx;
 	bool silent = false;
 	bool list = false;
 	int opt;
 
-	cmdfw_init(argc, argv);
-	cmdfw_optctx_init(&ctx, argc, argv);
-
-	while ((opt = cmdfw_optparse(&ctx, opts)) != 0) {
+	while ((opt = getopt_long(argc, argv, optstring, opts, NULL)) != -1) {
 		if (opt == '?' || opt == ':')
-			return CMDFW_EXIT_USAGE;
-		if (opt == CMDFW_OPT_HELP)
-			cmdfw_help_exit(help);
+			return 2;
+		if (opt == 1)
+			{ puts(help); exit(0); }
 		if (opt == 's')
 			silent = true;
 		if (opt == 'l')
 			list = true;
 	}
 
-	cmdfw_require_operand_count(&ctx, 2, help);
-	if (cmdfw_operand_count(&ctx) != 2)
-		cmdfw_usage(help);
+	if ((argc - optind) != 2)
+		{ fprintf(stderr, "%s\n", help); exit(2); }
 
-	const char *name1 = cmdfw_operand(&ctx, 0);
-	const char *name2 = cmdfw_operand(&ctx, 1);
+	const char *name1 = argv[optind];
+	const char *name2 = argv[optind + 1];
 
 	if (!strcmp(name1, "-") && !strcmp(name2, "-"))
-		return cmdfw_fail("both inputs cannot be standard input");
+		return (warnx("both inputs cannot be standard input"), 1);
 
 	int fd1 = !strcmp(name1, "-") ? STDIN_FILENO : open(name1, O_RDONLY);
 	int fd2 = !strcmp(name2, "-") ? STDIN_FILENO : open(name2, O_RDONLY);
 
 	if (fd1 < 0)
-		return cmdfw_fail_errno(name1);
+		return (warn("%s", name1), 1);
 	if (fd2 < 0) {
 		if (fd1 != STDIN_FILENO)
 			close(fd1);
-		return cmdfw_fail_errno(name2);
+		return (warn("%s", name2), 1);
 	}
 
 	unsigned char b1[4096];
@@ -95,7 +91,7 @@ int main(int argc, char *argv[])
 		ssize_t n2 = read_chunk(fd2, b2, sizeof(b2));
 
 		if (n1 < 0 || n2 < 0) {
-			cmdfw_error_errno(n1 < 0 ? name1 : name2);
+			warn("%s", n1 < 0 ? name1 : name2);
 			differ = true;
 			break;
 		}
@@ -140,5 +136,5 @@ done:
 		close(fd1);
 	if (fd2 != STDIN_FILENO)
 		close(fd2);
-	return differ ? CMDFW_EXIT_FAIL : CMDFW_EXIT_OK;
+	return differ ? 1 : 0;
 }

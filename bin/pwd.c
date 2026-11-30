@@ -1,16 +1,15 @@
-#include <libcmdfw.h>
+#include <err.h>
 #include <unistd.h>
+#include <stdio.h>
 
-int main(int argc, char *argv[])
+int main(void)
 {
 	char buf[1024];
 
-	cmdfw_init(argc, argv);
-
 	if (getcwd(buf, sizeof(buf)) == NULL)
-		return cmdfw_fail_errno("getcwd failed");
+		return (warn("%s", "getcwd failed"), 1);
 
 	buf[sizeof(buf) - 1] = '\0';
 	puts(buf);
-	return CMDFW_EXIT_OK;
+	return 0;
 }

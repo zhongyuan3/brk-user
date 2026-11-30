@@ -1,10 +1,12 @@
-#include <libcmdfw.h>
+#include <getopt.h>
+#include <err.h>
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#include <sys/types.h>
 
 static const char usage[] = "Usage: mkfifo [-m MODE] NAME...\n"
 			    "Create named pipes (FIFOs).\n"
@@ -13,11 +15,12 @@ static const char usage[] = "Usage: mkfifo [-m MODE] NAME...\n"
 			    "  -m MODE  set file permission bits (octal)\n"
 			    "  --help   display this help and exit";
 
-static const struct cmdfw_option opts[] = {
-	{ 'm', 'm', "mode", CMDFW_OPT_REQUIRED_ARG },
-	{ CMDFW_OPT_HELP, 0, "help", CMDFW_OPT_NO_ARG },
-	CMDFW_OPTION_END,
+static const struct option opts[] = {
+	{ "mode", required_argument, NULL, 'm' },
+	{ "help", no_argument, NULL, 1 },
+	{ NULL, 0, NULL, 0 },
 };
+static const char optstring[] = "+m:";
 
 static int parse_mode(const char *s, mode_t *out)
 {
@@ -35,32 +38,28 @@ static int parse_mode(const char *s, mode_t *out)
 
 int main(int argc, char *argv[])
 {
-	struct cmdfw_optctx ctx;
 	mode_t mode = 0666;
 	int opt;
-	int ret = CMDFW_EXIT_OK;
+	int ret = 0;
 
-	cmdfw_init(argc, argv);
-	cmdfw_optctx_init(&ctx, argc, argv);
-
-	while ((opt = cmdfw_optparse(&ctx, opts)) != 0) {
+	while ((opt = getopt_long(argc, argv, optstring, opts, NULL)) != -1) {
 		if (opt == '?' || opt == ':')
-			return CMDFW_EXIT_USAGE;
-		if (opt == CMDFW_OPT_HELP)
-			cmdfw_help_exit(usage);
-		if (opt == 'm' && parse_mode(ctx.arg, &mode) != 0)
-			cmdfw_usage(usage);
+			return 2;
+		if (opt == 1)
+			{ puts(usage); exit(0); }
+		if (opt == 'm' && parse_mode(optarg, &mode) != 0)
+			{ fprintf(stderr, "%s\n", usage); exit(2); }
 	}
 
-	if (cmdfw_operand_count(&ctx) == 0)
-		cmdfw_usage(usage);
+	if ((argc - optind) == 0)
+		{ fprintf(stderr, "%s\n", usage); exit(2); }
 
-	for (int i = 0; i < cmdfw_operand_count(&ctx); i++) {
-		const char *path = cmdfw_operand(&ctx, i);
+	for (int i = 0; i < (argc - optind); i++) {
+		const char *path = argv[optind + i];
 
 		if (mkfifo(path, mode) != 0) {
-			cmdfw_error("%s: %s", path, strerror(errno));
-			ret = CMDFW_EXIT_FAIL;
+			warnx("%s: %s", path, strerror(errno));
+			ret = 1;
 		}
 	}
 

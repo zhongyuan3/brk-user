@@ -1,4 +1,5 @@
-#include <libcmdfw.h>
+#include <getopt.h>
+#include <err.h>
 #include <ctype.h>
 #include <errno.h>
 #include <stdbool.h>
@@ -7,6 +8,33 @@
 #include <string.h>
 #include <sys/wait.h>
 #include <unistd.h>
+#include <sys/types.h>
+#include <limits.h>
+
+static int parse_ulong_arg(const char *s, unsigned long *out,
+			   unsigned long min, unsigned long max)
+{
+	char *end;
+	unsigned long n;
+
+	if (!s || !s[0]) {
+		warnx("invalid number");
+		return -1;
+	}
+
+	n = strtoul(s, &end, 10);
+	if (*end != '\0') {
+		warnx("invalid number '%s'", s);
+		return -1;
+	}
+	if (n < min || n > max) {
+		warnx("number out of range: '%s'", s);
+		return -1;
+	}
+
+	*out = n;
+	return 0;
+}
 
 static const char help[] =
 	"Usage: xargs [-0] [-r] [-n N] [COMMAND [ARG...]]\n"
@@ -137,7 +165,7 @@ static int run_batch(char *const *prefix, int prefix_count, char *const *tokens,
 	char **args = malloc((argc + 1) * sizeof(*args));
 
 	if (!args)
-		return CMDFW_EXIT_FAIL;
+		return 1;
 
 	for (int i = 0; i < prefix_count; i++)
 		args[i] = prefix[i];
@@ -150,7 +178,7 @@ static int run_batch(char *const *prefix, int prefix_count, char *const *tokens,
 	if (pid < 0) {
 		perror("xargs: fork");
 		free(args);
-		return CMDFW_EXIT_FAIL;
+		return 1;
 	}
 	if (pid == 0) {
 		execvp(args[0], args);
@@ -164,7 +192,7 @@ static int run_batch(char *const *prefix, int prefix_count, char *const *tokens,
 
 	if (waitpid(pid, &status, 0) < 0) {
 		perror("xargs: waitpid");
-		return CMDFW_EXIT_FAIL;
+		return 1;
 	}
 	if (!WIFEXITED(status))
 		return 125;
@@ -180,7 +208,6 @@ static int run_batch(char *const *prefix, int prefix_count, char *const *tokens,
 
 int main(int argc, char *argv[])
 {
-	struct cmdfw_optctx ctx;
 	struct token_list tokens = { 0 };
 	char *input = NULL;
 	size_t input_len = 0;
@@ -189,51 +216,46 @@ int main(int argc, char *argv[])
 	bool no_run_empty = false;
 	int opt;
 
-	cmdfw_init(argc, argv);
-	cmdfw_optctx_init(&ctx, argc, argv);
-
-	static const struct cmdfw_option opts[] = {
-		{ '0', '0', NULL, CMDFW_OPT_NO_ARG },
-		{ 'r', 'r', NULL, CMDFW_OPT_NO_ARG },
-		{ 'n', 'n', NULL, CMDFW_OPT_REQUIRED_ARG },
-		{ CMDFW_OPT_HELP, 0, "help", CMDFW_OPT_NO_ARG },
-		CMDFW_OPTION_END,
+	static const struct option opts[] = {
+		{ "help", no_argument, NULL, 1 },
+		{ NULL, 0, NULL, 0 },
 	};
+	static const char optstring[] = "+0rn:";
 
-	while ((opt = cmdfw_optparse(&ctx, opts)) != 0) {
+	while ((opt = getopt_long(argc, argv, optstring, opts, NULL)) != -1) {
 		if (opt == '?' || opt == ':')
-			return CMDFW_EXIT_USAGE;
-		if (opt == CMDFW_OPT_HELP)
-			cmdfw_help_exit(help);
+			return 2;
+		if (opt == 1)
+			{ puts(help); exit(0); }
 		if (opt == '0')
 			nul_separated = true;
 		if (opt == 'r')
 			no_run_empty = true;
 		if (opt == 'n') {
-			if (cmdfw_parse_ulong(ctx.arg, &max_args, 1,
+			if (parse_ulong_arg(optarg, &max_args, 1,
 						1000000) != 0)
-				return CMDFW_EXIT_FAIL;
+				return 1;
 		}
 	}
 
 	if (read_all(STDIN_FILENO, &input, &input_len) != 0)
-		return cmdfw_fail_errno("read");
+		return (warn("%s", "read"), 1);
 	if (split_tokens(input, input_len, nul_separated, &tokens) != 0) {
 		free(input);
 		free(tokens.items);
-		return cmdfw_fail("out of memory");
+		return (warnx("out of memory"), 1);
 	}
 
 	char *default_command[] = { "echo", NULL };
-	char **prefix = &argv[ctx.index];
-	int prefix_count = cmdfw_operand_count(&ctx);
+	char **prefix = &argv[optind];
+	int prefix_count = (argc - optind);
 
 	if (prefix_count == 0) {
 		prefix = default_command;
 		prefix_count = 1;
 	}
 
-	int ret = CMDFW_EXIT_OK;
+	int ret = 0;
 
 	if (tokens.len == 0) {
 		if (!no_run_empty)

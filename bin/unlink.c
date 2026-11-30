@@ -1,20 +1,19 @@
-#include <libcmdfw.h>
+#include <err.h>
 #include <unistd.h>
+#include <stdio.h>
+#include <stdlib.h>
 
 static const char usage[] = "Usage: unlink <linkname>";
 
 int main(int argc, char *argv[])
 {
-	struct cmdfw_optctx ctx;
 
-	cmdfw_init(argc, argv);
-	cmdfw_optctx_init(&ctx, argc, argv);
-	cmdfw_require_operands(&ctx, 1, usage);
-	if (cmdfw_operand_count(&ctx) != 1)
-		cmdfw_usage(usage);
+	if ((argc - 1) < 1) { fprintf(stderr, "%s\n", usage); exit(2); }
+	if ((argc - 1) != 1)
+		{ fprintf(stderr, "%s\n", usage); exit(2); }
 
-	if (unlink(cmdfw_operand(&ctx, 0)) != 0)
-		return cmdfw_fail_errno("unlink failed");
+	if (unlink(argv[1]) != 0)
+		return (warn("%s", "unlink failed"), 1);
 
-	return CMDFW_EXIT_OK;
+	return 0;
 }

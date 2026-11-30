@@ -1,11 +1,15 @@
 #include <brk/limits.h>
 #include <errno.h>
 #include <grp.h>
-#include <libcmdfw.h>
+#include <getopt.h>
+#include <err.h>
 #include <pwd.h>
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
+#include <stdbool.h>
+#include <stdlib.h>
+#include <sys/types.h>
 
 static const char usage[] = "Usage: groups [USER...]\n"
 			    "Print the groups a user is in.\n"
@@ -13,10 +17,11 @@ static const char usage[] = "Usage: groups [USER...]\n"
 			    "Options:\n"
 			    "  --help   display this help and exit";
 
-static const struct cmdfw_option opts[] = {
-	{ CMDFW_OPT_HELP, 0, "help", CMDFW_OPT_NO_ARG },
-	CMDFW_OPTION_END,
+static const struct option opts[] = {
+	{ "help", no_argument, NULL, 1 },
+	{ NULL, 0, NULL, 0 },
 };
+static const char optstring[] = "+";
 
 static void print_group(gid_t gid)
 {
@@ -76,32 +81,28 @@ static int print_user_groups(const char *user)
 
 int main(int argc, char *argv[])
 {
-	struct cmdfw_optctx ctx;
 	int opt;
-	int ret = CMDFW_EXIT_OK;
+	int ret = 0;
 
-	cmdfw_init(argc, argv);
-	cmdfw_optctx_init(&ctx, argc, argv);
-
-	while ((opt = cmdfw_optparse(&ctx, opts)) != 0) {
+	while ((opt = getopt_long(argc, argv, optstring, opts, NULL)) != -1) {
 		if (opt == '?' || opt == ':')
-			return CMDFW_EXIT_USAGE;
-		if (opt == CMDFW_OPT_HELP)
-			cmdfw_help_exit(usage);
+			return 2;
+		if (opt == 1)
+			{ puts(usage); exit(0); }
 	}
 
-	if (cmdfw_operand_count(&ctx) == 0) {
+	if ((argc - optind) == 0) {
 		if (print_current_groups() != 0)
-			return cmdfw_fail_errno("groups");
-		return CMDFW_EXIT_OK;
+			return (warn("%s", "groups"), 1);
+		return 0;
 	}
 
-	for (int i = 0; i < cmdfw_operand_count(&ctx); i++) {
-		const char *user = cmdfw_operand(&ctx, i);
+	for (int i = 0; i < (argc - optind); i++) {
+		const char *user = argv[optind + i];
 
 		if (print_user_groups(user) != 0) {
-			cmdfw_error("%s: %s", user, strerror(errno));
-			ret = CMDFW_EXIT_FAIL;
+			warnx("%s: %s", user, strerror(errno));
+			ret = 1;
 		}
 	}
 	return ret;

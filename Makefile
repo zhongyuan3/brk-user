@@ -123,9 +123,9 @@ CFLAGS += -march=rv64gc -mabi=lp64d
 CFLAGS += -fno-stack-protector
 CFLAGS += -fno-pie
 CFLAGS += -isystem $(MUSL_INC)
-# BRK-specific headers (brk/*, libcmdfw.h, libbrkcc.h) live alongside
-# the old libc headers.  Search them only after musl so a standard header
-# can never be shadowed by the removed implementation.
+# BRK-specific headers (brk/*, libbrkcc.h) live alongside the musl
+# headers.  Search them only after musl so a standard header can never be
+# shadowed by a BRK header.
 CFLAGS += -idirafter ./usr/include
 CFLAGS += -idirafter $(BUILD_ROOT)/include
 CFLAGS += -MMD -MP
@@ -160,15 +160,9 @@ endif
 HOST_CFLAGS ?= -std=gnu11 -O2 -Wall -Wextra -Werror
 HOST_CFLAGS += -I$(BUILD_ROOT)/include -idirafter usr/include
 
-# libcmdfw.a holds the BRK command helpers and links against musl.  The
-# C library itself is musl's static archive, supplied by the musl-gcc
-# wrapper after this archive on the link line.
-LIBCMD_DIR := usr/lib/libcmdfw
-LIBCMD_SRCS := $(sort $(shell find $(LIBCMD_DIR) -name '*.c' -print))
-LIBCMD_OBJS := $(patsubst %.c,$(OBJDIR)/%.o,$(LIBCMD_SRCS))
-LIBCMD_A := $(USER_BUILD_ROOT)/libcmdfw.a
-BASE_LIBS := $(LIBCMD_A)
-LIBS := $(BASE_LIBS)
+# The C library is musl's static archive, supplied by the musl-gcc
+# wrapper.  Command-private helpers stay in the command sources.
+LIBS :=
 
 # The command tree mirrors the root filesystem: a command under bin/ is
 # installed to /bin, one under usr/bin/ to /usr/bin, sbin/ to /sbin.
@@ -239,8 +233,7 @@ USER_PROGS := $(sort $(USER_SINGLE_PROGS) $(USER_DIR_PROGS)) lua
 USER_BINS := $(addprefix $(BINDIR)/,$(USER_PROGS))
 USER_OBJS := $(patsubst %.c,$(OBJDIR)/%.o,\
 	$(USER_SINGLE_SRCS) $(USER_DIR_SRCS))
-DEPS := $(LIBCMD_OBJS:.o=.d) $(USER_OBJS:.o=.d) \
-	$(CC_CORE_OBJS:.o=.d) $(LUA_OBJS:.o=.d)
+DEPS := $(USER_OBJS:.o=.d) $(CC_CORE_OBJS:.o=.d) $(LUA_OBJS:.o=.d)
 
 # libc tests are normal library-linked programs under tests/libc.
 TEST_SRCS := $(sort $(wildcard tests/libc/*.c))
@@ -265,7 +258,7 @@ DEPS += $(CC_HOST_CORE_OBJS:.o=.d) $(CC_HOST_MAIN_OBJS:.o=.d)
 
 all: $(USER_BINS)
 
-lib: $(MUSL_STAMP) $(LIBCMD_A)
+lib: $(MUSL_STAMP)
 
 musl: $(MUSL_STAMP)
 
@@ -370,7 +363,7 @@ fix-header-guard:
 help:
 	@echo "Targets:"
 	@echo "  all                Build all user programs (default)"
-	@echo "  lib                Build libc.a and libcmdfw.a"
+	@echo "  lib                Build the musl sysroot"
 	@echo "  cc-host            Build the host-side brk-cc driver and stage tools"
 	@echo "  tests              Build libc tests under tests/libc"
 	@echo "  check              Build libc tests and run the host float validation"
@@ -398,8 +391,6 @@ help:
 	@echo "  usr/bin/            complex commands installed under /usr/bin"
 	@echo "                      (brk-cc, brk-sh, brk-test, ...)"
 	@echo "  usr/include/        public headers"
-	@echo "  usr/lib/libc/       BRK C library"
-	@echo "  usr/lib/libcmdfw/   BRK command helpers"
 	@echo "  usr/lib/libbrkcc/   compiler core library sources"
 	@echo "  vendor/lua-5.5.1/   vendored Lua 5.5.1 (installed as lua)"
 	@echo ""
@@ -451,23 +442,13 @@ $(CC_HOST_OBJDIR)/%.o: %.c $(UAPI_STAMP) $(FLAGS_DEP)
 	@mkdir -p $(dir $@)
 	$(HOSTCC) $(HOST_CFLAGS) -MMD -MP -c -o $@ $<
 
-$(LIBC_A): $(LIBC_OBJS)
-	$(RM) $@
-	$(AR) rcs $@ $^
-	$(RANLIB) $@
-
-$(LIBCMD_A): $(LIBCMD_OBJS)
-	$(RM) $@
-	$(AR) rcs $@ $^
-	$(RANLIB) $@
-
 $(CC_CORE_A): $(CC_CORE_OBJS)
 	$(RM) $@
 	$(AR) rcs $@ $^
 	$(RANLIB) $@
 
 # The compiler commands link the shared core archive before the C library.
-$(CC_PROG_BINS): LIBS := $(CC_CORE_A) $(BASE_LIBS)
+$(CC_PROG_BINS): LIBS := $(CC_CORE_A)
 $(CC_PROG_BINS): $(CC_CORE_A)
 
 # $(1) command name, $(2) source root (bin, usr/bin, sbin).  The

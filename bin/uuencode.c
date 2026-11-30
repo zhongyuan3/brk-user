@@ -1,8 +1,9 @@
-#include <libcmdfw.h>
+#include <err.h>
 #include <errno.h>
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
+#include <stdlib.h>
 
 static const char usage[] = "Usage: uuencode [-m] [FILE] NAME\n"
 			    "Encode FILE (or standard input) for uudecode.";
@@ -36,25 +37,23 @@ int main(int argc, char *argv[])
 	const char *path = NULL;
 	const char *name;
 
-	cmdfw_init(argc, argv);
-
 	if (argc > 1 && !strcmp(argv[1], "--help"))
-		cmdfw_help_exit(usage);
+		{ puts(usage); exit(0); }
 	if (argc > 1 && !strcmp(argv[1], "-m"))
-		cmdfw_usage(usage2);
+		{ fprintf(stderr, "%s\n", usage2); exit(2); }
 	if (argc == 2) {
 		name = argv[1];
 	} else if (argc == 3) {
 		path = argv[1];
 		name = argv[2];
 	} else {
-		cmdfw_usage(usage);
+		{ fprintf(stderr, "%s\n", usage); exit(2); }
 	}
 
 	FILE *fp = path ? fopen(path, "r") : stdin;
 
 	if (!fp)
-		return cmdfw_fail_errno(path);
+		return (warn("%s", path), 1);
 
 	printf("begin 644 %s\n", name);
 
@@ -72,5 +71,5 @@ int main(int argc, char *argv[])
 
 	if (fp != stdin)
 		fclose(fp);
-	return CMDFW_EXIT_OK;
+	return 0;
 }

@@ -1,9 +1,12 @@
 #include <errno.h>
 #include <fcntl.h>
-#include <libcmdfw.h>
+#include <getopt.h>
+#include <err.h>
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
+#include <stdlib.h>
+#include <sys/types.h>
 
 static const char usage[] = "Usage: cat [-n] [FILE...]\n"
 			    "Concatenate FILE(s) to standard output.\n"
@@ -12,11 +15,11 @@ static const char usage[] = "Usage: cat [-n] [FILE...]\n"
 			    "  -n       number output lines\n"
 			    "  --help   display this help and exit";
 
-static const struct cmdfw_option opts[] = {
-	{ 'n', 'n', NULL, CMDFW_OPT_NO_ARG },
-	{ CMDFW_OPT_HELP, 0, "help", CMDFW_OPT_NO_ARG },
-	CMDFW_OPTION_END,
+static const struct option opts[] = {
+	{ "help", no_argument, NULL, 1 },
+	{ NULL, 0, NULL, 0 },
 };
+static const char optstring[] = "+n";
 
 static unsigned long line_no = 1;
 static int at_line_start = 1;
@@ -86,44 +89,40 @@ static int cat(int fd, int number_lines)
 		if (rcnt < 0) {
 			if (errno == EINTR)
 				continue;
-			return cmdfw_fail_errno("read error");
+			return (warn("%s", "read error"), 1);
 		}
 		if (rcnt == 0)
 			break;
 		if (number_lines) {
 			if (cat_numbered(buf, (size_t)rcnt))
-				return cmdfw_fail_errno("write error");
+				return (warn("%s", "write error"), 1);
 		} else if (write_all(buf, (size_t)rcnt)) {
-			return cmdfw_fail_errno("write error");
+			return (warn("%s", "write error"), 1);
 		}
 	}
-	return CMDFW_EXIT_OK;
+	return 0;
 }
 
 int main(int argc, char *argv[])
 {
-	struct cmdfw_optctx ctx;
 	int number_lines = 0;
 	int opt;
-	int ret = CMDFW_EXIT_OK;
+	int ret = 0;
 
-	cmdfw_init(argc, argv);
-	cmdfw_optctx_init(&ctx, argc, argv);
-
-	while ((opt = cmdfw_optparse(&ctx, opts)) != 0) {
+	while ((opt = getopt_long(argc, argv, optstring, opts, NULL)) != -1) {
 		if (opt == '?' || opt == ':')
-			return CMDFW_EXIT_USAGE;
-		if (opt == CMDFW_OPT_HELP)
-			cmdfw_help_exit(usage);
+			return 2;
+		if (opt == 1)
+			{ puts(usage); exit(0); }
 		if (opt == 'n')
 			number_lines = 1;
 	}
 
-	if (cmdfw_operand_count(&ctx) == 0)
+	if ((argc - optind) == 0)
 		return cat(STDIN_FILENO, number_lines);
 
-	for (int i = 0; i < cmdfw_operand_count(&ctx); i++) {
-		const char *path = cmdfw_operand(&ctx, i);
+	for (int i = 0; i < (argc - optind); i++) {
+		const char *path = argv[optind + i];
 		int fd;
 
 		if (!strcmp(path, "-")) {
@@ -131,13 +130,13 @@ int main(int argc, char *argv[])
 		} else {
 			fd = open(path, O_RDONLY);
 			if (fd < 0) {
-				ret = cmdfw_fail_errno("open failed");
+				ret = (warn("%s", "open failed"), 1);
 				continue;
 			}
 		}
 
-		if (cat(fd, number_lines) != CMDFW_EXIT_OK)
-			ret = CMDFW_EXIT_FAIL;
+		if (cat(fd, number_lines) != 0)
+			ret = 1;
 
 		if (fd != STDIN_FILENO)
 			close(fd);

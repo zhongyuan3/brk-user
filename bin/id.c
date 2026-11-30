@@ -1,9 +1,13 @@
 #include <brk/limits.h>
 #include <grp.h>
-#include <libcmdfw.h>
+#include <getopt.h>
+#include <err.h>
 #include <pwd.h>
 #include <stdio.h>
 #include <unistd.h>
+#include <stdbool.h>
+#include <stdlib.h>
+#include <sys/types.h>
 
 static const char usage[] =
 	"Usage: id [-ugG]\n"
@@ -15,13 +19,11 @@ static const char usage[] =
 	"  -G       print the effective and supplementary group IDs\n"
 	"  --help   display this help and exit";
 
-static const struct cmdfw_option opts[] = {
-	{ 'u', 'u', NULL, CMDFW_OPT_NO_ARG },
-	{ 'g', 'g', NULL, CMDFW_OPT_NO_ARG },
-	{ 'G', 'G', NULL, CMDFW_OPT_NO_ARG },
-	{ CMDFW_OPT_HELP, 0, "help", CMDFW_OPT_NO_ARG },
-	CMDFW_OPTION_END,
+static const struct option opts[] = {
+	{ "help", no_argument, NULL, 1 },
+	{ NULL, 0, NULL, 0 },
 };
+static const char optstring[] = "+ugG";
 
 static void print_groups(gid_t egid)
 {
@@ -76,20 +78,16 @@ static void print_groups_named(gid_t egid)
 
 int main(int argc, char *argv[])
 {
-	struct cmdfw_optctx ctx;
 	bool only_uid = false;
 	bool only_gid = false;
 	bool only_groups = false;
 	int opt;
 
-	cmdfw_init(argc, argv);
-	cmdfw_optctx_init(&ctx, argc, argv);
-
-	while ((opt = cmdfw_optparse(&ctx, opts)) != 0) {
+	while ((opt = getopt_long(argc, argv, optstring, opts, NULL)) != -1) {
 		if (opt == '?' || opt == ':')
-			return CMDFW_EXIT_USAGE;
-		if (opt == CMDFW_OPT_HELP)
-			cmdfw_help_exit(usage);
+			return 2;
+		if (opt == 1)
+			{ puts(usage); exit(0); }
 		if (opt == 'u')
 			only_uid = true;
 		if (opt == 'g')
@@ -99,29 +97,29 @@ int main(int argc, char *argv[])
 	}
 
 	if (only_uid + only_gid + only_groups > 1)
-		cmdfw_usage(usage);
+		{ fprintf(stderr, "%s\n", usage); exit(2); }
 
 	if (only_uid) {
 		printf("%u\n", (unsigned int)geteuid());
-		return CMDFW_EXIT_OK;
+		return 0;
 	}
 	if (only_gid) {
 		printf("%u\n", (unsigned int)getegid());
-		return CMDFW_EXIT_OK;
+		return 0;
 	}
 	if (only_groups) {
 		print_groups(getegid());
 		putchar('\n');
-		return CMDFW_EXIT_OK;
+		return 0;
 	}
 
 	uid_t ruid, euid, suid;
 	gid_t rgid, egid, sgid;
 
 	if (getresuid(&ruid, &euid, &suid) != 0)
-		return cmdfw_fail_errno("getresuid failed");
+		return (warn("%s", "getresuid failed"), 1);
 	if (getresgid(&rgid, &egid, &sgid) != 0)
-		return cmdfw_fail_errno("getresgid failed");
+		return (warn("%s", "getresgid failed"), 1);
 
 	fputs("uid=", stdout);
 	print_user(ruid);
@@ -141,5 +139,5 @@ int main(int argc, char *argv[])
 	print_groups_named(egid);
 	putchar('\n');
 
-	return CMDFW_EXIT_OK;
+	return 0;
 }

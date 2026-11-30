@@ -1,4 +1,4 @@
-#include <libcmdfw.h>
+#include <err.h>
 #include <brk/limits.h>
 #include <dirent.h>
 #include <errno.h>
@@ -9,6 +9,32 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#include <limits.h>
+#include <sys/types.h>
+
+static int parse_long_arg(const char *s, long *out, long min, long max)
+{
+	char *end;
+	long n;
+
+	if (!s || !s[0]) {
+		warnx("invalid number");
+		return -1;
+	}
+
+	n = strtol(s, &end, 10);
+	if (*end != '\0') {
+		warnx("invalid number '%s'", s);
+		return -1;
+	}
+	if (n < min || n > max) {
+		warnx("number out of range: '%s'", s);
+		return -1;
+	}
+
+	*out = n;
+	return 0;
+}
 
 static const char usage[] =
 	"Usage: find [PATH...] [-name PATTERN] [-type TYPE] [-maxdepth N]\n"
@@ -115,7 +141,7 @@ static int find_walk(const char *path, int depth, const struct find_opts *o)
 	int ret = 0;
 
 	if (lstat(path, &st) != 0) {
-		cmdfw_error("%s: %s", path, strerror(errno));
+		warnx("%s: %s", path, strerror(errno));
 		return 1;
 	}
 
@@ -137,7 +163,7 @@ static int find_walk(const char *path, int depth, const struct find_opts *o)
 	int fd = open(path, O_RDONLY | O_DIRECTORY);
 
 	if (fd < 0) {
-		cmdfw_error("%s: %s", path, strerror(errno));
+		warnx("%s: %s", path, strerror(errno));
 		return 1;
 	}
 
@@ -151,7 +177,7 @@ static int find_walk(const char *path, int depth, const struct find_opts *o)
 		if (n < 0) {
 			if (errno == EINTR)
 				continue;
-			cmdfw_error("%s: %s", path, strerror(errno));
+			warnx("%s: %s", path, strerror(errno));
 			ret = 1;
 			break;
 		}
@@ -171,7 +197,7 @@ static int find_walk(const char *path, int depth, const struct find_opts *o)
 						   "%s/%s", path, d->d_name);
 
 				if (len < 0 || (size_t)len >= sizeof(child)) {
-					cmdfw_error("%s: path too long",
+					warnx("%s: path too long",
 						      path);
 					ret = 1;
 				} else {
@@ -200,14 +226,12 @@ int main(int argc, char *argv[])
 	int i = 1;
 	int ret = 0;
 
-	cmdfw_init(argc, argv);
-
 	if (argc > 1 && !strcmp(argv[1], "--help"))
-		cmdfw_help_exit(usage);
+		{ puts(usage); exit(0); }
 
 	while (i < argc && argv[i][0] != '-') {
 		if (npaths >= (int)(sizeof(paths) / sizeof(paths[0])))
-			cmdfw_usage(usage);
+			{ fprintf(stderr, "%s\n", usage); exit(2); }
 		paths[npaths++] = argv[i++];
 	}
 
@@ -216,30 +240,30 @@ int main(int argc, char *argv[])
 
 		if (!strcmp(arg, "-name")) {
 			if (i >= argc)
-				cmdfw_usage(usage);
+				{ fprintf(stderr, "%s\n", usage); exit(2); }
 			o.name = argv[i++];
 		} else if (!strcmp(arg, "-type")) {
 			if (i >= argc || !argv[i][0] || argv[i][1])
-				cmdfw_usage(usage);
+				{ fprintf(stderr, "%s\n", usage); exit(2); }
 			o.type = argv[i++][0];
 		} else if (!strcmp(arg, "-maxdepth")) {
 			long v;
 
-			if (i >= argc || cmdfw_parse_long(argv[i++], &v, 0,
+			if (i >= argc || parse_long_arg(argv[i++], &v, 0,
 							    0x7fffffff) != 0)
-				cmdfw_usage(usage);
+				{ fprintf(stderr, "%s\n", usage); exit(2); }
 			o.maxdepth = (int)v;
 		} else if (!strcmp(arg, "-mindepth")) {
 			long v;
 
-			if (i >= argc || cmdfw_parse_long(argv[i++], &v, 0,
+			if (i >= argc || parse_long_arg(argv[i++], &v, 0,
 							    0x7fffffff) != 0)
-				cmdfw_usage(usage);
+				{ fprintf(stderr, "%s\n", usage); exit(2); }
 			o.mindepth = (int)v;
 		} else if (!strcmp(arg, "-print")) {
 			o.print = true;
 		} else {
-			cmdfw_usage(usage);
+			{ fprintf(stderr, "%s\n", usage); exit(2); }
 		}
 	}
 
@@ -249,5 +273,5 @@ int main(int argc, char *argv[])
 	for (int p = 0; p < npaths; p++)
 		ret |= find_walk(paths[p], 0, &o);
 
-	return ret ? CMDFW_EXIT_FAIL : CMDFW_EXIT_OK;
+	return ret ? 1 : 0;
 }

@@ -1,15 +1,15 @@
-#include <libcmdfw.h>
+
 #include <unistd.h>
+#include <stdio.h>
+#include <stdlib.h>
 
 int main(int argc, char *argv[])
 {
-	struct cmdfw_optctx ctx;
+	(void)argv;
 
-	cmdfw_init(argc, argv);
-	cmdfw_optctx_init(&ctx, argc, argv);
-	if (cmdfw_operand_count(&ctx) > 0)
-		cmdfw_usage("Usage: sync");
+	if ((argc - 1) > 0)
+		{ fprintf(stderr, "%s\n", "Usage: sync"); exit(2); }
 
 	sync();
-	return CMDFW_EXIT_OK;
+	return 0;
 }

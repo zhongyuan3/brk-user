@@ -1,10 +1,12 @@
-#include <libcmdfw.h>
+
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/ioctl.h>
 #include <unistd.h>
+#include <sys/types.h>
+#include <err.h>
 
 static int write_all(const char *buf, size_t len)
 {
@@ -119,8 +121,6 @@ int main(int argc, char *argv[])
 	unsigned int row, col;
 	int n;
 
-	cmdfw_init(argc, argv);
-
 	if (argc < 2) {
 		usage();
 		return 1;
@@ -135,8 +135,16 @@ int main(int argc, char *argv[])
 		return 0;
 	}
 
-	if (cmdfw_term_check() != 0)
+	const char *term = getenv("TERM");
+
+	if (!term || !term[0]) {
+		warnx("TERM is not set");
 		return 1;
+	}
+	if (!strcmp(term, "dumb")) {
+		warnx("terminal type '%s' is not supported", term);
+		return 1;
+	}
 
 	cap = argv[1];
 

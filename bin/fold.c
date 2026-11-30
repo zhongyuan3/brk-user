@@ -1,7 +1,35 @@
-#include <libcmdfw.h>
+#include <getopt.h>
+#include <err.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <stdbool.h>
+#include <sys/types.h>
+#include <limits.h>
+
+static int parse_long_arg(const char *s, long *out, long min, long max)
+{
+	char *end;
+	long n;
+
+	if (!s || !s[0]) {
+		warnx("invalid number");
+		return -1;
+	}
+
+	n = strtol(s, &end, 10);
+	if (*end != '\0') {
+		warnx("invalid number '%s'", s);
+		return -1;
+	}
+	if (n < min || n > max) {
+		warnx("number out of range: '%s'", s);
+		return -1;
+	}
+
+	*out = n;
+	return 0;
+}
 
 static const char usage[] = "Usage: fold [-s] [-w WIDTH] [FILE...]\n"
 			    "Wrap input lines to fit a specified width.\n"
@@ -11,12 +39,13 @@ static const char usage[] = "Usage: fold [-s] [-w WIDTH] [FILE...]\n"
 			    "  -w WIDTH     use WIDTH columns (default 80)\n"
 			    "  --help       display this help and exit";
 
-static const struct cmdfw_option opts[] = {
-	{ 's', 's', "spaces", CMDFW_OPT_NO_ARG },
-	{ 'w', 'w', "width", CMDFW_OPT_REQUIRED_ARG },
-	{ CMDFW_OPT_HELP, 0, "help", CMDFW_OPT_NO_ARG },
-	CMDFW_OPTION_END,
+static const struct option opts[] = {
+	{ "spaces", no_argument, NULL, 's' },
+	{ "width", required_argument, NULL, 'w' },
+	{ "help", no_argument, NULL, 1 },
+	{ NULL, 0, NULL, 0 },
 };
+static const char optstring[] = "+sw:";
 
 static void fold_line(const char *line, size_t len, int width, bool spaces)
 {
@@ -48,32 +77,28 @@ static void fold_line(const char *line, size_t len, int width, bool spaces)
 
 int main(int argc, char *argv[])
 {
-	struct cmdfw_optctx ctx;
 	int width = 80;
 	bool spaces = false;
 	int opt;
-	int ret = CMDFW_EXIT_OK;
+	int ret = 0;
 
-	cmdfw_init(argc, argv);
-	cmdfw_optctx_init(&ctx, argc, argv);
-
-	while ((opt = cmdfw_optparse(&ctx, opts)) != 0) {
+	while ((opt = getopt_long(argc, argv, optstring, opts, NULL)) != -1) {
 		if (opt == '?' || opt == ':')
-			return CMDFW_EXIT_USAGE;
-		if (opt == CMDFW_OPT_HELP)
-			cmdfw_help_exit(usage);
+			return 2;
+		if (opt == 1)
+			{ puts(usage); exit(0); }
 		if (opt == 's')
 			spaces = true;
 		if (opt == 'w') {
 			long w;
 
-			if (cmdfw_parse_long(ctx.arg, &w, 1, 4096) != 0)
-				cmdfw_usage(usage);
+			if (parse_long_arg(optarg, &w, 1, 4096) != 0)
+				{ fprintf(stderr, "%s\n", usage); exit(2); }
 			width = (int)w;
 		}
 	}
 
-	int files = cmdfw_operand_count(&ctx);
+	int files = (argc - optind);
 
 	if (files == 0) {
 		char *line = NULL;
@@ -89,15 +114,15 @@ int main(int argc, char *argv[])
 			fold_line(line, len, width, spaces);
 		}
 		free(line);
-		return CMDFW_EXIT_OK;
+		return 0;
 	}
 
 	for (int i = 0; i < files; i++) {
-		const char *path = cmdfw_operand(&ctx, i);
+		const char *path = argv[optind + i];
 		FILE *fp = !strcmp(path, "-") ? stdin : fopen(path, "r");
 
 		if (!fp) {
-			ret = cmdfw_fail_errno(path);
+			ret = (warn("%s", path), 1);
 			continue;
 		}
 

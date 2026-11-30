@@ -1,8 +1,10 @@
-#include <libcmdfw.h>
+#include <getopt.h>
+#include <err.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/types.h>
 
 static const char usage[] = "Usage: comm [-123] FILE1 FILE2\n"
 			    "Compare two sorted files line by line.\n"
@@ -13,13 +15,11 @@ static const char usage[] = "Usage: comm [-123] FILE1 FILE2\n"
 			    "  -3       suppress lines common to both files\n"
 			    "  --help   display this help and exit";
 
-static const struct cmdfw_option opts[] = {
-	{ '1', '1', NULL, CMDFW_OPT_NO_ARG },
-	{ '2', '2', NULL, CMDFW_OPT_NO_ARG },
-	{ '3', '3', NULL, CMDFW_OPT_NO_ARG },
-	{ CMDFW_OPT_HELP, 0, "help", CMDFW_OPT_NO_ARG },
-	CMDFW_OPTION_END,
+static const struct option opts[] = {
+	{ "help", no_argument, NULL, 1 },
+	{ NULL, 0, NULL, 0 },
 };
+static const char optstring[] = "+123";
 
 static bool next_line(FILE *fp, char **line, size_t *cap)
 {
@@ -41,22 +41,18 @@ static void emit(int column, const char *line)
 
 int main(int argc, char *argv[])
 {
-	struct cmdfw_optctx ctx;
 	bool s1 = false, s2 = false, s3 = false;
 	char *a = NULL, *b = NULL;
 	size_t ca = 0, cb = 0;
 	bool ea = false, eb = false;
 	int opt;
-	int ret = CMDFW_EXIT_OK;
+	int ret = 0;
 
-	cmdfw_init(argc, argv);
-	cmdfw_optctx_init(&ctx, argc, argv);
-
-	while ((opt = cmdfw_optparse(&ctx, opts)) != 0) {
+	while ((opt = getopt_long(argc, argv, optstring, opts, NULL)) != -1) {
 		if (opt == '?' || opt == ':')
-			return CMDFW_EXIT_USAGE;
-		if (opt == CMDFW_OPT_HELP)
-			cmdfw_help_exit(usage);
+			return 2;
+		if (opt == 1)
+			{ puts(usage); exit(0); }
 		if (opt == '1')
 			s1 = true;
 		if (opt == '2')
@@ -65,18 +61,18 @@ int main(int argc, char *argv[])
 			s3 = true;
 	}
 
-	cmdfw_require_operand_count(&ctx, 2, usage);
-	const char *pa = cmdfw_operand(&ctx, 0);
-	const char *pb = cmdfw_operand(&ctx, 1);
+	if ((argc - optind) != 2) { fprintf(stderr, "%s\n", usage); exit(2); }
+	const char *pa = argv[optind];
+	const char *pb = argv[optind + 1];
 	FILE *fa = !strcmp(pa, "-") ? stdin : fopen(pa, "r");
 	FILE *fb = !strcmp(pb, "-") ? stdin : fopen(pb, "r");
 
 	if (!fa)
-		return cmdfw_fail_errno(pa);
+		return (warn("%s", pa), 1);
 	if (!fb) {
 		if (fa != stdin)
 			fclose(fa);
-		return cmdfw_fail_errno(pb);
+		return (warn("%s", pb), 1);
 	}
 
 	for (;;) {

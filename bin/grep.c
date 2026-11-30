@@ -1,7 +1,11 @@
-#include <libcmdfw.h>
+#include <getopt.h>
+#include <err.h>
 #include <fcntl.h>
 #include <string.h>
 #include <unistd.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <sys/types.h>
 
 #define BUF_SIZE 4096
 
@@ -20,13 +24,13 @@ static const char help[] =
 	"  ^        match start of line (only at beginning of pattern)\n"
 	"  $        match end of line (only at end of pattern)\n"
 	"  .        any single character\n"
-	"  *        previous atom (literal or .) zero or more times\n";
+	"  *        previous atom (literal or .) zero or more times";
 
-static const struct cmdfw_option opts[] = {
-	{ 'n', 'n', NULL, CMDFW_OPT_NO_ARG },
-	{ CMDFW_OPT_HELP, 0, "help", CMDFW_OPT_NO_ARG },
-	CMDFW_OPTION_END,
+static const struct option opts[] = {
+	{ "help", no_argument, NULL, 1 },
+	{ NULL, 0, NULL, 0 },
 };
+static const char optstring[] = "+n";
 
 static int atom_match(char atom, char c)
 {
@@ -110,7 +114,7 @@ static int grep_file(int fd, const char *pattern, int print_line_no)
 	while (1) {
 		rcnt = read(fd, buf, sizeof(buf));
 		if (rcnt < 0)
-			return cmdfw_fail_errno("read error");
+			return (warn("%s", "read error"), 1);
 
 		if (rcnt < 1)
 			break;
@@ -148,38 +152,34 @@ static int grep_file(int fd, const char *pattern, int print_line_no)
 		}
 	}
 
-	return found ? CMDFW_EXIT_OK : CMDFW_EXIT_FAIL;
+	return found ? 0 : 1;
 }
 
 int main(int argc, char *argv[])
 {
-	struct cmdfw_optctx ctx;
 	int opt;
 	int print_line_no = 0;
 
-	cmdfw_init(argc, argv);
-	cmdfw_optctx_init(&ctx, argc, argv);
-
-	while ((opt = cmdfw_optparse(&ctx, opts)) != 0) {
+	while ((opt = getopt_long(argc, argv, optstring, opts, NULL)) != -1) {
 		if (opt == '?' || opt == ':')
-			return CMDFW_EXIT_USAGE;
-		if (opt == CMDFW_OPT_HELP)
-			cmdfw_help_exit(help);
+			return 2;
+		if (opt == 1)
+			{ puts(help); exit(0); }
 		if (opt == 'n')
 			print_line_no = 1;
 	}
 
-	if (cmdfw_operand_count(&ctx) < 1) {
-		cmdfw_error("missing pattern");
+	if ((argc - optind) < 1) {
+		warnx("missing pattern");
 		fputs("Try 'grep --help' for more information.\n", stderr);
-		return CMDFW_EXIT_USAGE;
+		return 2;
 	}
-	if (cmdfw_operand_count(&ctx) > 2)
-		return cmdfw_fail("too many arguments");
+	if ((argc - optind) > 2)
+		return (warnx("too many arguments"), 1);
 
-	const char *pattern = cmdfw_operand(&ctx, 0);
-	const char *path = cmdfw_operand_count(&ctx) > 1 ?
-				   cmdfw_operand(&ctx, 1) :
+	const char *pattern = argv[optind];
+	const char *path = (argc - optind) > 1 ?
+				   argv[optind + 1] :
 				   NULL;
 
 	if (!path)
@@ -188,7 +188,7 @@ int main(int argc, char *argv[])
 	int fd = open(path, O_RDONLY);
 
 	if (fd < 0)
-		return cmdfw_fail_errno("open failed");
+		return (warn("%s", "open failed"), 1);
 
 	int ret = grep_file(fd, pattern, print_line_no);
 

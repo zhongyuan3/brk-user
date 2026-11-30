@@ -1,8 +1,9 @@
-#include <libcmdfw.h>
+#include <err.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#include <stdlib.h>
 
 static const char usage[] = "Usage: stat FILE...";
 
@@ -53,22 +54,18 @@ static void mode_string(unsigned mode, char out[11])
 
 int main(int argc, char *argv[])
 {
-	struct cmdfw_optctx ctx;
-	int ret = CMDFW_EXIT_OK;
+	int ret = 0;
 
-	cmdfw_init(argc, argv);
-	cmdfw_optctx_init(&ctx, argc, argv);
+	if ((argc - 1) == 0)
+		{ fprintf(stderr, "%s\n", usage); exit(2); }
 
-	if (cmdfw_operand_count(&ctx) == 0)
-		cmdfw_usage(usage);
-
-	for (int i = 0; i < cmdfw_operand_count(&ctx); i++) {
-		const char *path = cmdfw_operand(&ctx, i);
+	for (int i = 0; i < (argc - 1); i++) {
+		const char *path = argv[1 + i];
 		struct stat st;
 		char mode[11];
 
 		if (stat(path, &st) != 0) {
-			ret = cmdfw_fail_errno("cannot stat");
+			ret = (warn("%s", "cannot stat"), 1);
 			continue;
 		}
 

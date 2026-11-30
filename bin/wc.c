@@ -1,9 +1,13 @@
-#include <libcmdfw.h>
+#include <getopt.h>
+#include <err.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <stdbool.h>
 #include <string.h>
 #include <unistd.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <sys/types.h>
 
 static const char usage[] = "Usage: wc [-lwc] [FILE...]\n"
 			    "Count lines, words and bytes.\n"
@@ -14,13 +18,11 @@ static const char usage[] = "Usage: wc [-lwc] [FILE...]\n"
 			    "  -c       count bytes\n"
 			    "  --help   display this help and exit";
 
-static const struct cmdfw_option opts[] = {
-	{ 'l', 'l', NULL, CMDFW_OPT_NO_ARG },
-	{ 'w', 'w', NULL, CMDFW_OPT_NO_ARG },
-	{ 'c', 'c', NULL, CMDFW_OPT_NO_ARG },
-	{ CMDFW_OPT_HELP, 0, "help", CMDFW_OPT_NO_ARG },
-	CMDFW_OPTION_END,
+static const struct option opts[] = {
+	{ "help", no_argument, NULL, 1 },
+	{ NULL, 0, NULL, 0 },
 };
+static const char optstring[] = "+lwc";
 
 struct wc_count {
 	unsigned long lines;
@@ -41,7 +43,7 @@ static int count_fd(int fd, struct wc_count *c)
 		if (rcnt < 0) {
 			if (errno == EINTR)
 				continue;
-			return cmdfw_fail_errno("read error");
+			return (warn("%s", "read error"), 1);
 		}
 		if (rcnt == 0)
 			break;
@@ -58,7 +60,7 @@ static int count_fd(int fd, struct wc_count *c)
 			}
 		}
 	}
-	return CMDFW_EXIT_OK;
+	return 0;
 }
 
 static void print_count(const struct wc_count *c, bool l, bool w, bool b,
@@ -88,20 +90,16 @@ static void print_count(const struct wc_count *c, bool l, bool w, bool b,
 
 int main(int argc, char *argv[])
 {
-	struct cmdfw_optctx ctx;
 	bool show_l = false, show_w = false, show_c = false;
 	struct wc_count total = { 0, 0, 0 };
 	int opt;
-	int ret = CMDFW_EXIT_OK;
+	int ret = 0;
 
-	cmdfw_init(argc, argv);
-	cmdfw_optctx_init(&ctx, argc, argv);
-
-	while ((opt = cmdfw_optparse(&ctx, opts)) != 0) {
+	while ((opt = getopt_long(argc, argv, optstring, opts, NULL)) != -1) {
 		if (opt == '?' || opt == ':')
-			return CMDFW_EXIT_USAGE;
-		if (opt == CMDFW_OPT_HELP)
-			cmdfw_help_exit(usage);
+			return 2;
+		if (opt == 1)
+			{ puts(usage); exit(0); }
 		if (opt == 'l')
 			show_l = true;
 		if (opt == 'w')
@@ -113,26 +111,26 @@ int main(int argc, char *argv[])
 	if (!show_l && !show_w && !show_c)
 		show_l = show_w = show_c = true;
 
-	if (cmdfw_operand_count(&ctx) == 0) {
+	if ((argc - optind) == 0) {
 		struct wc_count c;
 
-		if (count_fd(STDIN_FILENO, &c) != CMDFW_EXIT_OK)
-			return CMDFW_EXIT_FAIL;
+		if (count_fd(STDIN_FILENO, &c) != 0)
+			return 1;
 		print_count(&c, show_l, show_w, show_c, "");
-		return CMDFW_EXIT_OK;
+		return 0;
 	}
 
-	for (int i = 0; i < cmdfw_operand_count(&ctx); i++) {
-		const char *path = cmdfw_operand(&ctx, i);
+	for (int i = 0; i < (argc - optind); i++) {
+		const char *path = argv[optind + i];
 		struct wc_count c;
 		int fd = open(path, O_RDONLY);
 
 		if (fd < 0) {
-			ret = cmdfw_fail_errno("open failed");
+			ret = (warn("%s", "open failed"), 1);
 			continue;
 		}
-		if (count_fd(fd, &c) != CMDFW_EXIT_OK) {
-			ret = CMDFW_EXIT_FAIL;
+		if (count_fd(fd, &c) != 0) {
+			ret = 1;
 		} else {
 			print_count(&c, show_l, show_w, show_c, path);
 			total.lines += c.lines;
@@ -142,7 +140,7 @@ int main(int argc, char *argv[])
 		close(fd);
 	}
 
-	if (cmdfw_operand_count(&ctx) > 1)
+	if ((argc - optind) > 1)
 		print_count(&total, show_l, show_w, show_c, "total");
 
 	return ret;

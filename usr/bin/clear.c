@@ -1,6 +1,10 @@
-#include <libcmdfw.h>
+#include <err.h>
 #include <errno.h>
 #include <unistd.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <sys/types.h>
+#include <string.h>
 
 /* Home the cursor and erase the whole screen (ANSI/VT100). */
 static const char clear_seq[] = "\033[H\033[2J";
@@ -28,19 +32,24 @@ static int write_clear(void)
 
 int main(int argc, char *argv[])
 {
-	struct cmdfw_optctx ctx;
+	(void)argv;
 
-	cmdfw_init(argc, argv);
-	cmdfw_optctx_init(&ctx, argc, argv);
+	if ((argc - 1) != 0)
+		{ fprintf(stderr, "%s\n", "Usage: clear"); exit(2); }
 
-	if (cmdfw_operand_count(&ctx) != 0)
-		cmdfw_usage("Usage: clear");
+	const char *term = getenv("TERM");
 
-	if (cmdfw_term_check() != 0)
-		return CMDFW_EXIT_FAIL;
+	if (!term || !term[0]) {
+		warnx("TERM is not set");
+		return 1;
+	}
+	if (!strcmp(term, "dumb")) {
+		warnx("terminal type '%s' is not supported", term);
+		return 1;
+	}
 
 	if (write_clear())
-		return cmdfw_fail_errno("clear: write error");
+		return (warn("%s", "clear: write error"), 1);
 
-	return CMDFW_EXIT_OK;
+	return 0;
 }

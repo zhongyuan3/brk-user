@@ -1,4 +1,4 @@
-#include <libcmdfw.h>
+#include <err.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -13,25 +13,23 @@ int main(int argc, char *argv[])
 	char *end;
 	unsigned long seconds;
 
-	cmdfw_init(argc, argv);
-
 	if (argc > 1 && !strcmp(argv[1], "--help"))
-		cmdfw_help_exit(help);
+		{ puts(help); exit(0); }
 	if (argc != 1)
-		cmdfw_usage(help);
+		{ fprintf(stderr, "%s\n", help); exit(2); }
 
 	f = fopen("/proc/uptime", "r");
 	if (!f)
-		return cmdfw_fail_errno("/proc/uptime");
+		return (warn("%s", "/proc/uptime"), 1);
 	if (!fgets(buf, sizeof(buf), f)) {
 		fclose(f);
-		return cmdfw_fail("/proc/uptime is empty");
+		return (warnx("/proc/uptime is empty"), 1);
 	}
 	fclose(f);
 
 	seconds = strtoul(buf, &end, 10);
 	if (end == buf)
-		return cmdfw_fail("cannot parse /proc/uptime");
+		return (warnx("cannot parse /proc/uptime"), 1);
 
 	unsigned long days = seconds / 86400;
 	unsigned long rem = seconds % 86400;
@@ -41,5 +39,5 @@ int main(int argc, char *argv[])
 
 	printf("up %lu day%s, %02lu:%02lu:%02lu\n", days, days == 1 ? "" : "s",
 	       hours, minutes, secs);
-	return CMDFW_EXIT_OK;
+	return 0;
 }

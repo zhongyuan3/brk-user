@@ -1,7 +1,10 @@
-#include <libcmdfw.h>
+#include <getopt.h>
+#include <err.h>
 #include <stdbool.h>
 #include <sys/utsname.h>
 #include <unistd.h>
+#include <stdio.h>
+#include <stdlib.h>
 
 static const char usage[] = "Usage: uname [-asnrvm]\n"
 			    "Print system information.\n"
@@ -15,33 +18,25 @@ static const char usage[] = "Usage: uname [-asnrvm]\n"
 			    "  -m       print the machine hardware name\n"
 			    "  --help   display this help and exit";
 
-static const struct cmdfw_option opts[] = {
-	{ 'a', 'a', "all", CMDFW_OPT_NO_ARG },
-	{ 's', 's', NULL, CMDFW_OPT_NO_ARG },
-	{ 'n', 'n', NULL, CMDFW_OPT_NO_ARG },
-	{ 'r', 'r', NULL, CMDFW_OPT_NO_ARG },
-	{ 'v', 'v', NULL, CMDFW_OPT_NO_ARG },
-	{ 'm', 'm', NULL, CMDFW_OPT_NO_ARG },
-	{ CMDFW_OPT_HELP, 0, "help", CMDFW_OPT_NO_ARG },
-	CMDFW_OPTION_END,
+static const struct option opts[] = {
+	{ "all", no_argument, NULL, 'a' },
+	{ "help", no_argument, NULL, 1 },
+	{ NULL, 0, NULL, 0 },
 };
+static const char optstring[] = "+asnrvm";
 
 int main(int argc, char *argv[])
 {
-	struct cmdfw_optctx ctx;
 	struct utsname u;
 	bool all = false, s = false, n = false, r = false, v = false, m = false;
 	bool first = true;
 	int opt;
 
-	cmdfw_init(argc, argv);
-	cmdfw_optctx_init(&ctx, argc, argv);
-
-	while ((opt = cmdfw_optparse(&ctx, opts)) != 0) {
+	while ((opt = getopt_long(argc, argv, optstring, opts, NULL)) != -1) {
 		if (opt == '?' || opt == ':')
-			return CMDFW_EXIT_USAGE;
-		if (opt == CMDFW_OPT_HELP)
-			cmdfw_help_exit(usage);
+			return 2;
+		if (opt == 1)
+			{ puts(usage); exit(0); }
 		if (opt == 'a')
 			all = true;
 		if (opt == 's')
@@ -62,7 +57,7 @@ int main(int argc, char *argv[])
 		s = n = r = v = m = true;
 
 	if (uname(&u) != 0)
-		return cmdfw_fail_errno("uname failed");
+		return (warn("%s", "uname failed"), 1);
 
 #define EMIT(field)                   \
 	do {                          \
@@ -83,5 +78,5 @@ int main(int argc, char *argv[])
 	if (m)
 		EMIT(u.machine);
 	putchar('\n');
-	return CMDFW_EXIT_OK;
+	return 0;
 }

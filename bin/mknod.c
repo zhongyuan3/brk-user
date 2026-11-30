@@ -1,4 +1,5 @@
-#include <libcmdfw.h>
+#include <getopt.h>
+#include <err.h>
 #include <errno.h>
 #include <stdbool.h>
 #include <stdio.h>
@@ -6,6 +7,7 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#include <sys/types.h>
 
 static const char usage[] =
 	"Usage: mknod [-m MODE] NAME TYPE [MAJOR MINOR]\n"
@@ -20,11 +22,12 @@ static const char usage[] =
 	"  -m MODE  set file permission bits (octal)\n"
 	"  --help   display this help and exit";
 
-static const struct cmdfw_option opts[] = {
-	{ 'm', 'm', "mode", CMDFW_OPT_REQUIRED_ARG },
-	{ CMDFW_OPT_HELP, 0, "help", CMDFW_OPT_NO_ARG },
-	CMDFW_OPTION_END,
+static const struct option opts[] = {
+	{ "mode", required_argument, NULL, 'm' },
+	{ "help", no_argument, NULL, 1 },
+	{ NULL, 0, NULL, 0 },
 };
+static const char optstring[] = "+m:";
 
 static int parse_mode(const char *s, mode_t *out)
 {
@@ -56,51 +59,47 @@ static int parse_number(const char *s, unsigned long max, unsigned long *out)
 
 int main(int argc, char *argv[])
 {
-	struct cmdfw_optctx ctx;
 	mode_t perm = 0666;
 	mode_t mode;
 	dev_t dev = 0;
 	char type;
 	int opt;
 
-	cmdfw_init(argc, argv);
-	cmdfw_optctx_init(&ctx, argc, argv);
-
-	while ((opt = cmdfw_optparse(&ctx, opts)) != 0) {
+	while ((opt = getopt_long(argc, argv, optstring, opts, NULL)) != -1) {
 		if (opt == '?' || opt == ':')
-			return CMDFW_EXIT_USAGE;
-		if (opt == CMDFW_OPT_HELP)
-			cmdfw_help_exit(usage);
-		if (opt == 'm' && parse_mode(ctx.arg, &perm) != 0)
-			cmdfw_usage(usage);
+			return 2;
+		if (opt == 1)
+			{ puts(usage); exit(0); }
+		if (opt == 'm' && parse_mode(optarg, &perm) != 0)
+			{ fprintf(stderr, "%s\n", usage); exit(2); }
 	}
 
-	if (cmdfw_operand_count(&ctx) < 2)
-		cmdfw_usage(usage);
+	if ((argc - optind) < 2)
+		{ fprintf(stderr, "%s\n", usage); exit(2); }
 
-	const char *path = cmdfw_operand(&ctx, 0);
-	const char *type_s = cmdfw_operand(&ctx, 1);
+	const char *path = argv[optind];
+	const char *type_s = argv[optind + 1];
 
 	if (!type_s[0] || type_s[1])
-		cmdfw_usage(usage);
+		{ fprintf(stderr, "%s\n", usage); exit(2); }
 	type = type_s[0];
 
 	switch (type) {
 	case 'p':
-		if (cmdfw_operand_count(&ctx) != 2)
-			cmdfw_usage(usage);
+		if ((argc - optind) != 2)
+			{ fprintf(stderr, "%s\n", usage); exit(2); }
 		mode = S_IFIFO | perm;
 		break;
 	case 'b':
 	case 'c': {
 		unsigned long major, minor;
 
-		if (cmdfw_operand_count(&ctx) != 4)
-			cmdfw_usage(usage);
-		if (parse_number(cmdfw_operand(&ctx, 2), 255, &major) != 0 ||
-		    parse_number(cmdfw_operand(&ctx, 3), 0xfffff, &minor) !=
+		if ((argc - optind) != 4)
+			{ fprintf(stderr, "%s\n", usage); exit(2); }
+		if (parse_number(argv[optind + 2], 255, &major) != 0 ||
+		    parse_number(argv[optind + 3], 0xfffff, &minor) !=
 			    0)
-			cmdfw_usage(usage);
+			{ fprintf(stderr, "%s\n", usage); exit(2); }
 
 		mode = (type == 'b' ? S_IFBLK : S_IFCHR) | perm;
 		dev = (dev_t)((major << 20) | minor);
@@ -109,11 +108,11 @@ int main(int argc, char *argv[])
 		break;
 	}
 	default:
-		cmdfw_usage(usage);
+		{ fprintf(stderr, "%s\n", usage); exit(2); }
 	}
 
 	if (mknod(path, mode, dev) != 0)
-		return cmdfw_fail("%s: %s", path, strerror(errno));
+		return (warnx("%s: %s", path, strerror(errno)), 1);
 
-	return CMDFW_EXIT_OK;
+	return 0;
 }

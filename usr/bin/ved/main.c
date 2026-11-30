@@ -1,4 +1,13 @@
 #include "ved.h"
+#include <getopt.h>
+#include <err.h>
+#include <errno.h>
+#include <signal.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/types.h>
+#include <unistd.h>
 
 static void free_editor(struct ved_editor *ed)
 {
@@ -14,77 +23,81 @@ static void free_editor(struct ved_editor *ed)
 
 int main(int argc, char *argv[])
 {
-	struct cmdfw_optctx ctx;
 	struct ved_editor ed;
 	struct key_state keys = { 0 };
 	char buf[128];
 	int err = 0;
 
-	cmdfw_init(argc, argv);
-	cmdfw_optctx_init(&ctx, argc, argv);
-
-	static const struct cmdfw_option options[] = {
-		{ 'k', 'k', "keys", CMDFW_OPT_NO_ARG },
+	static const struct option options[] = {
+		{ "keys", no_argument, NULL, 'k' },
 		/* Non-interactive rendering hook used by tests. */
-		{ 2, 0, "highlight-line", CMDFW_OPT_REQUIRED_ARG },
-		CMDFW_OPTION_END,
+		{ "highlight-line", required_argument, NULL, 2 },
+		{ NULL, 0, NULL, 0 },
 	};
+	static const char optstring[] = "+k";
 	const char *highlight_line = NULL;
 	int opt;
 	int debug_keys = 0;
 
-	while ((opt = cmdfw_optparse(&ctx, options)) > 0) {
+	while ((opt = getopt_long(argc, argv, optstring, options, NULL)) != -1) {
 		if (opt == 'k')
 			debug_keys = 1;
 		else if (opt == 2)
-			highlight_line = ctx.arg;
+			highlight_line = optarg;
 	}
 
 	if (highlight_line) {
 		if (print_highlight_line(highlight_line))
-			return CMDFW_EXIT_FAIL;
-		return CMDFW_EXIT_OK;
+			return 1;
+		return 0;
 	}
 
+	if ((argc - optind) != 1)
+		{ fprintf(stderr, "%s\n", "Usage: ved [-k] [--highlight-line TEXT] FILE"); exit(2); }
 
-	if (cmdfw_operand_count(&ctx) != 1)
-		cmdfw_usage("Usage: ved [-k] [--highlight-line TEXT] FILE");
+	const char *term = getenv("TERM");
 
-	if (cmdfw_term_check() != 0)
-		return CMDFW_EXIT_FAIL;
+	if (!term || !term[0]) {
+		warnx("TERM is not set");
+		return 1;
+	}
+	if (!strcmp(term, "dumb")) {
+		warnx("terminal type '%s' is not supported", term);
+		return 1;
+	}
 
 	memset(&ed, 0, sizeof(ed));
 	ed.debug_keys = debug_keys;
 	ed.view.line_numbers = 1;
-	ed.document.path = strdup(cmdfw_operand(&ctx, 0));
+	ed.document.path = strdup(argv[optind]);
 	if (!ed.document.path)
-		cmdfw_fail("out of memory");
+		warnx("out of memory");
 	ed.document.dir = parent_dir(ed.document.path);
 	if (!ed.document.dir)
-		cmdfw_fail("out of memory");
+		warnx("out of memory");
 	ed.document.syntax = ved_syntax_find(ed.document.path);
 	ed.view.rows = 24;
 	ed.view.cols = 80;
 
 	if (load_file(&ed)) {
-		cmdfw_error("cannot load %s: %s", ed.document.path,
+		warnx("cannot load %s: %s", ed.document.path,
 			    strerror(errno));
 		free_editor(&ed);
-		return CMDFW_EXIT_FAIL;
+		return 1;
 	}
 
 	get_winsize(&ed);
 
 	if (set_raw_mode()) {
-		cmdfw_error("standard input is not a terminal");
+		warnx("standard input is not a terminal");
 		free_editor(&ed);
-		return CMDFW_EXIT_FAIL;
+		return 1;
 	}
 	if (enter_alt_screen()) {
-		cmdfw_error("cannot enter alternate screen");
+		warnx("cannot enter alternate screen");
 		restore_terminal();
 		free_editor(&ed);
-		return CMDFW_EXIT_FAIL;
+		return 1;
 	}
 
 	signal(SIGWINCH, on_winch);
@@ -92,7 +105,7 @@ int main(int argc, char *argv[])
 	signal(SIGHUP, on_fatal);
 
 	if (draw(&ed)) {
-		err = CMDFW_EXIT_FAIL;
+		err = 1;
 		goto done;
 	}
 
@@ -103,7 +116,7 @@ int main(int argc, char *argv[])
 			winch_flag = 0;
 			get_winsize(&ed);
 			if (draw(&ed)) {
-				err = CMDFW_EXIT_FAIL;
+				err = 1;
 				break;
 			}
 		}
@@ -117,7 +130,7 @@ int main(int argc, char *argv[])
 				continue;
 			snprintf(ed.status, sizeof(ed.status), "read: %s",
 				 strerror(errno));
-			err = CMDFW_EXIT_FAIL;
+			err = 1;
 			break;
 		}
 
@@ -130,7 +143,7 @@ int main(int argc, char *argv[])
 			if (keys.esc && ++keys.ticks >= 30) {
 				reset_escape(&keys);
 				if (draw(&ed)) {
-					err = CMDFW_EXIT_FAIL;
+					err = 1;
 					break;
 				}
 			}
@@ -142,7 +155,7 @@ int main(int argc, char *argv[])
 
 		/* Wait for an in-flight ESC sequence before redrawing. */
 		if (!keys.esc && draw(&ed)) {
-			err = CMDFW_EXIT_FAIL;
+			err = 1;
 			break;
 		}
 	}

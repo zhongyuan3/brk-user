@@ -1,9 +1,12 @@
-#include <libcmdfw.h>
+#include <getopt.h>
+#include <err.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
+#include <stdlib.h>
+#include <sys/types.h>
 
 static const char help[] =
 	"Usage: od [-A BASE] [-t TYPE] [FILE...]\n"
@@ -14,12 +17,11 @@ static const char help[] =
 	"  -t TYPE   output type: x1, o1, u1, or c\n"
 	"  --help    display this help and exit";
 
-static const struct cmdfw_option opts[] = {
-	{ 'A', 'A', NULL, CMDFW_OPT_REQUIRED_ARG },
-	{ 't', 't', NULL, CMDFW_OPT_REQUIRED_ARG },
-	{ CMDFW_OPT_HELP, 0, "help", CMDFW_OPT_NO_ARG },
-	CMDFW_OPTION_END,
+static const struct option opts[] = {
+	{ "help", no_argument, NULL, 1 },
+	{ NULL, 0, NULL, 0 },
 };
+static const char optstring[] = "+A:t:";
 
 static void print_address(unsigned long offset, char base)
 {
@@ -93,58 +95,54 @@ static int dump_fd(int fd, unsigned long *offset, char addr_base, char type)
 
 int main(int argc, char *argv[])
 {
-	struct cmdfw_optctx ctx;
 	char addr_base = 'o';
 	char type = 'o';
 	int opt;
-	int ret = CMDFW_EXIT_OK;
+	int ret = 0;
 
-	cmdfw_init(argc, argv);
-	cmdfw_optctx_init(&ctx, argc, argv);
-
-	while ((opt = cmdfw_optparse(&ctx, opts)) != 0) {
+	while ((opt = getopt_long(argc, argv, optstring, opts, NULL)) != -1) {
 		if (opt == '?' || opt == ':')
-			return CMDFW_EXIT_USAGE;
-		if (opt == CMDFW_OPT_HELP)
-			cmdfw_help_exit(help);
+			return 2;
+		if (opt == 1)
+			{ puts(help); exit(0); }
 		if (opt == 'A') {
-			if (ctx.arg[0] && strchr("oxdn", ctx.arg[0]) &&
-			    !ctx.arg[1])
-				addr_base = ctx.arg[0];
+			if (optarg[0] && strchr("oxdn", optarg[0]) &&
+			    !optarg[1])
+				addr_base = optarg[0];
 			else
-				return cmdfw_fail("invalid address base '%s'",
-						    ctx.arg);
+				return (warnx("invalid address base '%s'",
+						    optarg), 1);
 		}
 		if (opt == 't') {
-			if ((ctx.arg[0] == 'x' || ctx.arg[0] == 'o' ||
-			     ctx.arg[0] == 'u' || ctx.arg[0] == 'c') &&
-			    (!ctx.arg[1] || (ctx.arg[1] == '1' && !ctx.arg[2])))
-				type = ctx.arg[0];
+			if ((optarg[0] == 'x' || optarg[0] == 'o' ||
+			     optarg[0] == 'u' || optarg[0] == 'c') &&
+			    (!optarg[1] || (optarg[1] == '1' && !optarg[2])))
+				type = optarg[0];
 			else
-				return cmdfw_fail("unsupported type '%s'",
-						    ctx.arg);
+				return (warnx("unsupported type '%s'",
+						    optarg), 1);
 		}
 	}
 
 	unsigned long offset = 0;
 
-	if (cmdfw_operand_count(&ctx) == 0) {
+	if ((argc - optind) == 0) {
 		if (dump_fd(STDIN_FILENO, &offset, addr_base, type) != 0)
-			return cmdfw_fail_errno("read");
-		return CMDFW_EXIT_OK;
+			return (warn("%s", "read"), 1);
+		return 0;
 	}
 
-	for (int i = 0; i < cmdfw_operand_count(&ctx); i++) {
-		const char *path = cmdfw_operand(&ctx, i);
+	for (int i = 0; i < (argc - optind); i++) {
+		const char *path = argv[optind + i];
 		int fd = !strcmp(path, "-") ? STDIN_FILENO :
 					      open(path, O_RDONLY);
 
 		if (fd < 0) {
-			ret = cmdfw_fail_errno(path);
+			ret = (warn("%s", path), 1);
 			continue;
 		}
 		if (dump_fd(fd, &offset, addr_base, type) != 0)
-			ret = cmdfw_fail_errno(path);
+			ret = (warn("%s", path), 1);
 		if (fd != STDIN_FILENO)
 			close(fd);
 	}

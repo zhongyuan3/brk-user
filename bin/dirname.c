@@ -1,6 +1,9 @@
-#include <libcmdfw.h>
+#include <err.h>
 #include <brk/limits.h>
 #include <string.h>
+#include <limits.h>
+#include <stdio.h>
+#include <stdlib.h>
 
 static const char help[] = "Usage: dirname PATH\n"
 			   "Print PATH with its last component removed.";
@@ -9,15 +12,13 @@ int main(int argc, char *argv[])
 {
 	char path[PATH_MAX];
 
-	cmdfw_init(argc, argv);
-
 	if (argc > 1 && !strcmp(argv[1], "--help"))
-		cmdfw_help_exit(help);
+		{ puts(help); exit(0); }
 	if (argc != 2)
-		cmdfw_usage(help);
+		{ fprintf(stderr, "%s\n", help); exit(2); }
 
 	if (strlen(argv[1]) >= sizeof(path))
-		return cmdfw_fail("path too long");
+		return (warnx("path too long"), 1);
 	strcpy(path, argv[1]);
 
 	size_t len = strlen(path);
@@ -25,17 +26,17 @@ int main(int argc, char *argv[])
 		path[--len] = '\0';
 	if (len == 0) {
 		puts(".");
-		return CMDFW_EXIT_OK;
+		return 0;
 	}
 
 	char *slash = strrchr(path, '/');
 	if (!slash) {
 		puts(".");
-		return CMDFW_EXIT_OK;
+		return 0;
 	}
 	if (slash == path) {
 		puts("/");
-		return CMDFW_EXIT_OK;
+		return 0;
 	}
 
 	*slash = '\0';
@@ -43,5 +44,5 @@ int main(int argc, char *argv[])
 	while (len > 1 && path[len - 1] == '/')
 		path[--len] = '\0';
 	puts(path);
-	return CMDFW_EXIT_OK;
+	return 0;
 }

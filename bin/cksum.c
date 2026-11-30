@@ -1,10 +1,12 @@
-#include <libcmdfw.h>
+#include <err.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
+#include <stdlib.h>
+#include <sys/types.h>
 
 static const char usage[] = "Usage: cksum [FILE...]\n"
 			    "Print POSIX CRC checksum and size for each FILE.";
@@ -59,17 +61,15 @@ static int cksum_fd(int fd, const char *name)
 
 int main(int argc, char *argv[])
 {
-	int ret = CMDFW_EXIT_OK;
-
-	cmdfw_init(argc, argv);
+	int ret = 0;
 
 	if (argc > 1 && !strcmp(argv[1], "--help"))
-		cmdfw_help_exit(usage);
+		{ puts(usage); exit(0); }
 
 	if (argc == 1) {
 		if (cksum_fd(STDIN_FILENO, NULL) != 0)
-			return cmdfw_fail_errno("stdin");
-		return CMDFW_EXIT_OK;
+			return (warn("%s", "stdin"), 1);
+		return 0;
 	}
 
 	for (int i = 1; i < argc; i++) {
@@ -81,15 +81,15 @@ int main(int argc, char *argv[])
 		} else {
 			fd = open(path, O_RDONLY);
 			if (fd < 0) {
-				cmdfw_error("%s: %s", path, strerror(errno));
-				ret = CMDFW_EXIT_FAIL;
+				warnx("%s: %s", path, strerror(errno));
+				ret = 1;
 				continue;
 			}
 		}
 
 		if (cksum_fd(fd, path) != 0) {
-			cmdfw_error("%s: %s", path, strerror(errno));
-			ret = CMDFW_EXIT_FAIL;
+			warnx("%s: %s", path, strerror(errno));
+			ret = 1;
 		}
 		if (fd != STDIN_FILENO)
 			close(fd);

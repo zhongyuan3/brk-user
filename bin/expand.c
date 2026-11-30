@@ -1,4 +1,5 @@
-#include <libcmdfw.h>
+#include <getopt.h>
+#include <err.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -10,11 +11,12 @@ static const char usage[] = "Usage: expand [-t LIST] [FILE...]\n"
 			    "  -t LIST  set tab stops (default 8)\n"
 			    "  --help   display this help and exit";
 
-static const struct cmdfw_option opts[] = {
-	{ 't', 't', "tabs", CMDFW_OPT_REQUIRED_ARG },
-	{ CMDFW_OPT_HELP, 0, "help", CMDFW_OPT_NO_ARG },
-	CMDFW_OPTION_END,
+static const struct option opts[] = {
+	{ "tabs", required_argument, NULL, 't' },
+	{ "help", no_argument, NULL, 1 },
+	{ NULL, 0, NULL, 0 },
 };
+static const char optstring[] = "+t:";
 
 struct tabs {
 	int stops[64];
@@ -95,34 +97,30 @@ static void expand_stream(FILE *fp, const struct tabs *t)
 
 int main(int argc, char *argv[])
 {
-	struct cmdfw_optctx ctx;
 	struct tabs tabs = { 0 };
 	int opt;
 
-	cmdfw_init(argc, argv);
-	cmdfw_optctx_init(&ctx, argc, argv);
-
-	while ((opt = cmdfw_optparse(&ctx, opts)) != 0) {
+	while ((opt = getopt_long(argc, argv, optstring, opts, NULL)) != -1) {
 		if (opt == '?' || opt == ':')
-			return CMDFW_EXIT_USAGE;
-		if (opt == CMDFW_OPT_HELP)
-			cmdfw_help_exit(usage);
-		if (opt == 't' && parse_tabs(ctx.arg, &tabs) != 0)
-			cmdfw_usage(usage);
+			return 2;
+		if (opt == 1)
+			{ puts(usage); exit(0); }
+		if (opt == 't' && parse_tabs(optarg, &tabs) != 0)
+			{ fprintf(stderr, "%s\n", usage); exit(2); }
 	}
 
-	if (cmdfw_operand_count(&ctx) == 0) {
+	if ((argc - optind) == 0) {
 		expand_stream(stdin, &tabs);
-		return CMDFW_EXIT_OK;
+		return 0;
 	}
 
-	int ret = CMDFW_EXIT_OK;
-	for (int i = 0; i < cmdfw_operand_count(&ctx); i++) {
-		const char *path = cmdfw_operand(&ctx, i);
+	int ret = 0;
+	for (int i = 0; i < (argc - optind); i++) {
+		const char *path = argv[optind + i];
 		FILE *fp = !strcmp(path, "-") ? stdin : fopen(path, "r");
 
 		if (!fp) {
-			ret = cmdfw_fail_errno(path);
+			ret = (warn("%s", path), 1);
 			continue;
 		}
 		expand_stream(fp, &tabs);

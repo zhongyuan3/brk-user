@@ -1,13 +1,42 @@
 #include <arpa/inet.h>
 #include <errno.h>
 #include <fcntl.h>
-#include <libcmdfw.h>
+#include <getopt.h>
+#include <err.h>
 #include <netinet/in.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#include <stdlib.h>
+#include <sys/types.h>
+#include <limits.h>
+
+static int parse_ulong_arg(const char *s, unsigned long *out,
+			   unsigned long min, unsigned long max)
+{
+	char *end;
+	unsigned long n;
+
+	if (!s || !s[0]) {
+		warnx("invalid number");
+		return -1;
+	}
+
+	n = strtoul(s, &end, 10);
+	if (*end != '\0') {
+		warnx("invalid number '%s'", s);
+		return -1;
+	}
+	if (n < min || n > max) {
+		warnx("number out of range: '%s'", s);
+		return -1;
+	}
+
+	*out = n;
+	return 0;
+}
 
 static const char usage[] =
 	"Usage: httpd [-p PORT] [-r ROOT]\n"
@@ -18,12 +47,11 @@ static const char usage[] =
 	"  -r ROOT  document root (default .)\n"
 	"  --help   display this help and exit";
 
-static const struct cmdfw_option opts[] = {
-	{ 'p', 'p', NULL, CMDFW_OPT_REQUIRED_ARG },
-	{ 'r', 'r', NULL, CMDFW_OPT_REQUIRED_ARG },
-	{ CMDFW_OPT_HELP, 0, "help", CMDFW_OPT_NO_ARG },
-	CMDFW_OPTION_END,
+static const struct option opts[] = {
+	{ "help", no_argument, NULL, 1 },
+	{ NULL, 0, NULL, 0 },
 };
+static const char optstring[] = "+p:r:";
 
 static int write_all(int fd, const char *buf, size_t len)
 {
@@ -121,34 +149,30 @@ static void send_file(int fd, const char *root, const char *path)
 
 int main(int argc, char *argv[])
 {
-	struct cmdfw_optctx ctx;
 	unsigned long port = 8080;
 	const char *root = ".";
 	int opt;
 
-	cmdfw_init(argc, argv);
-	cmdfw_optctx_init(&ctx, argc, argv);
-
-	while ((opt = cmdfw_optparse(&ctx, opts)) != 0) {
+	while ((opt = getopt_long(argc, argv, optstring, opts, NULL)) != -1) {
 		if (opt == '?' || opt == ':')
-			return CMDFW_EXIT_USAGE;
-		if (opt == CMDFW_OPT_HELP)
-			cmdfw_help_exit(usage);
+			return 2;
+		if (opt == 1)
+			{ puts(usage); exit(0); }
 		if (opt == 'p') {
-			if (cmdfw_parse_ulong(ctx.arg, &port, 1, 65535) != 0)
-				return CMDFW_EXIT_FAIL;
+			if (parse_ulong_arg(optarg, &port, 1, 65535) != 0)
+				return 1;
 		}
 		if (opt == 'r')
-			root = ctx.arg;
+			root = optarg;
 	}
 
-	if (cmdfw_operand_count(&ctx) != 0)
-		cmdfw_usage(usage);
+	if ((argc - optind) != 0)
+		{ fprintf(stderr, "%s\n", usage); exit(2); }
 
 	int fd = socket(AF_INET, SOCK_STREAM, 0);
 
 	if (fd < 0)
-		return cmdfw_fail_errno("socket failed");
+		return (warn("%s", "socket failed"), 1);
 
 	int one = 1;
 	struct sockaddr_in sa = {
@@ -164,7 +188,7 @@ int main(int argc, char *argv[])
 
 		close(fd);
 		errno = err;
-		return cmdfw_fail_errno("listen failed");
+		return (warn("%s", "listen failed"), 1);
 	}
 
 	fprintf(stderr, "httpd: listening on port %lu\n", port);
@@ -174,7 +198,7 @@ int main(int argc, char *argv[])
 
 	close(fd);
 	if (cfd < 0)
-		return cmdfw_fail_errno("accept failed");
+		return (warn("%s", "accept failed"), 1);
 
 	char request[1024];
 	size_t used = 0;
@@ -187,7 +211,7 @@ int main(int argc, char *argv[])
 			if (errno == EINTR)
 				continue;
 			close(cfd);
-			return cmdfw_fail_errno("recv failed");
+			return (warn("%s", "recv failed"), 1);
 		}
 		if (n == 0)
 			break;
@@ -203,7 +227,7 @@ int main(int argc, char *argv[])
 	if (!p) {
 		send_error(cfd, "400 Bad Request", "bad request\n");
 		close(cfd);
-		return CMDFW_EXIT_FAIL;
+		return 1;
 	}
 	*p++ = '\0';
 	while (*p == ' ')
@@ -214,7 +238,7 @@ int main(int argc, char *argv[])
 	if (!p) {
 		send_error(cfd, "400 Bad Request", "bad request\n");
 		close(cfd);
-		return CMDFW_EXIT_FAIL;
+		return 1;
 	}
 	*p = '\0';
 
@@ -222,7 +246,7 @@ int main(int argc, char *argv[])
 		send_error(cfd, "405 Method Not Allowed",
 			   "only GET supported\n");
 		close(cfd);
-		return CMDFW_EXIT_FAIL;
+		return 1;
 	}
 
 	char *query = strchr(path, '?');
@@ -233,5 +257,5 @@ int main(int argc, char *argv[])
 
 	send_file(cfd, root, path);
 	close(cfd);
-	return CMDFW_EXIT_OK;
+	return 0;
 }

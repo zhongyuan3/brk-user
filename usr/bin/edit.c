@@ -1,4 +1,5 @@
-#include <libcmdfw.h>
+#include <getopt.h>
+#include <err.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <signal.h>
@@ -11,6 +12,9 @@
 #include <sys/syscall.h>
 #include <termios.h>
 #include <unistd.h>
+#include <stdbool.h>
+#include <sys/socket.h>
+#include <sys/types.h>
 
 #define TAB_WIDTH 8
 #define MAX_FILE_SIZE (4 * 1024 * 1024)
@@ -1073,62 +1077,67 @@ static void free_editor(struct editor *ed)
 
 int main(int argc, char *argv[])
 {
-	struct cmdfw_optctx ctx;
 	struct editor ed;
 	struct key_state keys = { 0 };
 	char buf[128];
 	int err = 0;
 
-	cmdfw_init(argc, argv);
-	cmdfw_optctx_init(&ctx, argc, argv);
-
-	static const struct cmdfw_option options[] = {
-		{ 'k', 'k', "keys", CMDFW_OPT_NO_ARG },
-		CMDFW_OPTION_END,
+	static const struct option options[] = {
+		{ "keys", no_argument, NULL, 'k' },
+		{ NULL, 0, NULL, 0 },
 	};
+	static const char optstring[] = "+k";
 	int opt;
 	int debug_keys = 0;
 
-	while ((opt = cmdfw_optparse(&ctx, options)) > 0) {
+	while ((opt = getopt_long(argc, argv, optstring, options, NULL)) != -1) {
 		if (opt == 'k')
 			debug_keys = 1;
 	}
 
-	if (cmdfw_operand_count(&ctx) != 1)
-		cmdfw_usage("Usage: edit [-k] FILE");
+	if ((argc - optind) != 1)
+		{ fprintf(stderr, "%s\n", "Usage: edit [-k] FILE"); exit(2); }
 
-	if (cmdfw_term_check() != 0)
-		return CMDFW_EXIT_FAIL;
+	const char *term = getenv("TERM");
+
+	if (!term || !term[0]) {
+		warnx("TERM is not set");
+		return 1;
+	}
+	if (!strcmp(term, "dumb")) {
+		warnx("terminal type '%s' is not supported", term);
+		return 1;
+	}
 
 	memset(&ed, 0, sizeof(ed));
 	ed.debug_keys = debug_keys;
-	ed.path = strdup(cmdfw_operand(&ctx, 0));
+	ed.path = strdup(argv[optind]);
 	if (!ed.path)
-		cmdfw_fail("out of memory");
+		warnx("out of memory");
 	ed.dir = parent_dir(ed.path);
 	if (!ed.dir)
-		cmdfw_fail("out of memory");
+		warnx("out of memory");
 	ed.rows = 24;
 	ed.cols = 80;
 
 	if (load_file(&ed)) {
-		cmdfw_error("cannot load %s: %s", ed.path, strerror(errno));
+		warnx("cannot load %s: %s", ed.path, strerror(errno));
 		free_editor(&ed);
-		return CMDFW_EXIT_FAIL;
+		return 1;
 	}
 
 	get_winsize(&ed);
 
 	if (set_raw_mode()) {
-		cmdfw_error("standard input is not a terminal");
+		warnx("standard input is not a terminal");
 		free_editor(&ed);
-		return CMDFW_EXIT_FAIL;
+		return 1;
 	}
 	if (enter_alt_screen()) {
-		cmdfw_error("cannot enter alternate screen");
+		warnx("cannot enter alternate screen");
 		restore_terminal();
 		free_editor(&ed);
-		return CMDFW_EXIT_FAIL;
+		return 1;
 	}
 
 	signal(SIGWINCH, on_winch);
@@ -1136,7 +1145,7 @@ int main(int argc, char *argv[])
 	signal(SIGHUP, on_fatal);
 
 	if (draw(&ed)) {
-		err = CMDFW_EXIT_FAIL;
+		err = 1;
 		goto done;
 	}
 
@@ -1147,7 +1156,7 @@ int main(int argc, char *argv[])
 			winch_flag = 0;
 			get_winsize(&ed);
 			if (draw(&ed)) {
-				err = CMDFW_EXIT_FAIL;
+				err = 1;
 				break;
 			}
 		}
@@ -1161,7 +1170,7 @@ int main(int argc, char *argv[])
 				continue;
 			snprintf(ed.status, sizeof(ed.status), "read: %s",
 				 strerror(errno));
-			err = CMDFW_EXIT_FAIL;
+			err = 1;
 			break;
 		}
 
@@ -1174,7 +1183,7 @@ int main(int argc, char *argv[])
 			if (keys.esc && ++keys.ticks >= 30) {
 				reset_escape(&keys);
 				if (draw(&ed)) {
-					err = CMDFW_EXIT_FAIL;
+					err = 1;
 					break;
 				}
 			}
@@ -1186,7 +1195,7 @@ int main(int argc, char *argv[])
 
 		/* Wait for an in-flight ESC sequence before redrawing. */
 		if (!keys.esc && draw(&ed)) {
-			err = CMDFW_EXIT_FAIL;
+			err = 1;
 			break;
 		}
 	}

@@ -1,6 +1,9 @@
-#include <libcmdfw.h>
+#include <err.h>
 #include <brk/limits.h>
 #include <string.h>
+#include <limits.h>
+#include <stdio.h>
+#include <stdlib.h>
 
 static const char help[] = "Usage: basename PATH [SUFFIX]\n"
 			   "Print PATH with its directory components removed.\n"
@@ -10,15 +13,13 @@ int main(int argc, char *argv[])
 {
 	char path[PATH_MAX];
 
-	cmdfw_init(argc, argv);
-
 	if (argc > 1 && !strcmp(argv[1], "--help"))
-		cmdfw_help_exit(help);
+		{ puts(help); exit(0); }
 	if (argc < 2 || argc > 3)
-		cmdfw_usage(help);
+		{ fprintf(stderr, "%s\n", help); exit(2); }
 
 	if (strlen(argv[1]) >= sizeof(path))
-		return cmdfw_fail("path too long");
+		return (warnx("path too long"), 1);
 	strcpy(path, argv[1]);
 
 	size_t len = strlen(path);
@@ -26,14 +27,14 @@ int main(int argc, char *argv[])
 		path[--len] = '\0';
 	if (len == 0) {
 		puts(".");
-		return CMDFW_EXIT_OK;
+		return 0;
 	}
 
 	char *base = strrchr(path, '/');
 	base = base ? base + 1 : path;
 	if (!base[0]) {
 		puts("/");
-		return CMDFW_EXIT_OK;
+		return 0;
 	}
 
 	if (argc == 3) {
@@ -45,5 +46,5 @@ int main(int argc, char *argv[])
 	}
 
 	puts(base);
-	return CMDFW_EXIT_OK;
+	return 0;
 }

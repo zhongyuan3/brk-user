@@ -1,4 +1,4 @@
-#include <libcmdfw.h>
+
 #include <errno.h>
 #include <stdbool.h>
 #include <stdio.h>
@@ -91,19 +91,19 @@ static int eval(int argc, char **argv)
 	if (argc == 3)
 		return eval_binary(argv[0], argv[1], argv[2]);
 
-	cmdfw_usage(usage);
+	{ fprintf(stderr, "%s\n", usage); exit(2); }
 	return 2;
 }
 
 int main(int argc, char *argv[])
 {
-	bool bracket = cmdfw_basename(argv[0])[0] == '[';
+	const char *prog = strrchr(argv[0], '/');
 
-	cmdfw_init(argc, argv);
+	bool bracket = (prog ? prog + 1 : argv[0])[0] == '[';
 
 	if (bracket) {
 		if (argc < 2 || strcmp(argv[argc - 1], "]"))
-			cmdfw_usage(usage);
+			{ fprintf(stderr, "%s\n", usage); exit(2); }
 		argc--;
 	}
 

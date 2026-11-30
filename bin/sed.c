@@ -1,8 +1,10 @@
-#include <libcmdfw.h>
+#include <getopt.h>
+#include <err.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/types.h>
 
 static const char usage[] = "Usage: sed [-n] [-e SCRIPT] [SCRIPT] [FILE...]\n"
 			    "Stream editor (basic s///, p, d and q commands).\n"
@@ -12,12 +14,13 @@ static const char usage[] = "Usage: sed [-n] [-e SCRIPT] [SCRIPT] [FILE...]\n"
 			    "  -e SCRIPT  add SCRIPT to the command list\n"
 			    "  --help   display this help and exit";
 
-static const struct cmdfw_option opts[] = {
-	{ 'n', 'n', "quiet", CMDFW_OPT_NO_ARG },
-	{ 'e', 'e', "expression", CMDFW_OPT_REQUIRED_ARG },
-	{ CMDFW_OPT_HELP, 0, "help", CMDFW_OPT_NO_ARG },
-	CMDFW_OPTION_END,
+static const struct option opts[] = {
+	{ "quiet", no_argument, NULL, 'n' },
+	{ "expression", required_argument, NULL, 'e' },
+	{ "help", no_argument, NULL, 1 },
+	{ NULL, 0, NULL, 0 },
 };
+static const char optstring[] = "+ne:";
 
 enum sed_cmd_type {
 	SED_SUBST,
@@ -408,62 +411,58 @@ static void run_stream(FILE *fp, const struct sed_prog *prog, bool quiet)
 
 int main(int argc, char *argv[])
 {
-	struct cmdfw_optctx ctx;
 	struct sed_prog prog = { 0 };
 	bool quiet = false;
 	char *script = NULL;
 	int opt;
 
-	cmdfw_init(argc, argv);
-	cmdfw_optctx_init(&ctx, argc, argv);
-
-	while ((opt = cmdfw_optparse(&ctx, opts)) != 0) {
+	while ((opt = getopt_long(argc, argv, optstring, opts, NULL)) != -1) {
 		if (opt == '?' || opt == ':')
-			return CMDFW_EXIT_USAGE;
-		if (opt == CMDFW_OPT_HELP)
-			cmdfw_help_exit(usage);
+			return 2;
+		if (opt == 1)
+			{ puts(usage); exit(0); }
 		if (opt == 'n')
 			quiet = true;
 		if (opt == 'e') {
 			size_t old = script ? strlen(script) : 0;
-			size_t add = strlen(ctx.arg);
+			size_t add = strlen(optarg);
 			char *n = realloc(script, old + add + 2);
 
 			if (!n)
-				return cmdfw_fail("out of memory");
+				return (warnx("out of memory"), 1);
 			script = n;
 			if (old)
 				script[old++] = '\n';
-			memcpy(script + old, ctx.arg, add + 1);
+			memcpy(script + old, optarg, add + 1);
 		}
 	}
 
 	if (!script) {
-		if (cmdfw_operand_count(&ctx) == 0)
-			cmdfw_usage(usage);
-		script = strdup(cmdfw_operand(&ctx, 0));
+		if ((argc - optind) == 0)
+			{ fprintf(stderr, "%s\n", usage); exit(2); }
+		script = strdup(argv[optind]);
 		if (!script)
-			return cmdfw_fail("out of memory");
-		ctx.index++;
+			return (warnx("out of memory"), 1);
+		optind++;
 	}
 
 	if (!parse_script(script, &prog)) {
 		free(script);
 		free_prog(&prog);
-		return cmdfw_fail("invalid sed script");
+		return (warnx("invalid sed script"), 1);
 	}
 	free(script);
 
-	if (cmdfw_operand_count(&ctx) == 0) {
+	if ((argc - optind) == 0) {
 		run_stream(stdin, &prog, quiet);
 	} else {
-		for (int i = 0; i < cmdfw_operand_count(&ctx) && !quit; i++) {
-			const char *path = cmdfw_operand(&ctx, i);
+		for (int i = 0; i < (argc - optind) && !quit; i++) {
+			const char *path = argv[optind + i];
 			FILE *fp = !strcmp(path, "-") ? stdin :
 							fopen(path, "r");
 
 			if (!fp) {
-				cmdfw_error_errno(path);
+				warn("%s", path);
 				continue;
 			}
 			run_stream(fp, &prog, quiet);
@@ -473,5 +472,5 @@ int main(int argc, char *argv[])
 	}
 
 	free_prog(&prog);
-	return CMDFW_EXIT_OK;
+	return 0;
 }

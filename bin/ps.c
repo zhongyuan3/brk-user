@@ -1,4 +1,4 @@
-#include <libcmdfw.h>
+#include <err.h>
 #include <brk/limits.h>
 #include <ctype.h>
 #include <dirent.h>
@@ -8,6 +8,10 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include <limits.h>
+#include <stdio.h>
+#include <sys/stat.h>
+#include <sys/types.h>
 
 static const char help[] = "Usage: ps\n"
 			   "List processes from /proc.";
@@ -99,18 +103,16 @@ int main(int argc, char *argv[])
 	size_t cap = 0;
 	char dbuf[4096];
 	int dfd;
-	int ret = CMDFW_EXIT_OK;
-
-	cmdfw_init(argc, argv);
+	int ret = 0;
 
 	if (argc > 1 && !strcmp(argv[1], "--help"))
-		cmdfw_help_exit(help);
+		{ puts(help); exit(0); }
 	if (argc != 1)
-		cmdfw_usage(help);
+		{ fprintf(stderr, "%s\n", help); exit(2); }
 
 	dfd = open("/proc", O_RDONLY | O_DIRECTORY);
 	if (dfd < 0)
-		return cmdfw_fail_errno("/proc");
+		return (warn("%s", "/proc"), 1);
 
 	for (;;) {
 		ssize_t n = posix_getdents(dfd, dbuf, sizeof(dbuf), 0);
@@ -118,7 +120,7 @@ int main(int argc, char *argv[])
 		if (n < 0) {
 			if (errno == EINTR)
 				continue;
-			ret = cmdfw_fail_errno("posix_getdents /proc");
+			ret = (warn("%s", "posix_getdents /proc"), 1);
 			break;
 		}
 		if (n == 0)
@@ -151,7 +153,7 @@ int main(int argc, char *argv[])
 					infos, newcap * sizeof(*newinfos));
 
 				if (!newinfos) {
-					ret = cmdfw_fail("out of memory");
+					ret = (warnx("out of memory"), 1);
 					close(dfd);
 					free(infos);
 					return ret;

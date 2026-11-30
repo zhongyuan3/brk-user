@@ -1,11 +1,11 @@
 #ifndef _VED_H
 #define _VED_H
 
-#include <libcmdfw.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <signal.h>
 #include <stdarg.h>
+#include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

@@ -175,7 +175,7 @@ if [[ -d $VARIANT_ROOT/tests/libc ]]; then
 fi
 
 # On-target toolchain: install musl's complete header tree, then the
-# BRK-specific headers (brk/*, libcmdfw.h, libbrkcc.h) that are not part
+# BRK-specific headers (brk/*, libbrkcc.h) that are not part
 # of musl.  The kernel UAPI headers provide <uapi/...> for the few
 # BRK-specific structures.
 rm -rf "$ROOTFS_TREE/usr/include"
@@ -183,7 +183,6 @@ mkdir -p "$ROOTFS_TREE/usr/include"
 cp -a "$BUILD_ROOT/musl/include/." "$ROOTFS_TREE/usr/include/"
 mkdir -p "$ROOTFS_TREE/usr/include/brk"
 cp "$USER_ROOT/usr/include/brk/"*.h "$ROOTFS_TREE/usr/include/brk/"
-cp "$USER_ROOT/usr/include/libcmdfw.h" "$ROOTFS_TREE/usr/include/"
 cp "$USER_ROOT/usr/include/libbrkcc.h" "$ROOTFS_TREE/usr/include/"
 if [[ -d $BUILD_ROOT/include/uapi ]]; then
 	cp -a "$BUILD_ROOT/include/uapi" "$ROOTFS_TREE/usr/include/uapi"
@@ -211,7 +210,6 @@ install_static_lib()
 }
 
 install_static_lib "$BUILD_ROOT/musl/lib/libc-brk.a" "/usr/lib/libc.a"
-install_static_lib "$VARIANT_ROOT/libcmdfw.a" "/usr/lib/libcmdfw.a"
 
 LIBGCC_A=
 MUSL_CROSS_COMPILE=${MUSL_CROSS_COMPILE:-riscv64-linux-gnu-}

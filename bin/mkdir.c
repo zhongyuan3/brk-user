@@ -1,10 +1,15 @@
-#include <libcmdfw.h>
+#include <getopt.h>
+#include <err.h>
 #include <brk/limits.h>
 #include <errno.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#include <dirent.h>
+#include <limits.h>
+#include <stdbool.h>
+#include <stdlib.h>
 
 static const char usage[] = "Usage: mkdir [-p] DIR...\n"
 			    "Create directory (or directories).\n"
@@ -13,11 +18,12 @@ static const char usage[] = "Usage: mkdir [-p] DIR...\n"
 			    "  -p       create parent directories as needed\n"
 			    "  --help   display this help and exit";
 
-static const struct cmdfw_option opts[] = {
-	{ 'p', 'p', "parents", CMDFW_OPT_NO_ARG },
-	{ CMDFW_OPT_HELP, 0, "help", CMDFW_OPT_NO_ARG },
-	CMDFW_OPTION_END,
+static const struct option opts[] = {
+	{ "parents", no_argument, NULL, 'p' },
+	{ "help", no_argument, NULL, 1 },
+	{ NULL, 0, NULL, 0 },
 };
+static const char optstring[] = "+p";
 
 static int make_parents(const char *path)
 {
@@ -25,7 +31,7 @@ static int make_parents(const char *path)
 	int ret = 0;
 
 	if (strlen(path) >= sizeof(tmp)) {
-		cmdfw_error("path too long");
+		warnx("path too long");
 		return -1;
 	}
 	strcpy(tmp, path);
@@ -35,7 +41,7 @@ static int make_parents(const char *path)
 			continue;
 		*p = '\0';
 		if (mkdir(tmp, 0755) != 0 && errno != EEXIST) {
-			cmdfw_error_errno("cannot create directory");
+			warn("%s", "cannot create directory");
 			ret = -1;
 			break;
 		}
@@ -43,7 +49,7 @@ static int make_parents(const char *path)
 	}
 
 	if (ret == 0 && mkdir(path, 0755) != 0 && errno != EEXIST) {
-		cmdfw_error_errno("cannot create directory");
+		warn("%s", "cannot create directory");
 		ret = -1;
 	}
 
@@ -52,41 +58,37 @@ static int make_parents(const char *path)
 
 int main(int argc, char *argv[])
 {
-	struct cmdfw_optctx ctx;
 	bool parents = false;
 	int opt;
-	int ret = CMDFW_EXIT_OK;
+	int ret = 0;
 
-	cmdfw_init(argc, argv);
-	cmdfw_optctx_init(&ctx, argc, argv);
-
-	while ((opt = cmdfw_optparse(&ctx, opts)) != 0) {
+	while ((opt = getopt_long(argc, argv, optstring, opts, NULL)) != -1) {
 		if (opt == '?' || opt == ':')
-			return CMDFW_EXIT_USAGE;
-		if (opt == CMDFW_OPT_HELP)
-			cmdfw_help_exit(usage);
+			return 2;
+		if (opt == 1)
+			{ puts(usage); exit(0); }
 		if (opt == 'p')
 			parents = true;
 	}
 
-	if (cmdfw_operand_count(&ctx) == 0)
-		cmdfw_usage(usage);
+	if ((argc - optind) == 0)
+		{ fprintf(stderr, "%s\n", usage); exit(2); }
 
-	for (int i = 0; i < cmdfw_operand_count(&ctx); i++) {
-		const char *path = cmdfw_operand(&ctx, i);
+	for (int i = 0; i < (argc - optind); i++) {
+		const char *path = argv[optind + i];
 		int err;
 
 		if (parents)
 			err = make_parents(path);
 		else if (mkdir(path, 0755) != 0) {
-			cmdfw_error_errno("cannot create directory");
+			warn("%s", "cannot create directory");
 			err = -1;
 		} else {
 			err = 0;
 		}
 
 		if (err)
-			ret = CMDFW_EXIT_FAIL;
+			ret = 1;
 	}
 
 	return ret;

@@ -1,18 +1,21 @@
-#include <libcmdfw.h>
+#include <getopt.h>
+#include <err.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/types.h>
 
 static const char usage[] = "Usage: diff [-q] FILE1 FILE2\n"
 			    "Compare two files line by line.";
 
-static const struct cmdfw_option opts[] = {
-	{ 'q', 'q', "brief", CMDFW_OPT_NO_ARG },
-	{ 'u', 'u', "unified", CMDFW_OPT_NO_ARG },
-	{ CMDFW_OPT_HELP, 0, "help", CMDFW_OPT_NO_ARG },
-	CMDFW_OPTION_END,
+static const struct option opts[] = {
+	{ "brief", no_argument, NULL, 'q' },
+	{ "unified", no_argument, NULL, 'u' },
+	{ "help", no_argument, NULL, 1 },
+	{ NULL, 0, NULL, 0 },
 };
+static const char optstring[] = "+qu";
 
 static int read_lines(FILE *fp, char ***lines_out, size_t *count_out)
 {
@@ -64,42 +67,38 @@ struct diff_op {
 
 int main(int argc, char *argv[])
 {
-	struct cmdfw_optctx ctx;
 	bool brief = false;
 	int opt;
-	int ret = CMDFW_EXIT_OK;
+	int ret = 0;
 
-	cmdfw_init(argc, argv);
-	cmdfw_optctx_init(&ctx, argc, argv);
-
-	while ((opt = cmdfw_optparse(&ctx, opts)) != 0) {
+	while ((opt = getopt_long(argc, argv, optstring, opts, NULL)) != -1) {
 		if (opt == '?' || opt == ':')
-			return CMDFW_EXIT_USAGE;
-		if (opt == CMDFW_OPT_HELP)
-			cmdfw_help_exit(usage);
+			return 2;
+		if (opt == 1)
+			{ puts(usage); exit(0); }
 		if (opt == 'q')
 			brief = true;
 	}
 
-	cmdfw_require_operand_count(&ctx, 2, usage);
-	const char *pa = cmdfw_operand(&ctx, 0);
-	const char *pb = cmdfw_operand(&ctx, 1);
+	if ((argc - optind) != 2) { fprintf(stderr, "%s\n", usage); exit(2); }
+	const char *pa = argv[optind];
+	const char *pb = argv[optind + 1];
 	FILE *fa = !strcmp(pa, "-") ? stdin : fopen(pa, "r");
 	FILE *fb = !strcmp(pb, "-") ? stdin : fopen(pb, "r");
 
 	if (!fa)
-		return cmdfw_fail_errno(pa);
+		return (warn("%s", pa), 1);
 	if (!fb) {
 		if (fa != stdin)
 			fclose(fa);
-		return cmdfw_fail_errno(pb);
+		return (warn("%s", pb), 1);
 	}
 
 	char **a = NULL, **b = NULL;
 	size_t na = 0, nb = 0;
 
 	if (read_lines(fa, &a, &na) != 0 || read_lines(fb, &b, &nb) != 0) {
-		ret = cmdfw_fail("out of memory");
+		ret = (warnx("out of memory"), 1);
 		goto out;
 	}
 
@@ -110,7 +109,7 @@ int main(int argc, char *argv[])
 	if (same)
 		goto out;
 
-	ret = CMDFW_EXIT_FAIL;
+	ret = 1;
 	if (brief) {
 		printf("Files %s and %s differ\n", pa, pb);
 		goto out;
@@ -119,18 +118,18 @@ int main(int argc, char *argv[])
 	size_t cells = (na + 1) * (nb + 1);
 
 	if (nb && cells / (nb + 1) != na + 1) {
-		ret = cmdfw_fail("files too large");
+		ret = (warnx("files too large"), 1);
 		goto out;
 	}
 	if (cells > 16 * 1024 * 1024) {
-		ret = cmdfw_fail("files too large");
+		ret = (warnx("files too large"), 1);
 		goto out;
 	}
 
 	int *dp = calloc(cells, sizeof(*dp));
 
 	if (!dp) {
-		ret = cmdfw_fail("out of memory");
+		ret = (warnx("out of memory"), 1);
 		goto out;
 	}
 
@@ -152,7 +151,7 @@ int main(int argc, char *argv[])
 
 	if (!ops) {
 		free(dp);
-		ret = cmdfw_fail("out of memory");
+		ret = (warnx("out of memory"), 1);
 		goto out;
 	}
 

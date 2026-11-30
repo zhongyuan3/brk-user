@@ -1,4 +1,5 @@
-#include <libcmdfw.h>
+#include <getopt.h>
+#include <err.h>
 #include <brk/limits.h>
 #include <dirent.h>
 #include <errno.h>
@@ -8,6 +9,9 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#include <limits.h>
+#include <stdlib.h>
+#include <sys/types.h>
 
 static const char usage[] = "Usage: rm [-f] [-r] FILE...\n"
 			    "Remove FILE(s).\n"
@@ -17,12 +21,13 @@ static const char usage[] = "Usage: rm [-f] [-r] FILE...\n"
 			    "  -r       remove directories recursively\n"
 			    "  --help   display this help and exit";
 
-static const struct cmdfw_option opts[] = {
-	{ 'f', 'f', "force", CMDFW_OPT_NO_ARG },
-	{ 'r', 'r', "recursive", CMDFW_OPT_NO_ARG },
-	{ CMDFW_OPT_HELP, 0, "help", CMDFW_OPT_NO_ARG },
-	CMDFW_OPTION_END,
+static const struct option opts[] = {
+	{ "force", no_argument, NULL, 'f' },
+	{ "recursive", no_argument, NULL, 'r' },
+	{ "help", no_argument, NULL, 1 },
+	{ NULL, 0, NULL, 0 },
 };
+static const char optstring[] = "+fr";
 
 static int join_path(char *out, size_t size, const char *dir, const char *name)
 {
@@ -47,29 +52,29 @@ static int remove_path(const char *path, bool recursive, bool force)
 	/* Do not follow a symlink: remove the link itself. */
 	if (readlink(path, lbuf, sizeof(lbuf)) >= 0) {
 		if (unlink(path) != 0)
-			return cmdfw_fail_errno("cannot remove");
+			return (warn("%s", "cannot remove"), 1);
 		return 0;
 	}
 
 	if (stat(path, &st) != 0) {
 		if (force && errno == ENOENT)
 			return 0;
-		return cmdfw_fail_errno("cannot stat");
+		return (warn("%s", "cannot stat"), 1);
 	}
 
 	if (!S_ISDIR(st.st_mode)) {
 		if (unlink(path) != 0)
-			return cmdfw_fail_errno("cannot remove");
+			return (warn("%s", "cannot remove"), 1);
 		return 0;
 	}
 
 	if (!recursive)
-		return cmdfw_fail("cannot remove directory '%s' without -r",
-				    path);
+		return (warnx("cannot remove directory '%s' without -r",
+				    path), 1);
 
 	fd = open(path, O_RDONLY | O_DIRECTORY);
 	if (fd < 0)
-		return cmdfw_fail_errno("cannot open directory");
+		return (warn("%s", "cannot open directory"), 1);
 
 	for (;;) {
 		ssize_t rcnt =
@@ -78,7 +83,7 @@ static int remove_path(const char *path, bool recursive, bool force)
 		if (rcnt < 0) {
 			if (errno == EINTR)
 				continue;
-			cmdfw_error_errno("posix_getdents failed");
+			warn("%s", "posix_getdents failed");
 			ret = -1;
 			break;
 		}
@@ -97,7 +102,7 @@ static int remove_path(const char *path, bool recursive, bool force)
 
 				if (join_path(child, sizeof(child), path,
 					      d->d_name) != 0) {
-					cmdfw_error_errno("path too long");
+					warn("%s", "path too long");
 					ret = -1;
 				} else if (remove_path(child, recursive,
 						       force) != 0) {
@@ -113,40 +118,36 @@ static int remove_path(const char *path, bool recursive, bool force)
 
 	if (rmdir(path) != 0) {
 		if (!(force && errno == ENOENT))
-			ret = cmdfw_fail_errno("cannot remove directory");
+			ret = (warn("%s", "cannot remove directory"), 1);
 	}
 	return ret;
 }
 
 int main(int argc, char *argv[])
 {
-	struct cmdfw_optctx ctx;
 	bool force = false;
 	bool recursive = false;
 	int opt;
-	int ret = CMDFW_EXIT_OK;
+	int ret = 0;
 
-	cmdfw_init(argc, argv);
-	cmdfw_optctx_init(&ctx, argc, argv);
-
-	while ((opt = cmdfw_optparse(&ctx, opts)) != 0) {
+	while ((opt = getopt_long(argc, argv, optstring, opts, NULL)) != -1) {
 		if (opt == '?' || opt == ':')
-			return CMDFW_EXIT_USAGE;
-		if (opt == CMDFW_OPT_HELP)
-			cmdfw_help_exit(usage);
+			return 2;
+		if (opt == 1)
+			{ puts(usage); exit(0); }
 		if (opt == 'f')
 			force = true;
 		if (opt == 'r')
 			recursive = true;
 	}
 
-	if (cmdfw_operand_count(&ctx) == 0)
-		cmdfw_usage(usage);
+	if ((argc - optind) == 0)
+		{ fprintf(stderr, "%s\n", usage); exit(2); }
 
-	for (int i = 0; i < cmdfw_operand_count(&ctx); i++) {
-		if (remove_path(cmdfw_operand(&ctx, i), recursive, force) !=
+	for (int i = 0; i < (argc - optind); i++) {
+		if (remove_path(argv[optind + i], recursive, force) !=
 		    0)
-			ret = CMDFW_EXIT_FAIL;
+			ret = 1;
 	}
 
 	return ret;

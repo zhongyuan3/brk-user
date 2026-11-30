@@ -138,7 +138,7 @@ compatibility.
 Hosted mode is the default: links use ordinary libc calls, add `libc.a` and
 `libgcc.a` automatically, and use libc's `_start` as the entry point.  The
 rootfs installs the full `usr/include` header tree, the kernel UAPI headers,
-and stripped `libc.a`, `libcmdfw.a` and `libgcc.a` archives under
+and stripped `libc.a` and `libgcc.a` archives under
 `/usr/include` and `/usr/lib`.  libc's `_start` calls
 `exit(main(argc, argv, envp))`, so stdio is flushed.
 

@@ -1,40 +1,40 @@
 #include <errno.h>
 #include <fcntl.h>
-#include <libcmdfw.h>
+#include <getopt.h>
+#include <err.h>
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
+#include <stdlib.h>
+#include <sys/types.h>
 
 static const char usage[] = "Usage: netstat\n"
 			    "Show active TCP connections from /proc/tcp.";
 
-static const struct cmdfw_option opts[] = {
-	{ CMDFW_OPT_HELP, 0, "help", CMDFW_OPT_NO_ARG },
-	CMDFW_OPTION_END,
+static const struct option opts[] = {
+	{ "help", no_argument, NULL, 1 },
+	{ NULL, 0, NULL, 0 },
 };
+static const char optstring[] = "+";
 
 int main(int argc, char *argv[])
 {
-	struct cmdfw_optctx ctx;
 	int opt;
 
-	cmdfw_init(argc, argv);
-	cmdfw_optctx_init(&ctx, argc, argv);
-
-	while ((opt = cmdfw_optparse(&ctx, opts)) != 0) {
+	while ((opt = getopt_long(argc, argv, optstring, opts, NULL)) != -1) {
 		if (opt == '?' || opt == ':')
-			return CMDFW_EXIT_USAGE;
-		if (opt == CMDFW_OPT_HELP)
-			cmdfw_help_exit(usage);
+			return 2;
+		if (opt == 1)
+			{ puts(usage); exit(0); }
 	}
 
-	if (cmdfw_operand_count(&ctx) != 0)
-		cmdfw_usage(usage);
+	if ((argc - optind) != 0)
+		{ fprintf(stderr, "%s\n", usage); exit(2); }
 
 	int fd = open("/proc/tcp", O_RDONLY);
 
 	if (fd < 0)
-		return cmdfw_fail_errno("cannot open /proc/tcp");
+		return (warn("%s", "cannot open /proc/tcp"), 1);
 
 	printf("Active TCP connections\n");
 
@@ -46,7 +46,7 @@ int main(int argc, char *argv[])
 			if (errno == EINTR)
 				continue;
 			close(fd);
-			return cmdfw_fail_errno("read /proc/tcp failed");
+			return (warn("%s", "read /proc/tcp failed"), 1);
 		}
 		if (n == 0)
 			break;
@@ -60,12 +60,12 @@ int main(int argc, char *argv[])
 				if (errno == EINTR)
 					continue;
 				close(fd);
-				return cmdfw_fail_errno("write failed");
+				return (warn("%s", "write failed"), 1);
 			}
 			p += w;
 			left -= w;
 		}
 	}
 	close(fd);
-	return CMDFW_EXIT_OK;
+	return 0;
 }

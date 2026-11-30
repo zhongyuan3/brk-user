@@ -1,4 +1,4 @@
-#include <libcmdfw.h>
+#include <err.h>
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -7,6 +7,8 @@
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
+#include <sys/time.h>
+#include <sys/types.h>
 
 static const char usage[] = "Usage: time [-p] COMMAND [ARG...]\n"
 			    "Run COMMAND and report elapsed and CPU time.";
@@ -25,21 +27,19 @@ int main(int argc, char *argv[])
 	int status;
 	int index = 1;
 
-	cmdfw_init(argc, argv);
-
 	if (argc > 1 && !strcmp(argv[1], "--help"))
-		cmdfw_help_exit(usage);
+		{ puts(usage); exit(0); }
 	if (index < argc && !strcmp(argv[index], "-p"))
 		index++;
 	if (index >= argc)
-		cmdfw_usage(usage);
+		{ fprintf(stderr, "%s\n", usage); exit(2); }
 
 	if (clock_gettime(CLOCK_MONOTONIC, &start) != 0)
-		return cmdfw_fail_errno("clock_gettime");
+		return (warn("%s", "clock_gettime"), 1);
 
 	pid = fork();
 	if (pid < 0)
-		return cmdfw_fail_errno("fork");
+		return (warn("%s", "fork"), 1);
 	if (pid == 0) {
 		execvp(argv[index], &argv[index]);
 		fprintf(stderr, "time: %s: %s\n", argv[index], strerror(errno));
@@ -47,11 +47,11 @@ int main(int argc, char *argv[])
 	}
 
 	if (waitpid(pid, &status, 0) != pid)
-		return cmdfw_fail_errno("waitpid");
+		return (warn("%s", "waitpid"), 1);
 	if (clock_gettime(CLOCK_MONOTONIC, &end) != 0)
-		return cmdfw_fail_errno("clock_gettime");
+		return (warn("%s", "clock_gettime"), 1);
 	if (getrusage(RUSAGE_CHILDREN, &ru) != 0)
-		return cmdfw_fail_errno("getrusage");
+		return (warn("%s", "getrusage"), 1);
 
 	long sec = end.tv_sec - start.tv_sec;
 	long nsec = end.tv_nsec - start.tv_nsec;
@@ -69,5 +69,5 @@ int main(int argc, char *argv[])
 		return WEXITSTATUS(status);
 	if (WIFSIGNALED(status))
 		return 128 + WTERMSIG(status);
-	return CMDFW_EXIT_FAIL;
+	return 1;
 }

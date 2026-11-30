@@ -12,9 +12,8 @@ bin/                    # single-file commands installed under /bin (*.c)
 sbin/                   # commands installed under /sbin (init/)
 usr/
 ├── bin/                # complex commands installed under /usr/bin
-├── include/            # BRK-specific headers (brk/*, libcmdfw.h, libbrkcc.h)
+├── include/            # BRK-specific headers (brk/*, libbrkcc.h)
 └── lib/
-    ├── libcmdfw/       # command helper library (cmdfw_* API)
     └── libbrkcc/       # compiler core (build-only libbrkcc.a)
 vendor/
 ├── lua-5.5.1/          # upstream Lua 5.5.1 tree, copied verbatim (installed as lua)
@@ -35,8 +34,9 @@ role instead of install location.
 
 The C library is musl, built from `vendor/musl-1.2.6` into a static
 riscv64 sysroot under `build/musl`; every program links it through
-`musl-gcc`.  `libcmdfw` remains a BRK archive layered on top.  The
-on-target compiler receives musl headers and a startup-augmented
+`musl-gcc`.  Commands parse options with musl's `getopt_long()`; helpers
+used by a single command stay private static functions in its source.
+The on-target compiler receives musl headers and a startup-augmented
 `libc.a` from the rootfs.
 
 A command is either a single source file (`bin/foo.c`) or a directory
@@ -68,7 +68,7 @@ marks with copy/cut/paste, go-to-line, and a help screen.  Press `F1` inside `ve
 # Build all user commands
 make
 
-# Build libc.a and libcmdfw.a only
+# Build the musl sysroot only
 make lib
 
 # Build the host-side version of cc
@@ -272,9 +272,9 @@ tree (https://www.lua.org, MIT license, as carried by the file headers),
 so it can be diffed against the tarball at any time; the sources live
 under `src/`.  The build compiles every `src/*.c` except `luac.c`, the
 standalone bytecode-compiler frontend with its own `main()`, links the
-interpreter statically against musl and `libcmdfw.a` and installs it
-as `/usr/bin/lua`.  It exercises the floating-point stack, `setjmp`-based
-error handling and the kernel's FP context switching.  The in-system smoke test:
+interpreter statically against musl and installs it as `/usr/bin/lua`.
+It exercises the floating-point stack, `setjmp`-based error handling and
+the kernel's FP context switching.  The in-system smoke test:
 
 ```sh
 lua /home/tests/lua/smoke.lua

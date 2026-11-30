@@ -1,4 +1,4 @@
-#include <libcmdfw.h>
+#include <err.h>
 #include <stdarg.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -102,12 +102,10 @@ int main(int argc, char *argv[])
 	const char *p;
 	int argi = 2;
 
-	cmdfw_init(argc, argv);
-
 	if (argc > 1 && !strcmp(argv[1], "--help"))
-		cmdfw_help_exit(usage);
+		{ puts(usage); exit(0); }
 	if (argc < 2)
-		cmdfw_usage(usage);
+		{ fprintf(stderr, "%s\n", usage); exit(2); }
 
 	fmt = argv[1];
 	for (p = fmt; *p;) {
@@ -183,8 +181,8 @@ int main(int argc, char *argv[])
 			else
 				v = strtol(arg, &end, 0);
 			if (*end) {
-				cmdfw_error("invalid number: %s", arg);
-				return CMDFW_EXIT_FAIL;
+				warnx("invalid number: %s", arg);
+				return 1;
 			}
 			if (len == 0)
 				spec[si++] = 'l';
@@ -210,8 +208,8 @@ int main(int argc, char *argv[])
 			else
 				v = strtoul(arg, &end, 0);
 			if (*end) {
-				cmdfw_error("invalid number: %s", arg);
-				return CMDFW_EXIT_FAIL;
+				warnx("invalid number: %s", arg);
+				return 1;
 			}
 			if (len == 0)
 				spec[si++] = 'l';
@@ -256,5 +254,5 @@ int main(int argc, char *argv[])
 		}
 	}
 
-	return CMDFW_EXIT_OK;
+	return 0;
 }

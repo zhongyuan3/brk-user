@@ -1,7 +1,32 @@
-#include <libcmdfw.h>
+#include <err.h>
 #include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <sys/types.h>
+
+static int parse_long_arg(const char *s, long *out, long min, long max)
+{
+	char *end;
+	long n;
+
+	if (!s || !s[0]) {
+		warnx("invalid number");
+		return -1;
+	}
+
+	n = strtol(s, &end, 10);
+	if (*end != '\0') {
+		warnx("invalid number '%s'", s);
+		return -1;
+	}
+	if (n < min || n > max) {
+		warnx("number out of range: '%s'", s);
+		return -1;
+	}
+
+	*out = n;
+	return 0;
+}
 
 static const char usage[] = "Usage: seq [FIRST [INCREMENT]] LAST\n"
 			    "Print numbers from FIRST to LAST.";
@@ -15,8 +40,6 @@ int main(int argc, char *argv[])
 	const char *sinc = NULL;
 	const char *slast = NULL;
 
-	cmdfw_init(argc, argv);
-
 	if (argc == 2) {
 		slast = argv[1];
 	} else if (argc == 3) {
@@ -27,19 +50,19 @@ int main(int argc, char *argv[])
 		sinc = argv[2];
 		slast = argv[3];
 	} else {
-		cmdfw_usage(usage);
+		{ fprintf(stderr, "%s\n", usage); exit(2); }
 	}
 
 	if (sfirst &&
-	    cmdfw_parse_long(sfirst, &first, LONG_MIN, LONG_MAX) != 0)
-		return CMDFW_EXIT_FAIL;
-	if (sinc && cmdfw_parse_long(sinc, &inc, LONG_MIN, LONG_MAX) != 0)
-		return CMDFW_EXIT_FAIL;
-	if (cmdfw_parse_long(slast, &last, LONG_MIN, LONG_MAX) != 0)
-		return CMDFW_EXIT_FAIL;
+	    parse_long_arg(sfirst, &first, LONG_MIN, LONG_MAX) != 0)
+		return 1;
+	if (sinc && parse_long_arg(sinc, &inc, LONG_MIN, LONG_MAX) != 0)
+		return 1;
+	if (parse_long_arg(slast, &last, LONG_MIN, LONG_MAX) != 0)
+		return 1;
 
 	if (inc == 0)
-		return cmdfw_fail("increment must not be zero");
+		return (warnx("increment must not be zero"), 1);
 
 	if (inc > 0) {
 		for (long i = first; i <= last; i += inc)
@@ -49,5 +72,5 @@ int main(int argc, char *argv[])
 			printf("%ld\n", i);
 	}
 
-	return CMDFW_EXIT_OK;
+	return 0;
 }

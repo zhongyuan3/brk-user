@@ -1,8 +1,35 @@
-#include <libcmdfw.h>
+#include <getopt.h>
+#include <err.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/types.h>
+#include <limits.h>
+
+static int parse_long_arg(const char *s, long *out, long min, long max)
+{
+	char *end;
+	long n;
+
+	if (!s || !s[0]) {
+		warnx("invalid number");
+		return -1;
+	}
+
+	n = strtol(s, &end, 10);
+	if (*end != '\0') {
+		warnx("invalid number '%s'", s);
+		return -1;
+	}
+	if (n < min || n > max) {
+		warnx("number out of range: '%s'", s);
+		return -1;
+	}
+
+	*out = n;
+	return 0;
+}
 
 static const char usage[] =
 	"Usage: nl [-b STYLE] [-w WIDTH] [-s SEP] [-v START] [-i INC] [FILE...]\n"
@@ -16,15 +43,16 @@ static const char usage[] =
 	"  -i INC     increment (default 1)\n"
 	"  --help     display this help and exit";
 
-static const struct cmdfw_option opts[] = {
-	{ 'b', 'b', "body-numbering", CMDFW_OPT_REQUIRED_ARG },
-	{ 'w', 'w', "number-width", CMDFW_OPT_REQUIRED_ARG },
-	{ 's', 's', "number-separator", CMDFW_OPT_REQUIRED_ARG },
-	{ 'v', 'v', "starting-line-number", CMDFW_OPT_REQUIRED_ARG },
-	{ 'i', 'i', "line-increment", CMDFW_OPT_REQUIRED_ARG },
-	{ CMDFW_OPT_HELP, 0, "help", CMDFW_OPT_NO_ARG },
-	CMDFW_OPTION_END,
+static const struct option opts[] = {
+	{ "body-numbering", required_argument, NULL, 'b' },
+	{ "number-width", required_argument, NULL, 'w' },
+	{ "number-separator", required_argument, NULL, 's' },
+	{ "starting-line-number", required_argument, NULL, 'v' },
+	{ "line-increment", required_argument, NULL, 'i' },
+	{ "help", no_argument, NULL, 1 },
+	{ NULL, 0, NULL, 0 },
 };
+static const char optstring[] = "+b:w:s:v:i:";
 
 static void unescape(char *s)
 {
@@ -86,7 +114,6 @@ static void process(FILE *fp, char style, int width, const char *sep,
 
 int main(int argc, char *argv[])
 {
-	struct cmdfw_optctx ctx;
 	char style = 't';
 	int width = 6;
 	char sepbuf[64];
@@ -95,54 +122,51 @@ int main(int argc, char *argv[])
 	long increment = 1;
 	int opt;
 
-	cmdfw_init(argc, argv);
-	cmdfw_optctx_init(&ctx, argc, argv);
-
-	while ((opt = cmdfw_optparse(&ctx, opts)) != 0) {
+	while ((opt = getopt_long(argc, argv, optstring, opts, NULL)) != -1) {
 		if (opt == '?' || opt == ':')
-			return CMDFW_EXIT_USAGE;
-		if (opt == CMDFW_OPT_HELP)
-			cmdfw_help_exit(usage);
+			return 2;
+		if (opt == 1)
+			{ puts(usage); exit(0); }
 		if (opt == 'b') {
-			if (!ctx.arg || !ctx.arg[0] ||
-			    !strchr("atn", ctx.arg[0]))
-				cmdfw_usage(usage);
-			style = ctx.arg[0];
+			if (!optarg || !optarg[0] ||
+			    !strchr("atn", optarg[0]))
+				{ fprintf(stderr, "%s\n", usage); exit(2); }
+			style = optarg[0];
 		}
 		if (opt == 'w') {
 			long v;
 
-			if (cmdfw_parse_long(ctx.arg, &v, 1, 256) != 0)
-				cmdfw_usage(usage);
+			if (parse_long_arg(optarg, &v, 1, 256) != 0)
+				{ fprintf(stderr, "%s\n", usage); exit(2); }
 			width = (int)v;
 		}
 		if (opt == 's') {
-			strlcpy(sepbuf, ctx.arg, sizeof(sepbuf));
+			strlcpy(sepbuf, optarg, sizeof(sepbuf));
 			unescape(sepbuf);
 			sep = sepbuf;
 		}
 		if (opt == 'v' &&
-		    cmdfw_parse_long(ctx.arg, &number, 0, 0x7fffffffL) != 0)
-			cmdfw_usage(usage);
-		if (opt == 'i' && cmdfw_parse_long(ctx.arg, &increment, 1,
+		    parse_long_arg(optarg, &number, 0, 0x7fffffffL) != 0)
+			{ fprintf(stderr, "%s\n", usage); exit(2); }
+		if (opt == 'i' && parse_long_arg(optarg, &increment, 1,
 						     0x7fffffffL) != 0)
-			cmdfw_usage(usage);
+			{ fprintf(stderr, "%s\n", usage); exit(2); }
 	}
 
 	if (!sep)
 		sep = "\t";
 
-	if (cmdfw_operand_count(&ctx) == 0) {
+	if ((argc - optind) == 0) {
 		process(stdin, style, width, sep, &number, increment);
-		return CMDFW_EXIT_OK;
+		return 0;
 	}
 
-	for (int i = 0; i < cmdfw_operand_count(&ctx); i++) {
-		const char *path = cmdfw_operand(&ctx, i);
+	for (int i = 0; i < (argc - optind); i++) {
+		const char *path = argv[optind + i];
 		FILE *fp = !strcmp(path, "-") ? stdin : fopen(path, "r");
 
 		if (!fp) {
-			cmdfw_error_errno(path);
+			warn("%s", path);
 			continue;
 		}
 		process(fp, style, width, sep, &number, increment);
@@ -150,5 +174,5 @@ int main(int argc, char *argv[])
 			fclose(fp);
 	}
 
-	return CMDFW_EXIT_OK;
+	return 0;
 }

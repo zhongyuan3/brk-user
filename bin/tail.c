@@ -1,17 +1,46 @@
-#include <libcmdfw.h>
+#include <getopt.h>
+#include <err.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include <fcntl.h>
+#include <sys/types.h>
+#include <limits.h>
+
+static int parse_ulong_arg(const char *s, unsigned long *out,
+			   unsigned long min, unsigned long max)
+{
+	char *end;
+	unsigned long n;
+
+	if (!s || !s[0]) {
+		warnx("invalid number");
+		return -1;
+	}
+
+	n = strtoul(s, &end, 10);
+	if (*end != '\0') {
+		warnx("invalid number '%s'", s);
+		return -1;
+	}
+	if (n < min || n > max) {
+		warnx("number out of range: '%s'", s);
+		return -1;
+	}
+
+	*out = n;
+	return 0;
+}
 
 static const char usage[] = "Usage: tail [-n N] [FILE...]\n"
 			    "Print the last N lines of each FILE (default 10).";
 
-static const struct cmdfw_option opts[] = {
-	{ 'n', 'n', NULL, CMDFW_OPT_REQUIRED_ARG },
-	{ CMDFW_OPT_HELP, 0, "help", CMDFW_OPT_NO_ARG },
-	CMDFW_OPTION_END,
+static const struct option opts[] = {
+	{ "help", no_argument, NULL, 1 },
+	{ NULL, 0, NULL, 0 },
 };
+static const char optstring[] = "+n:";
 
 static int tail_file(FILE *f, unsigned long n)
 {
@@ -24,7 +53,7 @@ static int tail_file(FILE *f, unsigned long n)
 	if (n) {
 		lines = calloc(n, sizeof(*lines));
 		if (!lines)
-			return cmdfw_fail_errno("out of memory");
+			return (warn("%s", "out of memory"), 1);
 	}
 
 	while ((len = getline(&line, &cap, f)) != -1) {
@@ -54,52 +83,48 @@ static int tail_file(FILE *f, unsigned long n)
 			for (unsigned long j = 0; j < n; j++)
 				free(lines[j]);
 			free(lines);
-			return cmdfw_fail_errno("write failed");
+			return (warn("%s", "write failed"), 1);
 		}
 	}
 
 	for (unsigned long i = 0; i < n; i++)
 		free(lines[i]);
 	free(lines);
-	return CMDFW_EXIT_OK;
+	return 0;
 }
 
 int main(int argc, char *argv[])
 {
-	struct cmdfw_optctx ctx;
 	unsigned long n = 10;
 	int opt;
-	int ret = CMDFW_EXIT_OK;
+	int ret = 0;
 
-	cmdfw_init(argc, argv);
-	cmdfw_optctx_init(&ctx, argc, argv);
-
-	while ((opt = cmdfw_optparse(&ctx, opts)) != 0) {
+	while ((opt = getopt_long(argc, argv, optstring, opts, NULL)) != -1) {
 		if (opt == '?' || opt == ':')
-			return CMDFW_EXIT_USAGE;
-		if (opt == CMDFW_OPT_HELP)
-			cmdfw_help_exit(usage);
+			return 2;
+		if (opt == 1)
+			{ puts(usage); exit(0); }
 		if (opt == 'n') {
-			if (cmdfw_parse_ulong(ctx.arg, &n, 0, 1000000) != 0)
-				return CMDFW_EXIT_FAIL;
+			if (parse_ulong_arg(optarg, &n, 0, 1000000) != 0)
+				return 1;
 		}
 	}
 
-	if (cmdfw_operand_count(&ctx) == 0)
+	if ((argc - optind) == 0)
 		return tail_file(stdin, n);
 
-	for (int i = 0; i < cmdfw_operand_count(&ctx); i++) {
-		const char *path = cmdfw_operand(&ctx, i);
+	for (int i = 0; i < (argc - optind); i++) {
+		const char *path = argv[optind + i];
 		FILE *f = fopen(path, "r");
 
 		if (!f) {
-			ret = cmdfw_fail_errno("cannot open");
+			ret = (warn("%s", "cannot open"), 1);
 			continue;
 		}
-		if (cmdfw_operand_count(&ctx) > 1)
+		if ((argc - optind) > 1)
 			printf("==> %s <==\n", path);
-		if (tail_file(f, n) != CMDFW_EXIT_OK)
-			ret = CMDFW_EXIT_FAIL;
+		if (tail_file(f, n) != 0)
+			ret = 1;
 		fclose(f);
 	}
 

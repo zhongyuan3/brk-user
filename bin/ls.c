@@ -1,4 +1,5 @@
-#include <libcmdfw.h>
+#include <getopt.h>
+#include <err.h>
 #include <brk/limits.h>
 #include <dirent.h>
 #include <errno.h>
@@ -15,6 +16,105 @@
 #include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
+#include <limits.h>
+#include <sys/types.h>
+#include <ctype.h>
+
+/*
+ * Return the local timezone offset east of UTC in seconds.
+ *
+ * TZ supports UTC/GMT, ISO-style UTC+08:00, POSIX-style CST-8 and
+ * numeric POSIX offsets such as EST5.  Named zoneinfo files are not
+ * available in the rootfs, so unknown region names fall back to UTC.
+ */
+static int tz_parse_offset(const char **pp)
+{
+	const char *p = *pp;
+	int hh = 0;
+	int mm = 0;
+
+	if (!isdigit((unsigned char)*p))
+		return -1;
+
+	while (isdigit((unsigned char)*p)) {
+		hh = hh * 10 + (*p - '0');
+		if (hh > 23)
+			return -1;
+		p++;
+	}
+
+	if (*p == ':') {
+		p++;
+		if (!isdigit((unsigned char)p[0]) ||
+		    !isdigit((unsigned char)p[1]))
+			return -1;
+		mm = (p[0] - '0') * 10 + (p[1] - '0');
+		if (mm > 59)
+			return -1;
+		p += 2;
+	}
+
+	*pp = p;
+	return hh * 3600 + mm * 60;
+}
+
+static long brk_tz_offset(void)
+{
+	const char *tz = getenv("TZ");
+	const char *p;
+	int sign;
+	int offset;
+
+	if (!tz || !tz[0])
+		return 0;
+
+	if (!strcmp(tz, "UTC") || !strcmp(tz, "GMT") ||
+	    !strcmp(tz, "Etc/UTC") || !strcmp(tz, "Etc/GMT"))
+		return 0;
+
+	/* An explicit leading sign is treated as an ISO-style offset. */
+	p = tz;
+	if (*p == '+' || *p == '-') {
+		sign = *p == '+' ? 1 : -1;
+		p++;
+		offset = tz_parse_offset(&p);
+		return offset < 0 ? 0 : sign * offset;
+	}
+
+	/* UTC+08:00 and GMT-5 are commonly used as ISO-style offsets. */
+	if (!strncmp(p, "UTC", 3) || !strncmp(p, "GMT", 3)) {
+		p += 3;
+		if (!*p)
+			return 0;
+		if (*p != '+' && *p != '-')
+			return 0;
+		sign = *p == '+' ? 1 : -1;
+		p++;
+		offset = tz_parse_offset(&p);
+		return offset < 0 ? 0 : sign * offset;
+	}
+
+	/* POSIX std offset: the numeric offset is positive west of UTC. */
+	while (isalpha((unsigned char)*p))
+		p++;
+	if (p == tz)
+		return 0;
+
+	sign = 1;
+	if (*p == '+') {
+		p++;
+	} else if (*p == '-') {
+		sign = -1;
+		p++;
+	} else if (!isdigit((unsigned char)*p)) {
+		return 0;
+	}
+
+	offset = tz_parse_offset(&p);
+	if (offset < 0)
+		return 0;
+	return -(sign * offset);
+}
 
 struct ls_args {
 	bool long_format;
@@ -298,7 +398,7 @@ static int ls_long(const char *path, char **names, size_t n,
 		groups = calloc(n, sizeof(*groups));
 		times = calloc(n, sizeof(*times));
 		if (!sts || !users || !groups || !times) {
-			cmdfw_fail_errno("calloc failed");
+			warn("%s", "calloc failed");
 			goto out;
 		}
 	}
@@ -306,7 +406,7 @@ static int ls_long(const char *path, char **names, size_t n,
 	for (size_t i = 0; i < n; i++) {
 		strlcpy(sep, names[i], pb_len);
 		if (lstat(path_buf, &sts[i]) != 0) {
-			cmdfw_fail_errno("lstat failed");
+			warn("%s", "lstat failed");
 			goto out;
 		}
 		format_user(sts[i].st_uid, users[i], 32);
@@ -412,7 +512,7 @@ static void print_columns(char **names, size_t n, unsigned term_cols)
 
 	widths = malloc(n * sizeof(*widths));
 	if (!widths) {
-		cmdfw_error_errno("malloc failed");
+		warn("%s", "malloc failed");
 		return;
 	}
 	for (size_t i = 0; i < n; i++)
@@ -481,7 +581,7 @@ static int collect_names(int fd, bool all, char ***out_names, size_t *out_n)
 			void *nb = realloc(buf, new_cap);
 
 			if (!nb) {
-				ret = cmdfw_fail_errno("realloc failed");
+				ret = (warn("%s", "realloc failed"), 1);
 				goto out;
 			}
 			buf = nb;
@@ -489,7 +589,7 @@ static int collect_names(int fd, bool all, char ***out_names, size_t *out_n)
 		}
 		r = posix_getdents(fd, buf + len, cap - len, 0);
 		if (r < 0) {
-			ret = cmdfw_fail_errno("posix_getdents failed");
+			ret = (warn("%s", "posix_getdents failed"), 1);
 			goto out;
 		}
 		if (r == 0)
@@ -513,7 +613,7 @@ static int collect_names(int fd, bool all, char ***out_names, size_t *out_n)
 			char **nn = realloc(names, nc * sizeof(*names));
 
 			if (!nn) {
-				ret = cmdfw_fail_errno("realloc failed");
+				ret = (warn("%s", "realloc failed"), 1);
 				goto out;
 			}
 			names = nn;
@@ -521,7 +621,7 @@ static int collect_names(int fd, bool all, char ***out_names, size_t *out_n)
 		}
 		names[n] = dup_name(nm);
 		if (!names[n]) {
-			ret = cmdfw_fail_errno("malloc failed");
+			ret = (warn("%s", "malloc failed"), 1);
 			goto out;
 		}
 		n++;
@@ -584,12 +684,12 @@ static int ls_one(const char *path, const struct ls_args *args)
 
 	if (args->long_format) {
 		if (lstat(path, &st) != 0)
-			return cmdfw_fail_errno("lstat failed");
+			return (warn("%s", "lstat failed"), 1);
 
 		if (S_ISDIR(st.st_mode)) {
 			fd = open(path, O_RDONLY);
 			if (fd < 0)
-				return cmdfw_fail_errno("open failed");
+				return (warn("%s", "open failed"), 1);
 			ret = ls_dir(fd, path, args);
 			close(fd);
 			return ret;
@@ -608,11 +708,11 @@ static int ls_one(const char *path, const struct ls_args *args)
 
 	fd = open(path, O_RDONLY);
 	if (fd < 0)
-		return cmdfw_fail_errno("open failed");
+		return (warn("%s", "open failed"), 1);
 
 	if (fstat(fd, &st)) {
 		close(fd);
-		return cmdfw_fail_errno("stat failed");
+		return (warn("%s", "stat failed"), 1);
 	}
 
 	if (S_ISDIR(st.st_mode)) {
@@ -626,7 +726,7 @@ static int ls_one(const char *path, const struct ls_args *args)
 
 static void print_help(void)
 {
-	printf("Usage: %s [OPTION]... [FILE]...\n", cmdfw_progname());
+	printf("Usage: ls [OPTION]... [FILE]...\n");
 	printf("List directory contents.\n\n");
 	printf("  -a, --all                  do not ignore entries starting with .\n");
 	printf("  -h, --human-readable       with -l, print sizes in powers of 1024 (e.g. 1K 234M)\n");
@@ -634,27 +734,27 @@ static void print_help(void)
 	printf("      --help                 display this help and exit\n");
 }
 
-static const struct cmdfw_option ls_opts[] = {
-	{ 'a', 'a', "all", CMDFW_OPT_NO_ARG },
-	{ 'l', 'l', NULL, CMDFW_OPT_NO_ARG },
-	{ 'h', 'h', "human-readable", CMDFW_OPT_NO_ARG },
-	{ CMDFW_OPT_HELP, 0, "help", CMDFW_OPT_NO_ARG },
-	CMDFW_OPTION_END,
+static const struct option ls_opts[] = {
+	{ "all", no_argument, NULL, 'a' },
+	{ "human-readable", no_argument, NULL, 'h' },
+	{ "help", no_argument, NULL, 1 },
+	{ NULL, 0, NULL, 0 },
 };
+static const char optstring[] = "+alh";
 
-static int parse_args(struct cmdfw_optctx *ctx, struct ls_args *a)
+static int parse_args(int argc, char **argv, struct ls_args *a)
 {
 	int opt;
 
 	memset(a, 0, sizeof(*a));
-	while ((opt = cmdfw_optparse(ctx, ls_opts)) != 0) {
+	while ((opt = getopt_long(argc, argv, optstring, ls_opts, NULL)) != -1) {
 		switch (opt) {
 		case '?':
 		case ':':
-			return CMDFW_EXIT_USAGE;
-		case CMDFW_OPT_HELP:
+			return 2;
+		case 1:
 			print_help();
-			exit(CMDFW_EXIT_OK);
+			exit(0);
 		case 'a':
 			a->all = true;
 			break;
@@ -667,34 +767,31 @@ static int parse_args(struct cmdfw_optctx *ctx, struct ls_args *a)
 		}
 	}
 
-	if (cmdfw_operand_count(ctx) > 256)
-		return cmdfw_fail("too many paths");
+	if ((argc - optind) > 256)
+		return (warnx("too many paths"), 1);
 
-	return CMDFW_EXIT_OK;
+	return 0;
 }
 
 int main(int argc, char *argv[])
 {
 	struct ls_args opt;
-	struct cmdfw_optctx ctx;
 	int err;
 
-	cmdfw_init(argc, argv);
-	cmdfw_optctx_init(&ctx, argc, argv);
-	err = parse_args(&ctx, &opt);
+	err = parse_args(argc, argv, &opt);
 	if (err)
 		return err;
 
-	if (cmdfw_operand_count(&ctx) == 0)
+	if ((argc - optind) == 0)
 		return ls_one(".", &opt);
 
-	if (cmdfw_operand_count(&ctx) == 1)
-		return ls_one(cmdfw_operand(&ctx, 0), &opt);
+	if ((argc - optind) == 1)
+		return ls_one(argv[optind], &opt);
 
 	bool has_error = false;
 
-	for (int j = 0; j < cmdfw_operand_count(&ctx); j++) {
-		const char *p = cmdfw_operand(&ctx, j);
+	for (int j = 0; j < (argc - optind); j++) {
+		const char *p = argv[optind + j];
 
 		printf("%s:\n", p);
 		err = ls_one(p, &opt);
@@ -702,5 +799,5 @@ int main(int argc, char *argv[])
 			has_error = true;
 	}
 
-	return has_error ? CMDFW_EXIT_USAGE : CMDFW_EXIT_OK;
+	return has_error ? 2 : 0;
 }

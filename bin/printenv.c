@@ -1,4 +1,4 @@
-#include <libcmdfw.h>
+
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -9,18 +9,17 @@ static const char usage[] = "Usage: printenv [NAME]...\n"
 
 int main(int argc, char *argv[])
 {
-	cmdfw_init(argc, argv);
 
 	if (argc > 1 && !strcmp(argv[1], "--help"))
-		cmdfw_help_exit(usage);
+		{ puts(usage); exit(0); }
 
 	if (argc == 1) {
 		for (char **entry = environ; entry && *entry; entry++)
 			puts(*entry);
-		return CMDFW_EXIT_OK;
+		return 0;
 	}
 
-	int status = CMDFW_EXIT_OK;
+	int status = 0;
 
 	for (int i = 1; i < argc; i++) {
 		const char *value = getenv(argv[i]);
@@ -28,7 +27,7 @@ int main(int argc, char *argv[])
 		if (value)
 			puts(value);
 		else
-			status = CMDFW_EXIT_FAIL;
+			status = 1;
 	}
 	return status;
 }

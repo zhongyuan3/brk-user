@@ -1,6 +1,7 @@
 #include <arpa/inet.h>
 #include <errno.h>
-#include <libcmdfw.h>
+#include <getopt.h>
+#include <err.h>
 #include <netdb.h>
 #include <netinet/in.h>
 #include <poll.h>
@@ -10,6 +11,34 @@
 #include <string.h>
 #include <sys/socket.h>
 #include <unistd.h>
+#include <stdint.h>
+#include <sys/types.h>
+#include <limits.h>
+
+static int parse_ulong_arg(const char *s, unsigned long *out,
+			   unsigned long min, unsigned long max)
+{
+	char *end;
+	unsigned long n;
+
+	if (!s || !s[0]) {
+		warnx("invalid number");
+		return -1;
+	}
+
+	n = strtoul(s, &end, 10);
+	if (*end != '\0') {
+		warnx("invalid number '%s'", s);
+		return -1;
+	}
+	if (n < min || n > max) {
+		warnx("number out of range: '%s'", s);
+		return -1;
+	}
+
+	*out = n;
+	return 0;
+}
 
 static const char usage[] =
 	"Usage: nc [-u] [-l] [-p PORT] [HOST] [PORT]\n"
@@ -23,13 +52,13 @@ static const char usage[] =
 	"\n"
 	"UDP mode sends/receives one datagram; the listener echoes it back.";
 
-static const struct cmdfw_option opts[] = {
-	{ 'u', 'u', "udp", CMDFW_OPT_NO_ARG },
-	{ 'l', 'l', "listen", CMDFW_OPT_NO_ARG },
-	{ 'p', 'p', NULL, CMDFW_OPT_REQUIRED_ARG },
-	{ CMDFW_OPT_HELP, 0, "help", CMDFW_OPT_NO_ARG },
-	CMDFW_OPTION_END,
+static const struct option opts[] = {
+	{ "udp", no_argument, NULL, 'u' },
+	{ "listen", no_argument, NULL, 'l' },
+	{ "help", no_argument, NULL, 1 },
+	{ NULL, 0, NULL, 0 },
 };
+static const char optstring[] = "+ulp:";
 
 static int write_all(int fd, const char *buf, size_t len)
 {
@@ -63,7 +92,7 @@ static int tcp_relay(int fd)
 		if (ret < 0) {
 			if (errno == EINTR)
 				continue;
-			return cmdfw_fail_errno("poll failed");
+			return (warn("%s", "poll failed"), 1);
 		}
 
 		if (stdin_open && (fds[0].revents & (POLLIN | POLLHUP))) {
@@ -73,7 +102,7 @@ static int tcp_relay(int fd)
 			if (n < 0) {
 				if (errno == EINTR)
 					continue;
-				return cmdfw_fail_errno("read stdin failed");
+				return (warn("%s", "read stdin failed"), 1);
 			}
 			if (n == 0) {
 				stdin_open = false;
@@ -82,8 +111,7 @@ static int tcp_relay(int fd)
 			} else if (write_all(fd, buf, (size_t)n) != 0) {
 				if (errno == EPIPE || errno == ECONNRESET)
 					break;
-				return cmdfw_fail_errno(
-					"write socket failed");
+				return (warn("write socket failed"), 1);
 			}
 		}
 
@@ -96,16 +124,15 @@ static int tcp_relay(int fd)
 					continue;
 				if (errno == ECONNRESET || errno == EPIPE)
 					break;
-				return cmdfw_fail_errno("recv failed");
+				return (warn("%s", "recv failed"), 1);
 			}
 			if (n == 0)
 				break;
 			if (write_all(STDOUT_FILENO, buf, (size_t)n) != 0)
-				return cmdfw_fail_errno(
-					"write stdout failed");
+				return (warn("write stdout failed"), 1);
 		}
 	}
-	return CMDFW_EXIT_OK;
+	return 0;
 }
 
 static int tcp_client(struct in_addr addr, unsigned int port)
@@ -118,13 +145,13 @@ static int tcp_client(struct in_addr addr, unsigned int port)
 	int fd = socket(AF_INET, SOCK_STREAM, 0);
 
 	if (fd < 0)
-		return cmdfw_fail_errno("socket failed");
+		return (warn("%s", "socket failed"), 1);
 	if (connect(fd, (struct sockaddr *)&sa, sizeof(sa)) != 0) {
 		int err = errno;
 
 		close(fd);
 		errno = err;
-		return cmdfw_fail_errno("connect failed");
+		return (warn("%s", "connect failed"), 1);
 	}
 	int ret = tcp_relay(fd);
 
@@ -143,21 +170,21 @@ static int tcp_server(unsigned int port)
 	int one = 1;
 
 	if (fd < 0)
-		return cmdfw_fail_errno("socket failed");
+		return (warn("%s", "socket failed"), 1);
 	setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
 	if (bind(fd, (struct sockaddr *)&sa, sizeof(sa)) != 0) {
 		int err = errno;
 
 		close(fd);
 		errno = err;
-		return cmdfw_fail_errno("bind failed");
+		return (warn("%s", "bind failed"), 1);
 	}
 	if (listen(fd, 1) != 0) {
 		int err = errno;
 
 		close(fd);
 		errno = err;
-		return cmdfw_fail_errno("listen failed");
+		return (warn("%s", "listen failed"), 1);
 	}
 
 	fprintf(stderr, "nc: listening on port %u\n", port);
@@ -170,7 +197,7 @@ static int tcp_server(unsigned int port)
 
 		close(fd);
 		errno = err;
-		return cmdfw_fail_errno("accept failed");
+		return (warn("%s", "accept failed"), 1);
 	}
 	close(fd);
 
@@ -192,19 +219,19 @@ static int udp_client(struct in_addr addr, unsigned int port)
 	ssize_t n;
 
 	if (fd < 0)
-		return cmdfw_fail_errno("socket failed");
+		return (warn("%s", "socket failed"), 1);
 	if (connect(fd, (struct sockaddr *)&sa, sizeof(sa)) != 0) {
 		int err = errno;
 
 		close(fd);
 		errno = err;
-		return cmdfw_fail_errno("connect failed");
+		return (warn("%s", "connect failed"), 1);
 	}
 
 	n = read(STDIN_FILENO, buf, sizeof(buf));
 	if (n < 0) {
 		close(fd);
-		return cmdfw_fail_errno("read stdin failed");
+		return (warn("%s", "read stdin failed"), 1);
 	}
 	if (n > 0) {
 		if (send(fd, buf, (size_t)n, 0) < 0 && errno != EAGAIN) {
@@ -212,7 +239,7 @@ static int udp_client(struct in_addr addr, unsigned int port)
 
 			close(fd);
 			errno = err;
-			return cmdfw_fail_errno("send failed");
+			return (warn("%s", "send failed"), 1);
 		}
 	}
 
@@ -222,17 +249,17 @@ static int udp_client(struct in_addr addr, unsigned int port)
 	if (ret < 0) {
 		if (errno != EINTR) {
 			close(fd);
-			return cmdfw_fail_errno("poll failed");
+			return (warn("%s", "poll failed"), 1);
 		}
 	} else if (ret > 0 && (pfd.revents & POLLIN)) {
 		n = recv(fd, buf, sizeof(buf), 0);
 		if (n > 0 && write_all(STDOUT_FILENO, buf, (size_t)n) != 0) {
 			close(fd);
-			return CMDFW_EXIT_FAIL;
+			return 1;
 		}
 	}
 	close(fd);
-	return CMDFW_EXIT_OK;
+	return 0;
 }
 
 static int udp_server(unsigned int port)
@@ -248,13 +275,13 @@ static int udp_server(unsigned int port)
 	int fd = socket(AF_INET, SOCK_DGRAM, 0);
 
 	if (fd < 0)
-		return cmdfw_fail_errno("socket failed");
+		return (warn("%s", "socket failed"), 1);
 	if (bind(fd, (struct sockaddr *)&sa, sizeof(sa)) != 0) {
 		int err = errno;
 
 		close(fd);
 		errno = err;
-		return cmdfw_fail_errno("bind failed");
+		return (warn("%s", "bind failed"), 1);
 	}
 
 	fprintf(stderr, "nc: listening on udp port %u\n", port);
@@ -268,63 +295,59 @@ static int udp_server(unsigned int port)
 
 		close(fd);
 		errno = err;
-		return cmdfw_fail_errno("recvfrom failed");
+		return (warn("%s", "recvfrom failed"), 1);
 	}
 	if (write_all(STDOUT_FILENO, buf, (size_t)n) != 0) {
 		close(fd);
-		return CMDFW_EXIT_FAIL;
+		return 1;
 	}
 	sendto(fd, buf, (size_t)n, 0, (struct sockaddr *)&peer, peerlen);
 	close(fd);
-	return CMDFW_EXIT_OK;
+	return 0;
 }
 
 int main(int argc, char *argv[])
 {
-	struct cmdfw_optctx ctx;
 	bool udp = false;
 	bool listen_mode = false;
 	unsigned long local_port = 0;
 	int opt;
 
-	cmdfw_init(argc, argv);
-	cmdfw_optctx_init(&ctx, argc, argv);
-
-	while ((opt = cmdfw_optparse(&ctx, opts)) != 0) {
+	while ((opt = getopt_long(argc, argv, optstring, opts, NULL)) != -1) {
 		if (opt == '?' || opt == ':')
-			return CMDFW_EXIT_USAGE;
-		if (opt == CMDFW_OPT_HELP)
-			cmdfw_help_exit(usage);
+			return 2;
+		if (opt == 1)
+			{ puts(usage); exit(0); }
 		if (opt == 'u')
 			udp = true;
 		if (opt == 'l')
 			listen_mode = true;
 		if (opt == 'p') {
-			if (cmdfw_parse_ulong(ctx.arg, &local_port, 0,
+			if (parse_ulong_arg(optarg, &local_port, 0,
 						65535) != 0)
-				return CMDFW_EXIT_FAIL;
+				return 1;
 		}
 	}
 
 	if (listen_mode) {
 		if (!local_port) {
-			if (cmdfw_operand_count(&ctx) != 1)
-				cmdfw_usage(usage);
-			if (cmdfw_parse_ulong(cmdfw_operand(&ctx, 0),
+			if ((argc - optind) != 1)
+				{ fprintf(stderr, "%s\n", usage); exit(2); }
+			if (parse_ulong_arg(argv[optind],
 						&local_port, 1, 65535) != 0)
-				return CMDFW_EXIT_FAIL;
+				return 1;
 		}
 		if (udp)
 			return udp_server((unsigned int)local_port);
 		return tcp_server((unsigned int)local_port);
 	}
 
-	if (cmdfw_operand_count(&ctx) != 2)
-		cmdfw_usage(usage);
+	if ((argc - optind) != 2)
+		{ fprintf(stderr, "%s\n", usage); exit(2); }
 
 	struct in_addr addr;
 	unsigned long port;
-	const char *host = cmdfw_operand(&ctx, 0);
+	const char *host = argv[optind];
 
 	if (!strcmp(host, "localhost")) {
 		addr.s_addr = INADDR_LOOPBACK;
@@ -332,11 +355,11 @@ int main(int argc, char *argv[])
 		struct hostent *he = gethostbyname(host);
 
 		if (!he)
-			return cmdfw_fail("cannot resolve '%s'", host);
+			return (warnx("cannot resolve '%s'", host), 1);
 		memcpy(&addr.s_addr, he->h_addr, 4);
 	}
-	if (cmdfw_parse_ulong(cmdfw_operand(&ctx, 1), &port, 1, 65535) != 0)
-		return CMDFW_EXIT_FAIL;
+	if (parse_ulong_arg(argv[optind + 1], &port, 1, 65535) != 0)
+		return 1;
 
 	if (udp)
 		return udp_client(addr, (unsigned int)port);

@@ -1,9 +1,11 @@
-#include <libcmdfw.h>
+#include <getopt.h>
+#include <err.h>
 #include <errno.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/types.h>
 
 static const char help[] =
 	"Usage: cut (-f LIST | -c LIST) [-d DELIM] [-s] [FILE...]\n"
@@ -200,7 +202,6 @@ static int cut_file(FILE *f, const struct ranges *field_ranges,
 
 int main(int argc, char *argv[])
 {
-	struct cmdfw_optctx ctx;
 	struct ranges field_ranges = { 0 };
 	struct ranges char_ranges = { 0 };
 	const char *field_list = NULL;
@@ -211,33 +212,27 @@ int main(int argc, char *argv[])
 	bool have_chars = false;
 	char delim = '\t';
 	int opt;
-	int ret = CMDFW_EXIT_OK;
+	int ret = 0;
 
-	cmdfw_init(argc, argv);
-	cmdfw_optctx_init(&ctx, argc, argv);
-
-	static const struct cmdfw_option opts[] = {
-		{ 'd', 'd', NULL, CMDFW_OPT_REQUIRED_ARG },
-		{ 'f', 'f', NULL, CMDFW_OPT_REQUIRED_ARG },
-		{ 'c', 'c', NULL, CMDFW_OPT_REQUIRED_ARG },
-		{ 's', 's', NULL, CMDFW_OPT_NO_ARG },
-		{ CMDFW_OPT_HELP, 0, "help", CMDFW_OPT_NO_ARG },
-		CMDFW_OPTION_END,
+	static const struct option opts[] = {
+		{ "help", no_argument, NULL, 1 },
+		{ NULL, 0, NULL, 0 },
 	};
+	static const char optstring[] = "+d:f:c:s";
 
-	while ((opt = cmdfw_optparse(&ctx, opts)) != 0) {
+	while ((opt = getopt_long(argc, argv, optstring, opts, NULL)) != -1) {
 		if (opt == '?' || opt == ':')
-			return CMDFW_EXIT_USAGE;
-		if (opt == CMDFW_OPT_HELP)
-			cmdfw_help_exit(help);
+			return 2;
+		if (opt == 1)
+			{ puts(help); exit(0); }
 		if (opt == 'd')
-			delim_arg = ctx.arg;
+			delim_arg = optarg;
 		if (opt == 'f') {
-			field_list = ctx.arg;
+			field_list = optarg;
 			have_fields = true;
 		}
 		if (opt == 'c') {
-			char_list = ctx.arg;
+			char_list = optarg;
 			have_chars = true;
 		}
 		if (opt == 's')
@@ -245,34 +240,34 @@ int main(int argc, char *argv[])
 	}
 
 	if (have_fields == have_chars)
-		cmdfw_usage(help);
+		{ fprintf(stderr, "%s\n", help); exit(2); }
 
 	if (delim_arg && parse_delim(delim_arg, &delim) != 0)
-		return cmdfw_fail("invalid delimiter");
+		return (warnx("invalid delimiter"), 1);
 
 	if (have_fields && parse_list(field_list, &field_ranges) != 0)
-		return cmdfw_fail("invalid field list");
+		return (warnx("invalid field list"), 1);
 	if (have_chars && parse_list(char_list, &char_ranges) != 0)
-		return cmdfw_fail("invalid character list");
+		return (warnx("invalid character list"), 1);
 
-	if (cmdfw_operand_count(&ctx) == 0) {
+	if ((argc - optind) == 0) {
 		if (cut_file(stdin, have_fields ? &field_ranges : NULL,
 			     have_chars ? &char_ranges : NULL, delim,
 			     suppress) != 0)
-			ret = cmdfw_fail_errno("read");
+			ret = (warn("%s", "read"), 1);
 	} else {
-		for (int i = 0; i < cmdfw_operand_count(&ctx); i++) {
-			const char *path = cmdfw_operand(&ctx, i);
+		for (int i = 0; i < (argc - optind); i++) {
+			const char *path = argv[optind + i];
 			FILE *f = !strcmp(path, "-") ? stdin : fopen(path, "r");
 
 			if (!f) {
-				ret = cmdfw_fail_errno(path);
+				ret = (warn("%s", path), 1);
 				continue;
 			}
 			if (cut_file(f, have_fields ? &field_ranges : NULL,
 				     have_chars ? &char_ranges : NULL, delim,
 				     suppress) != 0)
-				ret = cmdfw_fail_errno(path);
+				ret = (warn("%s", path), 1);
 			if (f != stdin)
 				fclose(f);
 		}

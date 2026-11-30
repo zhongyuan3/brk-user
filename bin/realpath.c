@@ -1,10 +1,13 @@
-#include <libcmdfw.h>
+#include <err.h>
 #include <brk/limits.h>
 #include <errno.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#include <limits.h>
+#include <stdlib.h>
+#include <sys/types.h>
 
 static const char help[] = "Usage: realpath PATH...\n"
 			   "Print the canonical absolute path for each PATH.";
@@ -157,21 +160,19 @@ static int resolve_path(const char *path, char *out, size_t cap)
 
 int main(int argc, char *argv[])
 {
-	int ret = CMDFW_EXIT_OK;
-
-	cmdfw_init(argc, argv);
+	int ret = 0;
 
 	if (argc > 1 && !strcmp(argv[1], "--help"))
-		cmdfw_help_exit(help);
+		{ puts(help); exit(0); }
 	if (argc < 2)
-		cmdfw_usage(help);
+		{ fprintf(stderr, "%s\n", help); exit(2); }
 
 	for (int i = 1; i < argc; i++) {
 		char out[PATH_MAX];
 
 		if (resolve_path(argv[i], out, sizeof(out)) != 0) {
-			cmdfw_error("%s: %s", argv[i], strerror(errno));
-			ret = CMDFW_EXIT_FAIL;
+			warnx("%s: %s", argv[i], strerror(errno));
+			ret = 1;
 			continue;
 		}
 		puts(out);

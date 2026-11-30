@@ -1,4 +1,4 @@
-#include <libcmdfw.h>
+#include <err.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <stdbool.h>
@@ -6,6 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include <sys/types.h>
 
 static const char usage[] =
 	"Usage: dd [if=FILE] [of=FILE] [bs=N] [count=N] [skip=N] [seek=N]\n"
@@ -131,12 +132,10 @@ int main(int argc, char *argv[])
 	unsigned char *buf = NULL;
 	unsigned long long in_records = 0;
 	unsigned long long out_records = 0;
-	int ret = CMDFW_EXIT_FAIL;
-
-	cmdfw_init(argc, argv);
+	int ret = 1;
 
 	if (argc > 1 && !strcmp(argv[1], "--help"))
-		cmdfw_help_exit(usage);
+		{ puts(usage); exit(0); }
 
 	for (int i = 1; i < argc; i++) {
 		const char *arg = argv[i];
@@ -149,32 +148,32 @@ int main(int argc, char *argv[])
 			unsigned long long n;
 
 			if (parse_number(arg + 3, &n) != 0 || !n)
-				cmdfw_usage(usage);
+				{ fprintf(stderr, "%s\n", usage); exit(2); }
 			o.block_size = (size_t)n;
 		} else if (!strncmp(arg, "count=", 6)) {
 			if (parse_number(arg + 6, &o.count) != 0)
-				cmdfw_usage(usage);
+				{ fprintf(stderr, "%s\n", usage); exit(2); }
 			o.count_set = true;
 		} else if (!strncmp(arg, "skip=", 5)) {
 			if (parse_number(arg + 5, &o.skip) != 0)
-				cmdfw_usage(usage);
+				{ fprintf(stderr, "%s\n", usage); exit(2); }
 		} else if (!strncmp(arg, "seek=", 5)) {
 			if (parse_number(arg + 5, &o.seek) != 0)
-				cmdfw_usage(usage);
+				{ fprintf(stderr, "%s\n", usage); exit(2); }
 		} else if (!strncmp(arg, "conv=", 5)) {
 			if (parse_conv(arg + 5, &o) != 0)
-				cmdfw_usage(usage);
+				{ fprintf(stderr, "%s\n", usage); exit(2); }
 		} else if (!strcmp(arg, "status=none")) {
 			o.status = false;
 		} else {
-			cmdfw_usage(usage);
+			{ fprintf(stderr, "%s\n", usage); exit(2); }
 		}
 	}
 
 	if (o.input) {
 		in_fd = open(o.input, O_RDONLY);
 		if (in_fd < 0)
-			return cmdfw_fail("%s: %s", o.input, strerror(errno));
+			return (warnx("%s: %s", o.input, strerror(errno)), 1);
 	}
 	if (o.output) {
 		int flags = O_WRONLY | O_CREAT;
@@ -183,7 +182,7 @@ int main(int argc, char *argv[])
 			flags |= O_TRUNC;
 		out_fd = open(o.output, flags, 0666);
 		if (out_fd < 0) {
-			cmdfw_error("%s: %s", o.output, strerror(errno));
+			warnx("%s: %s", o.output, strerror(errno));
 			goto out;
 		}
 	}
@@ -204,12 +203,12 @@ int main(int argc, char *argv[])
 				if (r < 0) {
 					if (errno == EINTR)
 						continue;
-					cmdfw_error("%s: %s", o.input,
+					warnx("%s: %s", o.input,
 						      strerror(errno));
 					goto out;
 				}
 				if (r == 0) {
-					cmdfw_error("%s: unexpected EOF",
+					warnx("%s: unexpected EOF",
 						      o.input);
 					goto out;
 				}
@@ -221,7 +220,7 @@ int main(int argc, char *argv[])
 	if (o.seek) {
 		if (lseek(out_fd, (off_t)(o.seek * o.block_size), SEEK_SET) <
 		    0) {
-			cmdfw_error("%s: %s", o.output ? o.output : "stdout",
+			warnx("%s: %s", o.output ? o.output : "stdout",
 				      strerror(errno));
 			goto out;
 		}
@@ -229,7 +228,7 @@ int main(int argc, char *argv[])
 
 	buf = malloc(o.block_size);
 	if (!buf) {
-		cmdfw_error("out of memory");
+		warnx("out of memory");
 		goto out;
 	}
 
@@ -246,7 +245,7 @@ int main(int argc, char *argv[])
 			if (n < 0) {
 				if (errno == EINTR)
 					continue;
-				cmdfw_error("%s: %s",
+				warnx("%s: %s",
 					      o.input ? o.input : "stdin",
 					      strerror(errno));
 				goto out;
@@ -267,7 +266,7 @@ int main(int argc, char *argv[])
 		}
 
 		if (write_all(out_fd, buf, wr) != 0) {
-			cmdfw_error("%s: %s", o.output ? o.output : "stdout",
+			warnx("%s: %s", o.output ? o.output : "stdout",
 				      strerror(errno));
 			goto out;
 		}
@@ -278,7 +277,7 @@ int main(int argc, char *argv[])
 			break;
 	}
 
-	ret = CMDFW_EXIT_OK;
+	ret = 0;
 
 out:
 	if (buf)

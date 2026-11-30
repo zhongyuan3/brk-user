@@ -1,19 +1,22 @@
-#include <libcmdfw.h>
+#include <getopt.h>
+#include <err.h>
 #include <errno.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include <sys/types.h>
 
 static const char usage[] = "Usage: uudecode [-o OUTFILE] [FILE]\n"
 			    "Decode a uuencoded file.";
 
-static const struct cmdfw_option opts[] = {
-	{ 'o', 'o', "output", CMDFW_OPT_REQUIRED_ARG },
-	{ CMDFW_OPT_HELP, 0, "help", CMDFW_OPT_NO_ARG },
-	CMDFW_OPTION_END,
+static const struct option opts[] = {
+	{ "output", required_argument, NULL, 'o' },
+	{ "help", no_argument, NULL, 1 },
+	{ NULL, 0, NULL, 0 },
 };
+static const char optstring[] = "+o:";
 
 static int decode_char(int c)
 {
@@ -26,31 +29,27 @@ static int decode_char(int c)
 
 int main(int argc, char *argv[])
 {
-	struct cmdfw_optctx ctx;
 	const char *outname = NULL;
 	const char *inname = NULL;
 	int opt;
 
-	cmdfw_init(argc, argv);
-	cmdfw_optctx_init(&ctx, argc, argv);
-
-	while ((opt = cmdfw_optparse(&ctx, opts)) != 0) {
+	while ((opt = getopt_long(argc, argv, optstring, opts, NULL)) != -1) {
 		if (opt == '?' || opt == ':')
-			return CMDFW_EXIT_USAGE;
-		if (opt == CMDFW_OPT_HELP)
-			cmdfw_help_exit(usage);
+			return 2;
+		if (opt == 1)
+			{ puts(usage); exit(0); }
 		if (opt == 'o')
-			outname = ctx.arg;
+			outname = optarg;
 	}
 
-	if (cmdfw_operand_count(&ctx) > 1)
-		cmdfw_usage(usage);
-	if (cmdfw_operand_count(&ctx) == 1)
-		inname = cmdfw_operand(&ctx, 0);
+	if ((argc - optind) > 1)
+		{ fprintf(stderr, "%s\n", usage); exit(2); }
+	if ((argc - optind) == 1)
+		inname = argv[optind];
 
 	FILE *in = !inname || !strcmp(inname, "-") ? stdin : fopen(inname, "r");
 	if (!in)
-		return cmdfw_fail_errno(inname);
+		return (warn("%s", inname), 1);
 
 	char *line = NULL;
 	size_t cap = 0;
@@ -58,7 +57,7 @@ int main(int argc, char *argv[])
 	char name[512];
 	bool found = false;
 	FILE *out = NULL;
-	int ret = CMDFW_EXIT_OK;
+	int ret = 0;
 
 	while ((n = getline(&line, &cap, in)) >= 0) {
 		if (!strncmp(line, "begin ", 6)) {
@@ -66,7 +65,7 @@ int main(int argc, char *argv[])
 			char *sp = strchr(p, ' ');
 
 			if (!sp) {
-				ret = cmdfw_fail("invalid uuencode header");
+				ret = (warnx("invalid uuencode header"), 1);
 				goto out;
 			}
 			*sp = '\0';
@@ -77,7 +76,7 @@ int main(int argc, char *argv[])
 			       (p[len - 1] == '\n' || p[len - 1] == '\r'))
 				p[--len] = '\0';
 			if (!len || len >= sizeof(name)) {
-				ret = cmdfw_fail("invalid uuencode header");
+				ret = (warnx("invalid uuencode header"), 1);
 				goto out;
 			}
 			strcpy(name, p);
@@ -87,7 +86,7 @@ int main(int argc, char *argv[])
 	}
 
 	if (!found) {
-		ret = cmdfw_fail("no begin line");
+		ret = (warnx("no begin line"), 1);
 		goto out;
 	}
 
@@ -95,7 +94,7 @@ int main(int argc, char *argv[])
 		outname = name;
 	out = fopen(outname, "w");
 	if (!out) {
-		ret = cmdfw_fail_errno(outname);
+		ret = (warn("%s", outname), 1);
 		goto out;
 	}
 
@@ -107,7 +106,7 @@ int main(int argc, char *argv[])
 
 		int len = decode_char((unsigned char)line[0]);
 		if (len < 0) {
-			ret = cmdfw_fail("invalid uuencode line");
+			ret = (warnx("invalid uuencode line"), 1);
 			goto out;
 		}
 		unsigned char outbuf[45];
@@ -124,7 +123,7 @@ int main(int argc, char *argv[])
 				decode_char((unsigned char)line[4 + i / 3 * 4]);
 
 			if (c1 < 0 || c2 < 0 || c3 < 0 || c4 < 0) {
-				ret = cmdfw_fail("invalid uuencode data");
+				ret = (warnx("invalid uuencode data"), 1);
 				goto out;
 			}
 			unsigned int v = ((unsigned int)c1 << 18) |
@@ -140,7 +139,7 @@ int main(int argc, char *argv[])
 				outbuf[oi++] = (unsigned char)v;
 		}
 		if (fwrite(outbuf, 1, (size_t)oi, out) != (size_t)oi) {
-			ret = cmdfw_fail_errno(outname);
+			ret = (warn("%s", outname), 1);
 			goto out;
 		}
 	}

@@ -40,8 +40,9 @@ lists targets.
 - `bin/` is reserved for simple single-file commands. Complex multi-file
   programs live under `usr/bin/`; the rootfs adds conventional command
   names as symlinks (for example `/bin/cc` and `/bin/sh`).
-- `usr/lib/libc` becomes `libc.a` (math included); `usr/lib/libcmdfw`
-  becomes `libcmdfw.a`. Programs link `libcmdfw.a` before `libc.a`.
+- The C library is musl from `vendor/musl-1.2.6`, supplied by `musl-gcc`.
+  Commands use `getopt_long()`; helpers used by one command stay private
+  static functions in that command's source.
 - `usr/lib/libbrkcc` is the compiler core, built into a build-only
   `libbrkcc.a`; `usr/include/libbrkcc.h` is its public header. Public
   identifiers use `brkcc_` / `BRKCC_` prefixes.

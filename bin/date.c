@@ -1,9 +1,108 @@
-#include <libcmdfw.h>
+#include <err.h>
+#include <getopt.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/time.h>
 #include <time.h>
+#include <stdlib.h>
+#include <ctype.h>
+
+/*
+ * Return the local timezone offset east of UTC in seconds.
+ *
+ * TZ supports UTC/GMT, ISO-style UTC+08:00, POSIX-style CST-8 and
+ * numeric POSIX offsets such as EST5.  Named zoneinfo files are not
+ * available in the rootfs, so unknown region names fall back to UTC.
+ */
+static int tz_parse_offset(const char **pp)
+{
+	const char *p = *pp;
+	int hh = 0;
+	int mm = 0;
+
+	if (!isdigit((unsigned char)*p))
+		return -1;
+
+	while (isdigit((unsigned char)*p)) {
+		hh = hh * 10 + (*p - '0');
+		if (hh > 23)
+			return -1;
+		p++;
+	}
+
+	if (*p == ':') {
+		p++;
+		if (!isdigit((unsigned char)p[0]) ||
+		    !isdigit((unsigned char)p[1]))
+			return -1;
+		mm = (p[0] - '0') * 10 + (p[1] - '0');
+		if (mm > 59)
+			return -1;
+		p += 2;
+	}
+
+	*pp = p;
+	return hh * 3600 + mm * 60;
+}
+
+static long brk_tz_offset(void)
+{
+	const char *tz = getenv("TZ");
+	const char *p;
+	int sign;
+	int offset;
+
+	if (!tz || !tz[0])
+		return 0;
+
+	if (!strcmp(tz, "UTC") || !strcmp(tz, "GMT") ||
+	    !strcmp(tz, "Etc/UTC") || !strcmp(tz, "Etc/GMT"))
+		return 0;
+
+	/* An explicit leading sign is treated as an ISO-style offset. */
+	p = tz;
+	if (*p == '+' || *p == '-') {
+		sign = *p == '+' ? 1 : -1;
+		p++;
+		offset = tz_parse_offset(&p);
+		return offset < 0 ? 0 : sign * offset;
+	}
+
+	/* UTC+08:00 and GMT-5 are commonly used as ISO-style offsets. */
+	if (!strncmp(p, "UTC", 3) || !strncmp(p, "GMT", 3)) {
+		p += 3;
+		if (!*p)
+			return 0;
+		if (*p != '+' && *p != '-')
+			return 0;
+		sign = *p == '+' ? 1 : -1;
+		p++;
+		offset = tz_parse_offset(&p);
+		return offset < 0 ? 0 : sign * offset;
+	}
+
+	/* POSIX std offset: the numeric offset is positive west of UTC. */
+	while (isalpha((unsigned char)*p))
+		p++;
+	if (p == tz)
+		return 0;
+
+	sign = 1;
+	if (*p == '+') {
+		p++;
+	} else if (*p == '-') {
+		sign = -1;
+		p++;
+	} else if (!isdigit((unsigned char)*p)) {
+		return 0;
+	}
+
+	offset = tz_parse_offset(&p);
+	if (offset < 0)
+		return 0;
+	return -(sign * offset);
+}
 
 static const char usage[] =
 	"Usage: date [-u] [+FORMAT]\n"
@@ -35,36 +134,44 @@ static void civil_from_days(long z, int *year, unsigned int *month,
 
 int main(int argc, char *argv[])
 {
+	static const struct option opts[] = {
+		{ "help", no_argument, NULL, 1 },
+		{ NULL, 0, NULL, 0 },
+	};
 	struct timeval tv;
 	bool epoch = false;
 	bool utc = false;
-	int arg = 1;
+	int opt;
 
-	cmdfw_init(argc, argv);
-
-	if (arg < argc && !strcmp(argv[arg], "--help"))
-		cmdfw_help_exit(usage);
-	if (arg < argc && !strcmp(argv[arg], "-u")) {
+	while ((opt = getopt_long(argc, argv, "+u", opts, NULL)) != -1) {
+		if (opt == '?')
+			return 2;
+		if (opt == 1)
+			{ puts(usage); exit(0); }
 		utc = true;
-		arg++;
 	}
-	if (arg < argc && argv[arg][0] == '+') {
-		if (!strcmp(argv[arg], "+%s"))
+
+	if (argc - optind > 1)
+		{ fprintf(stderr, "%s\n", usage); exit(2); }
+
+	if (optind < argc) {
+		if (argv[optind][0] != '+') {
+			{ fprintf(stderr, "%s\n", usage); exit(2); }
+		}
+		if (!strcmp(argv[optind], "+%s"))
 			epoch = true;
 		else {
-			cmdfw_error("unsupported format '%s'", argv[arg]);
-			return CMDFW_EXIT_FAIL;
+			warnx("unsupported format '%s'", argv[optind]);
+			return 1;
 		}
-	} else if (arg < argc) {
-		cmdfw_usage(usage);
 	}
 
 	if (gettimeofday(&tv, NULL) != 0)
-		return cmdfw_fail_errno("gettimeofday failed");
+		return (warn("%s", "gettimeofday failed"), 1);
 
 	if (epoch) {
 		printf("%ld\n", tv.tv_sec);
-		return CMDFW_EXIT_OK;
+		return 0;
 	}
 
 	long offset = utc ? 0 : brk_tz_offset();
@@ -92,5 +199,5 @@ int main(int argc, char *argv[])
 		       abs / 3600, (abs % 3600) / 60);
 	}
 
-	return CMDFW_EXIT_OK;
+	return 0;
 }

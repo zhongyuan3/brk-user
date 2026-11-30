@@ -1,4 +1,4 @@
-#include <libcmdfw.h>
+#include <getopt.h>
 #include <brk/limits.h>
 #include <errno.h>
 #include <stdbool.h>
@@ -7,6 +7,7 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#include <limits.h>
 
 #define DEFAULT_PATH "/bin:/sbin:/usr/bin:/usr/sbin"
 
@@ -17,11 +18,12 @@ static const char usage[] = "Usage: which [-a] COMMAND...\n"
 			    "  -a, --all  print all matches\n"
 			    "  --help     display this help and exit";
 
-static const struct cmdfw_option opts[] = {
-	{ 'a', 'a', "all", CMDFW_OPT_NO_ARG },
-	{ CMDFW_OPT_HELP, 0, "help", CMDFW_OPT_NO_ARG },
-	CMDFW_OPTION_END,
+static const struct option opts[] = {
+	{ "all", no_argument, NULL, 'a' },
+	{ "help", no_argument, NULL, 1 },
+	{ NULL, 0, NULL, 0 },
 };
+static const char optstring[] = "+a";
 
 static int is_executable(const char *path)
 {
@@ -100,36 +102,32 @@ static int search_path(const char *name, int all)
 
 int main(int argc, char *argv[])
 {
-	struct cmdfw_optctx ctx;
 	int all = 0;
 	int opt;
-	int ret = CMDFW_EXIT_OK;
+	int ret = 0;
 
-	cmdfw_init(argc, argv);
-	cmdfw_optctx_init(&ctx, argc, argv);
-
-	while ((opt = cmdfw_optparse(&ctx, opts)) != 0) {
+	while ((opt = getopt_long(argc, argv, optstring, opts, NULL)) != -1) {
 		if (opt == '?' || opt == ':')
-			return CMDFW_EXIT_USAGE;
-		if (opt == CMDFW_OPT_HELP)
-			cmdfw_help_exit(usage);
+			return 2;
+		if (opt == 1)
+			{ puts(usage); exit(0); }
 		if (opt == 'a')
 			all = 1;
 	}
 
-	if (cmdfw_operand_count(&ctx) == 0)
-		cmdfw_usage(usage);
+	if ((argc - optind) == 0)
+		{ fprintf(stderr, "%s\n", usage); exit(2); }
 
-	for (int i = 0; i < cmdfw_operand_count(&ctx); i++) {
-		const char *name = cmdfw_operand(&ctx, i);
+	for (int i = 0; i < (argc - optind); i++) {
+		const char *name = argv[optind + i];
 
 		if (strchr(name, '/')) {
 			if (is_executable(name))
 				puts(name);
 			else
-				ret = CMDFW_EXIT_FAIL;
+				ret = 1;
 		} else if (!search_path(name, all)) {
-			ret = CMDFW_EXIT_FAIL;
+			ret = 1;
 		}
 	}
 

@@ -1,8 +1,10 @@
-#include <libcmdfw.h>
+#include <getopt.h>
+#include <err.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/types.h>
 
 static const char usage[] =
 	"Usage: paste [-s] [-d LIST] [FILE...]\n"
@@ -13,12 +15,13 @@ static const char usage[] =
 	"  -d LIST  use characters from LIST as delimiters (default TAB)\n"
 	"  --help   display this help and exit";
 
-static const struct cmdfw_option opts[] = {
-	{ 's', 's', "serial", CMDFW_OPT_NO_ARG },
-	{ 'd', 'd', "delimiters", CMDFW_OPT_REQUIRED_ARG },
-	{ CMDFW_OPT_HELP, 0, "help", CMDFW_OPT_NO_ARG },
-	CMDFW_OPTION_END,
+static const struct option opts[] = {
+	{ "serial", no_argument, NULL, 's' },
+	{ "delimiters", required_argument, NULL, 'd' },
+	{ "help", no_argument, NULL, 1 },
+	{ NULL, 0, NULL, 0 },
 };
+static const char optstring[] = "+sd:";
 
 static char *unescape_delims(const char *s)
 {
@@ -81,43 +84,39 @@ static void emit_delim(const char *delims, size_t *di)
 
 int main(int argc, char *argv[])
 {
-	struct cmdfw_optctx ctx;
 	bool serial = false;
 	char *delims = NULL;
 	int opt;
-	int ret = CMDFW_EXIT_OK;
+	int ret = 0;
 
-	cmdfw_init(argc, argv);
-	cmdfw_optctx_init(&ctx, argc, argv);
-
-	while ((opt = cmdfw_optparse(&ctx, opts)) != 0) {
+	while ((opt = getopt_long(argc, argv, optstring, opts, NULL)) != -1) {
 		if (opt == '?' || opt == ':')
-			return CMDFW_EXIT_USAGE;
-		if (opt == CMDFW_OPT_HELP)
-			cmdfw_help_exit(usage);
+			return 2;
+		if (opt == 1)
+			{ puts(usage); exit(0); }
 		if (opt == 's')
 			serial = true;
 		if (opt == 'd') {
 			free(delims);
-			delims = unescape_delims(ctx.arg);
+			delims = unescape_delims(optarg);
 			if (!delims)
-				return CMDFW_EXIT_FAIL;
+				return 1;
 		}
 	}
 
 	if (!delims) {
 		delims = strdup("\t");
 		if (!delims)
-			return CMDFW_EXIT_FAIL;
+			return 1;
 	}
 	if (!delims[0]) {
 		free(delims);
 		delims = strdup("\t");
 		if (!delims)
-			return CMDFW_EXIT_FAIL;
+			return 1;
 	}
 
-	int nfiles = cmdfw_operand_count(&ctx);
+	int nfiles = (argc - optind);
 
 	if (nfiles == 0) {
 		/* Treat stdin as the only input. */
@@ -132,22 +131,22 @@ int main(int argc, char *argv[])
 	bool *eof = calloc((size_t)nfiles, sizeof(*eof));
 
 	if (!files || !lines || !caps || !eof) {
-		ret = CMDFW_EXIT_FAIL;
+		ret = 1;
 		goto out;
 	}
 
 	for (int i = 0; i < nfiles; i++) {
-		const char *path = nfiles == 1 && cmdfw_operand_count(&ctx) ==
+		const char *path = nfiles == 1 && (argc - optind) ==
 							   0 ?
 					   "-" :
-					   cmdfw_operand(&ctx, i);
+					   argv[optind + i];
 
 		if (!strcmp(path, "-")) {
 			files[i] = stdin;
 		} else {
 			files[i] = fopen(path, "r");
 			if (!files[i]) {
-				ret = cmdfw_fail_errno(path);
+				ret = (warn("%s", path), 1);
 				goto out;
 			}
 		}

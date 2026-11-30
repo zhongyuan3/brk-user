@@ -1,22 +1,50 @@
-#include <libcmdfw.h>
+#include <getopt.h>
+#include <err.h>
 #include <errno.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/types.h>
+#include <limits.h>
+
+static int parse_long_arg(const char *s, long *out, long min, long max)
+{
+	char *end;
+	long n;
+
+	if (!s || !s[0]) {
+		warnx("invalid number");
+		return -1;
+	}
+
+	n = strtol(s, &end, 10);
+	if (*end != '\0') {
+		warnx("invalid number '%s'", s);
+		return -1;
+	}
+	if (n < min || n > max) {
+		warnx("number out of range: '%s'", s);
+		return -1;
+	}
+
+	*out = n;
+	return 0;
+}
 
 static const char usage[] =
 	"Usage: csplit [-s] [-f PREFIX] [-n DIGITS] FILE PATTERN...\n"
 	"Split FILE at line numbers or /literal/ patterns.";
 
-static const struct cmdfw_option opts[] = {
-	{ 's', 's', "silent", CMDFW_OPT_NO_ARG },
-	{ 'f', 'f', "prefix", CMDFW_OPT_REQUIRED_ARG },
-	{ 'n', 'n', "digits", CMDFW_OPT_REQUIRED_ARG },
-	{ 'k', 'k', "keep-files", CMDFW_OPT_NO_ARG },
-	{ CMDFW_OPT_HELP, 0, "help", CMDFW_OPT_NO_ARG },
-	CMDFW_OPTION_END,
+static const struct option opts[] = {
+	{ "silent", no_argument, NULL, 's' },
+	{ "prefix", required_argument, NULL, 'f' },
+	{ "digits", required_argument, NULL, 'n' },
+	{ "keep-files", no_argument, NULL, 'k' },
+	{ "help", no_argument, NULL, 1 },
+	{ NULL, 0, NULL, 0 },
 };
+static const char optstring[] = "+sf:n:k";
 
 static int output_piece(const char *prefix, int digits, int index, char **lines,
 			size_t start, size_t end, bool silent)
@@ -49,40 +77,36 @@ static int output_piece(const char *prefix, int digits, int index, char **lines,
 
 int main(int argc, char *argv[])
 {
-	struct cmdfw_optctx ctx;
 	const char *prefix = "xx";
 	int digits = 2;
 	bool silent = false;
 	int opt;
 
-	cmdfw_init(argc, argv);
-	cmdfw_optctx_init(&ctx, argc, argv);
-
-	while ((opt = cmdfw_optparse(&ctx, opts)) != 0) {
+	while ((opt = getopt_long(argc, argv, optstring, opts, NULL)) != -1) {
 		if (opt == '?' || opt == ':')
-			return CMDFW_EXIT_USAGE;
-		if (opt == CMDFW_OPT_HELP)
-			cmdfw_help_exit(usage);
+			return 2;
+		if (opt == 1)
+			{ puts(usage); exit(0); }
 		if (opt == 's')
 			silent = true;
 		if (opt == 'f')
-			prefix = ctx.arg;
+			prefix = optarg;
 		if (opt == 'n') {
 			long v;
 
-			if (cmdfw_parse_long(ctx.arg, &v, 1, 8) != 0)
-				cmdfw_usage(usage);
+			if (parse_long_arg(optarg, &v, 1, 8) != 0)
+				{ fprintf(stderr, "%s\n", usage); exit(2); }
 			digits = (int)v;
 		}
 	}
 
-	if (cmdfw_operand_count(&ctx) < 2)
-		cmdfw_usage(usage);
+	if ((argc - optind) < 2)
+		{ fprintf(stderr, "%s\n", usage); exit(2); }
 
-	const char *path = cmdfw_operand(&ctx, 0);
+	const char *path = argv[optind];
 	FILE *fp = !strcmp(path, "-") ? stdin : fopen(path, "r");
 	if (!fp)
-		return cmdfw_fail_errno(path);
+		return (warn("%s", path), 1);
 
 	char **lines = NULL;
 	size_t count = 0, cap = 0;
@@ -116,15 +140,15 @@ int main(int argc, char *argv[])
 	size_t current = 0;
 	int out_index = 0;
 
-	for (int i = 1; i < cmdfw_operand_count(&ctx); i++) {
-		const char *pat = cmdfw_operand(&ctx, i);
+	for (int i = 1; i < (argc - optind); i++) {
+		const char *pat = argv[optind + i];
 		size_t split;
 
 		if (pat[0] == '/' && pat[1]) {
 			size_t plen = strlen(pat);
 
 			if (plen < 2 || pat[plen - 1] != '/') {
-				cmdfw_error("invalid pattern: %s", pat);
+				warnx("invalid pattern: %s", pat);
 				goto fail;
 			}
 			char *needle = strndup(pat + 1, plen - 2);
@@ -140,7 +164,7 @@ int main(int argc, char *argv[])
 			}
 			free(needle);
 			if (split == count) {
-				cmdfw_error("pattern not found: %s", pat);
+				warnx("pattern not found: %s", pat);
 				goto fail;
 			}
 		} else {
@@ -148,19 +172,19 @@ int main(int argc, char *argv[])
 			unsigned long v = strtoul(pat, &end, 10);
 
 			if (*end || v == 0 || v > count) {
-				cmdfw_error("invalid line number: %s", pat);
+				warnx("invalid line number: %s", pat);
 				goto fail;
 			}
 			split = (size_t)v - 1;
 		}
 
 		if (split < current) {
-			cmdfw_error("split point out of order");
+			warnx("split point out of order");
 			goto fail;
 		}
 		if (output_piece(prefix, digits, out_index++, lines, current,
 				 split, silent) != 0) {
-			cmdfw_error_errno("cannot write output");
+			warn("%s", "cannot write output");
 			goto fail;
 		}
 		current = split;
@@ -168,20 +192,20 @@ int main(int argc, char *argv[])
 
 	if (output_piece(prefix, digits, out_index++, lines, current, count,
 			 silent) != 0) {
-		cmdfw_error_errno("cannot write output");
+		warn("%s", "cannot write output");
 		goto fail;
 	}
 
 	for (size_t i = 0; i < count; i++)
 		free(lines[i]);
 	free(lines);
-	return CMDFW_EXIT_OK;
+	return 0;
 
 oom:
-	cmdfw_error("out of memory");
+	warnx("out of memory");
 fail:
 	for (size_t i = 0; i < count; i++)
 		free(lines[i]);
 	free(lines);
-	return CMDFW_EXIT_FAIL;
+	return 1;
 }
