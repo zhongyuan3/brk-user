@@ -197,10 +197,16 @@ and the QEMU/BRK suite for the tests that need a real kernel.
 - The four components can be identified by file and interface without
   reaching into another component's internals.
 
-## 8. Non-goals
+## 8. Non-goals and staged scope
+
+Non-goals for the current bring-up:
 
 - optimization, register allocation, instruction scheduling;
 - debug info, LTO, PGO;
-- standard ELF relocatable objects, static/dynamic libraries, linker scripts;
-- C11 threads, TLS, VLAs, `_Complex`, `_Atomic`, wide characters;
-- ABI compatibility with the system RISC-V toolchain.
+- C11 threads, `_Atomic` and wide-character runtime work;
+- full GCC extension compatibility.
+
+Staged work now includes C99 VLAs, standard ELF relocatable objects, TLS, PIC,
+static/shared libraries and dynamic linking as described in
+`docs/cc-roadmap.md`.  128-bit `long double` is temporarily out of scope and
+remains an alias of `double`.

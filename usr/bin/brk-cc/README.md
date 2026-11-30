@@ -102,15 +102,15 @@ Supported:
 
 Not supported:
 
-- Hexadecimal floating constants (`0x1p3`)
 - Headers that require inline assembly or full 128-bit `long double`
+- File-scope compound literals (block-scope literals and full designators work)
 
 ## Supported C Subset
 
 Types:
 
-- `void`, `char`, `short`, `int`, `long`, `long long`
-- `float`, `double` (`long double` uses the double representation)
+- `void`, `char`, `short`, `int`, `long`, `long long`, `_Bool`
+- `float`, `double` (`long double` temporarily uses the double representation)
 - `signed` / `unsigned`
 - Pointers, arrays (including multidimensional arrays), functions, function pointers
 - `struct`, `union`, `enum`, `typedef`
@@ -123,6 +123,8 @@ Declarations:
 - `extern` declarations at file scope and block scope
 - `static` file-scope symbols and `static` local variables with persistent storage
 - Multiple declarators in one declaration, e.g. `int a, *p, b[4];`
+- C99 tentative definitions and `_Bool` conversions
+- GNU `typeof`/`__typeof__` and `__extension__`
 - Declarations in `for (int i = 0; ...)`
 - Calls to functions defined later (the compiler creates implicit function symbols;
   when the later definition has a non-integer return type, a visible prototype is required)
@@ -164,7 +166,8 @@ Initializers:
 - Global multidimensional arrays, arrays of structs
 - Global pointers: string literals, `0`, `&global`, array/function addresses
 - Global function pointers: function addresses
-- Local scalars: arbitrary expressions
+- C99 compound literals at block scope
+- C99 chained designators such as `.a.b` and `.p[i].x`
 - Local arrays/structs/unions:
   - `{ ... }` positional initialization
   - Nested `{ ... }`
@@ -176,7 +179,7 @@ Initializers:
 
 Not supported:
 
-- Chained designators (e.g. `.a.b = ...`, `[i].x = ...`)
+- File-scope compound literals
 - All edge cases of mixing designated initializers with complex brace elision
 - Global aggregate copy initialization (e.g. file-scope `struct P p = other;`)
 - Flexible array members
@@ -261,9 +264,9 @@ Linking rules:
 - Duplicate external symbol definitions and unresolved references are reported as errors at link time
 - The order of multiple input files does not affect the result
 
-Not yet supported:
+Staged work:
 
-- Dynamic libraries/shared objects
+- TLS, PIC/shared objects and dynamic libraries
 - Linker relaxation (the `R_RISCV_RELAX`/`R_RISCV_ALIGN` markers are skipped
   without shrinking code)
 - Linker scripts/custom sections; all read-only data is currently placed in
@@ -304,8 +307,11 @@ These limitations exist to keep the implementation sufficiently small:
 - Chained designators, mixing with complex brace elision
 - Global aggregate copy initialization
 - Dynamic libraries/shared objects and linker relaxation
-- 128-bit `long double` (the compiler and headers still use an 8-byte double
-  representation, so libc's `%Lf`/`strtold` ABI is not interoperable)
+- 128-bit `long double` (temporarily out of scope; the compiler and headers
+  use an 8-byte double representation, so libc's `%Lf`/`strtold` ABI is not
+  interoperable)
+- TLS, PIC/shared objects and dynamic linking (staged work; see
+  `docs/cc-roadmap.md`)
 - POSIX APIs not yet present in libc (`assert.h`, `wchar.h`, `fenv.h`,
   `stdatomic.h`, `sigemptyset`, `fdopen`, `fgetpos`, ...)
 - Inline assembly (`__asm__`) in `<sys/syscall.h>`; hosted programs normally
