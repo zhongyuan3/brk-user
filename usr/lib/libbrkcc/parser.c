@@ -1584,40 +1584,116 @@ static void add_member(struct brkcc_type *t, const char *name, struct brkcc_type
 	t->members[t->nmembers].offset = 0;
 	t->members[t->nmembers].bit_offset = 0;
 	t->members[t->nmembers].bit_width = 0;
+	t->members[t->nmembers].bit_access = 0;
 	t->nmembers++;
 }
 
-static void relayout_aggregate(struct brkcc_type *ty, bool packed, int align)
+static void layout_aggregate_members(struct brkcc_type *ty, bool packed,
+				     int attr_align)
 {
-	int offset = 0;
+	int bitpos = 0;
 	int max_align = 1;
 	int max_size = 0;
 	int i;
+
+	if (ty->kind == BRKCC_TY_UNION) {
+		for (i = 0; i < ty->nmembers; i++) {
+			struct brkcc_member *m = &ty->members[i];
+			int a = packed ? 1 : m->ty->align;
+
+			if (m->bit_width < 0)
+				continue;
+			m->offset = 0;
+			m->bit_offset = 0;
+			m->bit_access = m->bit_width > 0 ? m->ty->size : 0;
+			if (m->ty->size > max_size)
+				max_size = m->ty->size;
+			if (a > max_align)
+				max_align = a;
+		}
+		if (attr_align > max_align)
+			max_align = attr_align;
+		ty->align = max_align;
+		ty->size = brkcc_align_to(max_size, max_align);
+		return;
+	}
 
 	for (i = 0; i < ty->nmembers; i++) {
 		struct brkcc_member *m = &ty->members[i];
 		int a = packed ? 1 : m->ty->align;
 
-		if (m->bit_width > 0)
+		if (m->bit_width < 0) {
+			/* Zero-width bit-field: align but reserve no space. */
+			if (!packed)
+				bitpos = brkcc_align_to(bitpos, a * 8);
 			continue;
-		if (ty->kind == BRKCC_TY_UNION) {
-			m->offset = 0;
-			if (m->ty->size > max_size)
-				max_size = m->ty->size;
+		}
+		if (m->bit_width > 0) {
+			int unit_bits = m->ty->size * 8;
+
+			if (unit_bits <= 0)
+				brkcc_fatal("memset bit-field with an incomplete type");
+			if (!packed &&
+			    (bitpos % unit_bits) + m->bit_width > unit_bits)
+				bitpos = brkcc_align_to(bitpos, a * 8);
+			if (packed) {
+				m->offset = bitpos;
+				m->bit_offset = 0;
+				m->bit_access = -1;
+			} else {
+				int unit_start = bitpos - (bitpos % unit_bits);
+
+				m->offset = unit_start / 8;
+				m->bit_offset = bitpos - unit_start;
+				m->bit_access = m->ty->size;
+			}
+			bitpos += m->bit_width;
 		} else {
-			offset = brkcc_align_to(offset, a);
-			m->offset = offset;
-			offset += m->ty->size;
+			int byte = brkcc_align_to((bitpos + 7) / 8, a);
+
+			m->offset = byte;
+			m->bit_offset = 0;
+			bitpos = (byte + m->ty->size) * 8;
 		}
 		if (a > max_align)
 			max_align = a;
 	}
-	if (align > max_align)
-		max_align = align;
+	if (attr_align > max_align)
+		max_align = attr_align;
 	ty->align = max_align;
-	ty->size = ty->kind == BRKCC_TY_UNION ?
-			   brkcc_align_to(max_size, max_align) :
-			   brkcc_align_to(offset, max_align);
+	ty->size = brkcc_align_to((bitpos + 7) / 8, max_align);
+	for (i = 0; i < ty->nmembers; i++) {
+		struct brkcc_member *m = &ty->members[i];
+		int access = 1;
+		int start;
+		int off;
+
+		if (m->bit_access != -1)
+			continue;
+		while (access < 8 && m->bit_width > access * 8)
+			access <<= 1;
+		start = m->offset / 8;
+		off = m->offset - start * 8;
+		while (access < 8 && off + m->bit_width > access * 8)
+			access <<= 1;
+		if (start + access > ty->size) {
+			int ns = ty->size > access ? ty->size - access : 0;
+			int noff = m->offset - ns * 8;
+
+			if (noff >= 0 && noff + m->bit_width <= access * 8) {
+				start = ns;
+				off = noff;
+			}
+		}
+		m->offset = start;
+		m->bit_offset = off;
+		m->bit_access = access;
+	}
+}
+
+static void relayout_aggregate(struct brkcc_type *ty, bool packed, int align)
+{
+	layout_aggregate_members(ty, packed, align);
 }
 
 static void apply_type_attrs(struct brkcc_type *ty, bool packed, int align)
@@ -1703,6 +1779,11 @@ static struct brkcc_type *parse_struct_spec(int kind)
 					}
 					if (width == 0 && d.ty->align > max_align)
 						max_align = d.ty->align;
+					if (width == 0) {
+						add_member(ty, NULL, d.ty);
+						ty->members[ty->nmembers - 1]
+							.bit_width = -1;
+					}
 				} else {
 					if (!d.name)
 						brkcc_fatal("member name is missing");
@@ -1788,11 +1869,12 @@ static struct brkcc_type *parse_struct_spec(int kind)
 		if (!saw_field)
 			brkcc_fatal("empty %s is not supported",
 			      kind == BRKCC_TY_STRUCT ? "struct" : "union");
-		ty->align = max_align;
-		ty->size = kind == BRKCC_TY_STRUCT ? brkcc_align_to(offset, max_align) :
-					       brkcc_align_to(max_size, max_align);
+		(void)offset;
+		(void)max_size;
+		ty->is_packed = attrs.packed;
+		ty->attr_align = attrs.align;
 		ty->is_complete = true;
-		apply_type_attrs(ty, attrs.packed, attrs.align);
+		layout_aggregate_members(ty, attrs.packed, attrs.align);
 		free(tag);
 		return ty;
 	}
@@ -2848,6 +2930,7 @@ static struct brkcc_node *new_member_node(struct brkcc_node *base, struct brkcc_
 	n->member_offset = m->offset;
 	n->bit_offset = m->bit_offset;
 	n->bit_width = m->bit_width;
+	n->bit_access = m->bit_access;
 	n->ty = m->ty;
 	return n;
 }
@@ -3058,7 +3141,7 @@ static void materialize_global_bitfield(struct brkcc_sym *s, struct brkcc_member
 	unsigned long mask;
 	long v;
 	int i;
-	int bytes = m->ty->size;
+	int bytes = m->bit_access ? m->bit_access : m->ty->size;
 
 	if (!in || in->kind != INIT_EXPR)
 		brkcc_fatal("unsupported bit-field initialiser");
@@ -4195,6 +4278,7 @@ static struct brkcc_node *parse_postfix_tail(struct brkcc_node *n)
 			mem->member_offset = m->offset;
 			mem->bit_offset = m->bit_offset;
 			mem->bit_width = m->bit_width;
+			mem->bit_access = m->bit_access;
 			mem->ty = m->ty;
 			free(mname);
 			n = mem;

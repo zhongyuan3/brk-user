@@ -131,10 +131,12 @@ the same pointer representation.
 
 ## 7. Bit-fields
 
-The current bit-field layout is the compiler's private layout: LSB-first in a
-storage unit, no field crossing a storage-unit boundary, and zero-width fields
-forcing alignment.  This is not yet guaranteed to match GCC's psABI layout for
-unusual mixed base types.
+Bit-fields use the GCC/RISC-V psABI layout: LSB-first, allocation units are
+selected by the declared base type, mixed base types may share a unit when the
+field fits, zero-width fields align to their declared type without contributing
+to the aggregate alignment, and packed bit-fields are appended at bit
+granularity.  Packed fields that cross a storage unit are accessed through a
+smaller byte window that stays inside the object whenever possible.
 
 ## 8. Relocatable object format
 

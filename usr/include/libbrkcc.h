@@ -129,7 +129,8 @@ struct brkcc_member {
 	struct brkcc_type *ty;
 	int offset;
 	int bit_offset;
-	int bit_width; /* 0 means a normal member */
+	int bit_width; /* 0 means a normal member, -1 a zero-width marker */
+	int bit_access; /* bytes touched by a bit-field access */
 };
 
 struct brkcc_type {
@@ -287,6 +288,7 @@ struct brkcc_node {
 	int member_offset;
 	int bit_offset;
 	int bit_width;
+	int bit_access;
 	struct brkcc_obj *ret_tmp;  /* hidden result temporary for aggregate calls */
 	struct brkcc_obj **arg_temps; /* per-argument aggregate copies, or NULL */
 	int case_label;

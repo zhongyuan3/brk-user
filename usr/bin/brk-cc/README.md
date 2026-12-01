@@ -373,14 +373,13 @@ convention follows the RISC-V LP64D ELF psABI: integer/pointer arguments use
 go on the caller stack at `0(sp)`, small aggregates are classified by up to two
 eight-byte words (including mixed integer/FP fields), and large aggregates use
 a hidden result pointer.  See `docs/cc-internal-abi.md` for the exact rules and
-the remaining `long double`/bit-field gaps.
+the remaining `long double` gaps.
 
 ## Explicitly Unsupported Features
 
 These limitations exist to keep the implementation sufficiently small:
 
 - Flexible array members
-- By-value `struct`/`union` arguments through `...`
 - Chained designators, mixing with complex brace elision
 - Global aggregate copy initialization
 - Linker relaxation
@@ -391,7 +390,6 @@ These limitations exist to keep the implementation sufficiently small:
   `stdatomic.h`, `sigemptyset`, `fdopen`, `fgetpos`, ...)
 - Inline assembly (`__asm__`) in `<sys/syscall.h>`; hosted programs normally
   use the libc wrappers instead
-- GCC-identical bit-field layout for unusual mixed base types
 
 ## Implementation Structure
 

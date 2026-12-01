@@ -852,9 +852,10 @@ static unsigned long bf_mask(int width)
 static void load_bitfield(struct brkcc_node *n)
 {
 	int width = n->bit_width;
+	int access = n->bit_access ? n->bit_access : n->ty->size;
 	unsigned long mask = bf_mask(width);
 
-	load_unit_to(BRKCC_A0, BRKCC_A0, n->ty->size);
+	load_unit_to(BRKCC_A0, BRKCC_A0, access);
 	if (n->bit_offset)
 		i_srli(BRKCC_A0, BRKCC_A0, n->bit_offset);
 	if (mask != ~0UL) {
@@ -876,11 +877,12 @@ static void store_bitfield(struct brkcc_node *n)
 {
 	int width = n->bit_width;
 	int off = n->bit_offset;
+	int access = n->bit_access ? n->bit_access : n->ty->size;
 	unsigned long mask = bf_mask(width);
 	unsigned long shifted = mask << off;
 
 	brkcc_i_mv(BRKCC_T2, BRKCC_A0);
-	load_unit_to(BRKCC_T0, BRKCC_T1, n->ty->size);
+	load_unit_to(BRKCC_T0, BRKCC_T1, access);
 	if (shifted != ~0UL) {
 		brkcc_i_li(BRKCC_A0, (long)~shifted);
 		brkcc_i_r(0, 7, BRKCC_T0, BRKCC_T0, BRKCC_A0); /* and */
@@ -892,7 +894,7 @@ static void store_bitfield(struct brkcc_node *n)
 		brkcc_i_r(0, 7, BRKCC_T2, BRKCC_T2, BRKCC_A0); /* and */
 	}
 	brkcc_i_r(0, 6, BRKCC_T0, BRKCC_T0, BRKCC_T2); /* or */
-	store_unit_from(BRKCC_T0, BRKCC_T1, n->ty->size);
+	store_unit_from(BRKCC_T0, BRKCC_T1, access);
 
 	if (off)
 		i_srli(BRKCC_T2, BRKCC_T2, off);
