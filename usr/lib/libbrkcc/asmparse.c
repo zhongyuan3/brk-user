@@ -110,7 +110,7 @@ static int asm_line;
 static bool ident_start(int c)
 {
 	return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' ||
-	       c == '.' || c == '$';
+	       c == '.' || c == '$' || c >= 0x80;
 }
 
 static bool ident_char(int c)

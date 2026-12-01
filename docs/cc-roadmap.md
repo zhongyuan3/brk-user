@@ -87,10 +87,11 @@ compiler with common GNU extensions and standard ELF support.
     `expect_with_probability`, `launder`, `trap`, `abs` and `isnan`.
 33. C99 flexible array member declaration, `sizeof` and trailing-storage
     access.
+34. Universal character names in identifiers, with UTF-8 symbol names
+    carried through the internal assembler.
 
 ## Remaining C99 work
 
-- Universal character names (`\u`/`\U`) in identifiers.
 - `_Imaginary` (an optional C99 feature; rejected explicitly).
 - Remaining initializer edge cases and constraint diagnostics.
 - GNU empty structs and GNU initialization of flexible array members.

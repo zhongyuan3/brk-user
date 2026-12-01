@@ -604,17 +604,58 @@ bool brkcc_is_ident_char(int c)
 	return brkcc_starts_ident(c) || (c >= '0' && c <= '9');
 }
 
+static void append_utf8(struct brkcc_buf *b, unsigned int cp)
+{
+	if (cp <= 0x7f) {
+		brkcc_buf_byte(b, cp);
+	} else if (cp <= 0x7ff) {
+		brkcc_buf_byte(b, 0xc0 | (cp >> 6));
+		brkcc_buf_byte(b, 0x80 | (cp & 0x3f));
+	} else if (cp <= 0xffff) {
+		brkcc_buf_byte(b, 0xe0 | (cp >> 12));
+		brkcc_buf_byte(b, 0x80 | ((cp >> 6) & 0x3f));
+		brkcc_buf_byte(b, 0x80 | (cp & 0x3f));
+	} else {
+		brkcc_buf_byte(b, 0xf0 | (cp >> 18));
+		brkcc_buf_byte(b, 0x80 | ((cp >> 12) & 0x3f));
+		brkcc_buf_byte(b, 0x80 | ((cp >> 6) & 0x3f));
+		brkcc_buf_byte(b, 0x80 | (cp & 0x3f));
+	}
+}
+
 static void lex_ident(void)
 {
 	int line = lex_line;
 	int col = lex_col;
-	int start = lex_pos;
+	struct brkcc_buf b;
 
-	while (brkcc_is_ident_char(peekc()))
-		advancec();
-	push_token(BRKCC_TK_IDENT,
-		   brkcc_xstrndup(lex_src + start, (size_t)(lex_pos - start)), 0,
-		   line, col);
+	brkcc_buf_init(&b);
+	for (;;) {
+		int c = peekc();
+
+		if (brkcc_is_ident_char(c)) {
+			brkcc_buf_byte(&b, (unsigned char)c);
+			advancec();
+			continue;
+		}
+		if (c == '\\' && (peekc2() == 'u' || peekc2() == 'U')) {
+			int kind;
+			int cp;
+
+			advancec();
+			kind = advancec();
+			cp = read_hex_digits(kind == 'u' ? 4 : 8);
+			if (cp > 0x10ffff ||
+			    (cp >= 0xd800 && cp <= 0xdfff))
+				brkcc_fatal("%d:%d: invalid universal character name",
+				      lex_line, lex_col);
+			append_utf8(&b, (unsigned int)cp);
+			continue;
+		}
+		break;
+	}
+	brkcc_buf_byte(&b, 0);
+	push_token(BRKCC_TK_IDENT, (char *)b.data, 0, line, col);
 }
 
 static const char *const multi_ops[] = {
@@ -767,6 +808,10 @@ void brkcc_lex_all(const char *src, int len)
 				lex_string(4);
 			else
 				lex_char(4);
+			continue;
+		}
+		if (c == '\\' && (peekc2() == 'u' || peekc2() == 'U')) {
+			lex_ident();
 			continue;
 		}
 		if (brkcc_starts_ident(c)) {

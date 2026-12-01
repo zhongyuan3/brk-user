@@ -117,7 +117,8 @@ Types:
 - `struct`, `union`, `enum`, `typedef`
 - Bit-fields in structs/unions (named, unnamed and zero-width)
 - Narrow, wide (`L`), `u`, `U` and `u8` character/string literals,
-  including `\u`/`\U` universal character names
+  including `\u`/`\U` universal character names in literals and
+  identifiers
 - `char` is **unsigned** by default (RISC-V psABI); `signed char` explicitly declares it signed
 
 Declarations:
