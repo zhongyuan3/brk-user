@@ -125,7 +125,8 @@ static bool is(const char *s)
 {
 	struct brkcc_token *t = cur_token();
 
-	return t->text && !strcmp(t->text, s);
+	return (t->kind == BRKCC_TK_IDENT || t->kind == BRKCC_TK_PUNCT) &&
+	       t->text && !strcmp(t->text, s);
 }
 
 static bool is_kind(int kind)
@@ -340,6 +341,37 @@ static struct typedef_sym *typedefs;
 static struct tag_sym *tags;
 static struct const_sym *consts;
 
+struct parser_scope {
+	struct tag_sym *tags;
+	struct tag_sym *tag_start;
+	struct parser_scope *prev;
+};
+
+static struct parser_scope *parser_scopes;
+static struct tag_sym *tag_scope_start;
+
+static void parser_scope_enter(void)
+{
+	struct parser_scope *s = brkcc_xcalloc(1, sizeof(*s));
+
+	s->tags = tags;
+	s->tag_start = tag_scope_start;
+	s->prev = parser_scopes;
+	parser_scopes = s;
+	tag_scope_start = tags;
+}
+
+static void parser_scope_leave(void)
+{
+	struct parser_scope *s = parser_scopes;
+
+	if (!s)
+		return;
+	tags = s->tags;
+	tag_scope_start = s->tag_start;
+	parser_scopes = s->prev;
+}
+
 static struct brkcc_type *find_typedef(const char *name)
 {
 	struct typedef_sym *t;
@@ -368,19 +400,11 @@ static void add_typedef(const char *name, struct brkcc_type *ty)
 	typedefs = t;
 }
 
-static struct brkcc_type *find_tag(int kind, const char *name)
+static struct brkcc_type *new_tag(int kind, const char *name)
 {
-	struct tag_sym *t;
 	struct brkcc_type *ty;
+	struct tag_sym *t;
 
-	for (t = tags; t; t = t->next) {
-		if (!strcmp(t->name, name)) {
-			if (t->kind != kind)
-				brkcc_fatal("tag '%s' redeclared as a different kind",
-				      name);
-			return t->ty;
-		}
-	}
 	if (kind == TAG_ENUM) {
 		ty = brkcc_ty_int;
 	} else {
@@ -394,6 +418,38 @@ static struct brkcc_type *find_tag(int kind, const char *name)
 	t->next = tags;
 	tags = t;
 	return ty;
+}
+
+static struct brkcc_type *find_tag(int kind, const char *name)
+{
+	struct tag_sym *t;
+
+	for (t = tags; t; t = t->next) {
+		if (!strcmp(t->name, name)) {
+			if (t->kind != kind)
+				brkcc_fatal("tag '%s' redeclared as a different kind",
+				      name);
+			return t->ty;
+		}
+	}
+	return new_tag(kind, name);
+}
+
+/* A definition only looks in the current block scope, so a nested
+ * struct/union/enum can shadow an outer tag. */
+static struct brkcc_type *find_tag_current(int kind, const char *name)
+{
+	struct tag_sym *t;
+
+	for (t = tags; t != tag_scope_start; t = t->next) {
+		if (!strcmp(t->name, name)) {
+			if (t->kind != kind)
+				brkcc_fatal("tag '%s' redeclared as a different kind",
+				      name);
+			return t->ty;
+		}
+	}
+	return new_tag(kind, name);
 }
 
 static bool find_const(const char *name, long *out)
@@ -432,6 +488,8 @@ static bool is_typename_at(int pos)
 		"typedef", "__builtin_va_list", "typeof", "__typeof__", "__typeof",
 		"__inline__", "__restrict__", "__const__", "__volatile__",
 		"_Noreturn", "_Complex", "__complex__", "__auto_type",
+		"restrict", "_Thread_local", "__thread", "__attribute__",
+		"__attribute", "__extension__",
 	};
 
 	if (pos < 0 || pos >= brkcc_ntokens || brkcc_tokens[pos].kind != BRKCC_TK_IDENT)
@@ -1278,6 +1336,11 @@ static struct brkcc_type *parse_declspec_inner(void)
 			declspec_static = saved_static;
 			declspec_extern = saved_extern;
 			declspec_typedef = saved_typedef;
+			while (consume("const") || consume("volatile") ||
+			       consume("restrict") || consume("__const__") ||
+			       consume("__volatile__") ||
+			       consume("__restrict__"))
+				;
 			return ty;
 		} else if (consume("__builtin_va_list")) {
 			return brkcc_ty_ptr(brkcc_ty_void);
@@ -1434,6 +1497,15 @@ static struct brkcc_type *parse_type_suffix(struct brkcc_type *ty)
 	if (consume("[")) {
 		int len = -1;
 
+		while (consume("const") || consume("volatile") ||
+		       consume("restrict") || consume("static") ||
+		       consume("__const__") || consume("__volatile__") ||
+		       consume("__restrict__"))
+			;
+		if (consume("*")) {
+			expect("]");
+			return brkcc_ty_ptr(ty);
+		}
 		if (!is("]")) {
 			struct brkcc_node *size = parse_expr();
 
@@ -1508,17 +1580,26 @@ static struct declarator parse_declarator_inner(struct brkcc_type *base, bool ab
 	d.is_inline = declspec_inline;
 	d.is_extern = declspec_extern;
 	d.is_tls = declspec_thread;
+	(void)parse_attributes();
 	while (consume("*")) {
 		base = brkcc_ty_ptr(base);
 		while (consume("const") || consume("volatile") ||
 		       consume("restrict") || consume("__const__") ||
 		       consume("__volatile__") || consume("__restrict__"))
 			;
+		(void)parse_attributes();
 	}
-	if (consume("(")) {
-		struct brkcc_type *ph = brkcc_new_type(BRKCC_TY_PLACEHOLDER, 0, 0, false);
-		struct declarator inner = parse_declarator(ph, abstract_ok);
+	if (is("(") &&
+	    !(brkcc_tokens[tok_pos + 1].kind == BRKCC_TK_PUNCT &&
+	      brkcc_tokens[tok_pos + 1].text &&
+	      !strcmp(brkcc_tokens[tok_pos + 1].text, ")")) &&
+	    !is_typename_at(tok_pos + 1)) {
+		struct brkcc_type *ph =
+			brkcc_new_type(BRKCC_TY_PLACEHOLDER, 0, 0, false);
+		struct declarator inner;
 
+		tok_pos++;
+		inner = parse_declarator(ph, abstract_ok);
 		expect(")");
 		d.name = inner.name;
 		d.ty = replace_placeholder(inner.ty, ph,
@@ -1750,7 +1831,7 @@ static struct brkcc_type *parse_struct_spec(int kind)
 		bool saw_flexible = false;
 
 		if (tag)
-			ty = find_tag(tag_kind, tag);
+			ty = find_tag_current(tag_kind, tag);
 		else
 			ty = brkcc_new_aggregate_type(kind, NULL);
 		if (ty->is_complete)
@@ -1937,7 +2018,7 @@ static struct brkcc_type *parse_enum_spec(void)
 			break;
 		}
 		if (tag)
-			(void)find_tag(TAG_ENUM, tag);
+			(void)find_tag_current(TAG_ENUM, tag);
 		free(tag);
 		return brkcc_ty_int;
 	}
@@ -3921,6 +4002,7 @@ static struct brkcc_node *parse_block(void)
 	expect("{");
 	brkcc_enter_scope();
 	label_scope_enter();
+	parser_scope_enter();
 	while (!consume("}")) {
 		struct brkcc_node *s;
 
@@ -3930,6 +4012,7 @@ static struct brkcc_node *parse_block(void)
 		*tail = s;
 		tail = &s->next;
 	}
+	parser_scope_leave();
 	label_scope_leave();
 	brkcc_leave_scope();
 	block = brkcc_new_node(BRKCC_ND_BLOCK);
@@ -4747,7 +4830,14 @@ static struct brkcc_node *parse_cond(void)
 		then = decay_node(parse_expr());
 		expect(":");
 		els = decay_node(parse_cond());
-		if (brkcc_is_complex(then->ty) || brkcc_is_complex(els->ty)) {
+		if (then->ty->kind == BRKCC_TY_VOID ||
+		    els->ty->kind == BRKCC_TY_VOID) {
+			if (!brkcc_is_aggregate(then->ty))
+				then = cast_node(then, brkcc_ty_void);
+			if (!brkcc_is_aggregate(els->ty))
+				els = cast_node(els, brkcc_ty_void);
+			c->ty = brkcc_ty_void;
+		} else if (brkcc_is_complex(then->ty) || brkcc_is_complex(els->ty)) {
 			struct brkcc_type *cty;
 
 			if (!brkcc_is_arith(then->ty) || !brkcc_is_arith(els->ty))

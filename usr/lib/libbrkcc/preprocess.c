@@ -531,7 +531,8 @@ static void once_clear(void)
 
 static bool is_space_ch(int c)
 {
-	return c == ' ' || c == '\t' || c == '\r' || c == '\n';
+	return c == ' ' || c == '\t' || c == '\r' || c == '\n' ||
+	       c == '\f' || c == '\v';
 }
 
 static char *splice_lines(const char *src, int len, int *out_len)
@@ -669,6 +670,83 @@ static void expand_func_macro(struct brkcc_buf *out, struct macro *m,
 			      const char *text, int *pos, struct hide *hide,
 			      int depth);
 
+static bool macro_is_hidden(struct hide *hide, struct macro *m)
+{
+	struct hide *h;
+
+	for (h = hide; h; h = h->next) {
+		if (h->m == m)
+			return true;
+	}
+	return false;
+}
+
+static bool tokens_merge(int a, int b)
+{
+	if (brkcc_is_ident_char(a) && brkcc_is_ident_char(b))
+		return true;
+	if ((a >= '0' && a <= '9' && b == '.') ||
+	    (a == '.' && b >= '0' && b <= '9'))
+		return true;
+#define MERGE_PAIR(x, y) (a == (x) && b == (y))
+	if (MERGE_PAIR('+', '+') || MERGE_PAIR('-', '-') ||
+	    MERGE_PAIR('-', '>') || MERGE_PAIR('<', '<') ||
+	    MERGE_PAIR('>', '>') || MERGE_PAIR('<', '=') ||
+	    MERGE_PAIR('>', '=') || MERGE_PAIR('=', '=') ||
+	    MERGE_PAIR('!', '=') || MERGE_PAIR('&', '&') ||
+	    MERGE_PAIR('|', '|') || MERGE_PAIR('+', '=') ||
+	    MERGE_PAIR('-', '=') || MERGE_PAIR('*', '=') ||
+	    MERGE_PAIR('/', '=') || MERGE_PAIR('%', '=') ||
+	    MERGE_PAIR('&', '=') || MERGE_PAIR('|', '=') ||
+	    MERGE_PAIR('^', '=') || MERGE_PAIR('/', '*') ||
+	    MERGE_PAIR('/', '/') || MERGE_PAIR('<', '<') ||
+	    MERGE_PAIR('>', '>') || MERGE_PAIR('.', '.') ||
+	    MERGE_PAIR('#', '#'))
+		return true;
+#undef MERGE_PAIR
+	return false;
+}
+
+static void rescan_cross(struct brkcc_buf *out, const char *text, int *pos,
+			 struct hide *hide, int depth)
+{
+	for (;;) {
+		int end = out->len;
+		int start;
+		char *name;
+		struct macro *m;
+		int j;
+
+		while (end > 0 && (out->data[end - 1] == ' ' ||
+				   out->data[end - 1] == '\t'))
+			end--;
+		start = end;
+		while (start > 0 &&
+		       brkcc_is_ident_char(out->data[start - 1]))
+			start--;
+		if (start == end)
+			return;
+		name = brkcc_xstrndup((const char *)out->data + start,
+				      (size_t)(end - start));
+		m = find_macro(name);
+		if (!m || !m->is_func || macro_is_hidden(hide, m)) {
+			free(name);
+			return;
+		}
+		j = *pos;
+		while (text[j] && is_space_ch((unsigned char)text[j]))
+			j++;
+		if (text[j] != '(') {
+			free(name);
+			return;
+		}
+		out->len = start;
+		expand_func_macro(out, m, text, &j, hide, depth);
+		*pos = j;
+		free(name);
+	}
+}
+
 static void expand_into(struct brkcc_buf *out, const char *text, struct hide *hide,
 			int depth)
 {
@@ -803,6 +881,8 @@ static void expand_into(struct brkcc_buf *out, const char *text, struct hide *hi
 								  &j, hide,
 								  depth);
 						i = j;
+						rescan_cross(out, text, &i, hide,
+							     depth);
 					} else {
 						for (j = start; j < i; j++)
 							brkcc_buf_byte(
@@ -817,6 +897,8 @@ static void expand_into(struct brkcc_buf *out, const char *text, struct hide *hi
 					h2.next = hide;
 					expand_into(out, m->body, &h2,
 						    depth + 1);
+					rescan_cross(out, text, &i, hide,
+						     depth);
 				}
 			} else {
 				int j;
@@ -1188,6 +1270,7 @@ static void expand_func_macro(struct brkcc_buf *out, struct macro *m,
 				char *name;
 				int pi;
 				bool paste_next = false;
+				bool substituted = false;
 				int j;
 
 				while (k < bl &&
@@ -1212,6 +1295,7 @@ static void expand_func_macro(struct brkcc_buf *out, struct macro *m,
 					brkcc_buf_grow(&sub, (int)l);
 					memcpy(sub.data + sub.len, v, l);
 					sub.len += (int)l;
+					substituted = true;
 				} else if (m->variadic &&
 					   !strcmp(name, "__VA_ARGS__")) {
 					const char *v = (paste_next ||
@@ -1222,16 +1306,22 @@ static void expand_func_macro(struct brkcc_buf *out, struct macro *m,
 					brkcc_buf_grow(&sub, (int)l);
 					memcpy(sub.data + sub.len, v, l);
 					sub.len += (int)l;
+					substituted = true;
 				} else {
 					int q;
 
+					if (after_paste && sub.len > 0 &&
+					    tokens_merge(sub.data[sub.len - 1],
+							 (unsigned char)
+								 m->body[st]))
+						brkcc_buf_byte(&sub, ' ');
 					for (q = st; q < k; q++)
 						brkcc_buf_byte(&sub,
 							 (unsigned char)
 								 m->body[q]);
 				}
 				free(name);
-				after_paste = false;
+				after_paste = substituted;
 				continue;
 			}
 			if (after_paste &&
@@ -1239,6 +1329,9 @@ static void expand_func_macro(struct brkcc_buf *out, struct macro *m,
 				k++;
 				continue;
 			}
+			if (after_paste && sub.len > 0 &&
+			    tokens_merge(sub.data[sub.len - 1], c))
+				brkcc_buf_byte(&sub, ' ');
 			brkcc_buf_byte(&sub, c);
 			k++;
 			after_paste = false;
@@ -1285,6 +1378,7 @@ struct pp_parser {
 };
 
 static long pp_or(struct pp_parser *p, bool eval);
+static long pp_cond(struct pp_parser *p, bool eval);
 
 static void pp_next(struct pp_parser *p)
 {
@@ -1294,6 +1388,7 @@ static void pp_next(struct pp_parser *p)
 	static const char *const ops[] = {
 		"&&", "||", "==", "!=", "<=", ">=", "<<", ">>", "+", "-", "*",
 		"/",  "%",  "!",  "~",	"&",  "|",  "^",  "<",	">", "(", ")",
+		"?",  ":",
 	};
 
 	while (i < n && is_space_ch((unsigned char)s[i]))
@@ -1320,6 +1415,11 @@ static void pp_next(struct pp_parser *p)
 		p->pos = i;
 		return;
 	}
+	if ((s[i] == 'L' || s[i] == 'u' || s[i] == 'U') &&
+	    i + 1 < n && s[i + 1] == '\'') {
+		i++;
+		goto char_constant;
+	}
 	if (brkcc_starts_ident((unsigned char)s[i])) {
 		int st = i;
 
@@ -1331,6 +1431,7 @@ static void pp_next(struct pp_parser *p)
 		p->pos = i;
 		return;
 	}
+char_constant:
 	if (s[i] == '\'') {
 		int v;
 
@@ -1390,7 +1491,7 @@ static void pp_next(struct pp_parser *p)
 			return;
 		}
 	}
-	brkcc_fatal("bad token in #if expression");
+	brkcc_fatal("%s:%d: bad token in #if expression", pp_cur_path, pp_cur_line);
 }
 
 static bool tok_op(const struct pp_tok *t, const char *op)
@@ -1566,7 +1667,7 @@ static long pp_primary(struct pp_parser *p, bool eval)
 		}
 	}
 	if (pp_accept(p, "(")) {
-		long v = pp_or(p, eval);
+		long v = pp_cond(p, eval);
 
 		pp_expect(p, ")");
 		return v;
@@ -1790,6 +1891,21 @@ static long pp_or(struct pp_parser *p, bool eval)
 	return eval ? v : 0;
 }
 
+static long pp_cond(struct pp_parser *p, bool eval)
+{
+	long v = pp_or(p, eval);
+
+	if (pp_accept(p, "?")) {
+		long a = pp_cond(p, eval && v != 0);
+		long b;
+
+		pp_expect(p, ":");
+		b = pp_cond(p, eval && v == 0);
+		return eval ? (v ? a : b) : 0;
+	}
+	return eval ? v : 0;
+}
+
 static long pp_eval_text(const char *text, int depth)
 {
 	struct pp_parser p;
@@ -1801,10 +1917,10 @@ static long pp_eval_text(const char *text, int depth)
 	p.depth = depth;
 	pp_next(&p);
 	{
-		long v = pp_or(&p, true);
+		long v = pp_cond(&p, true);
 
 		if (p.tok.kind != PP_EOF)
-			brkcc_fatal("unexpected token in #if expression");
+			brkcc_fatal("%s:%d: unexpected token in #if expression", pp_cur_path, pp_cur_line);
 		return v;
 	}
 }

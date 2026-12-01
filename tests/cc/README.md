@@ -167,6 +167,12 @@ cc -std=gnu99 -ffreestanding /home/tests/cc/gnu_pragma.c -o /tmp/gnu_pragma
 /tmp/gnu_pragma
 cc -std=gnu99 -ffreestanding /home/tests/cc/c99_ucn.c -o /tmp/c99_ucn
 /tmp/c99_ucn
+cc -std=gnu99 -ffreestanding /home/tests/cc/c99_tag_scope.c -o /tmp/c99_tag_scope
+/tmp/c99_tag_scope
+cc -std=gnu99 -ffreestanding /home/tests/cc/gnu_macro_rescan.c -o /tmp/gnu_macro_rescan
+/tmp/gnu_macro_rescan
+cc -std=gnu99 -ffreestanding /home/tests/cc/abi_odd_word.c -o /tmp/abi_odd_word
+/tmp/abi_odd_word
 cc -fpic -std=gnu99 -ffreestanding /home/tests/cc/gnu_pic.c -o /tmp/gnu_pic
 /tmp/gnu_pic
 cc -fpic -pie -std=gnu99 -ffreestanding /home/tests/cc/gnu_pic.c -o /tmp/gnu_pie

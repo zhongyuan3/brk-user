@@ -627,7 +627,8 @@ void brkcc_lex_all(const char *src, int len)
 
 		if (c < 0)
 			break;
-		if (c == ' ' || c == '\t' || c == '\r' || c == '\n') {
+		if (c == ' ' || c == '\t' || c == '\r' || c == '\n' ||
+		    c == '\f' || c == '\v') {
 			advancec();
 			continue;
 		}

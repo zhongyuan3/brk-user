@@ -73,6 +73,10 @@ compiler with common GNU extensions and standard ELF support.
     layout).
 26. Universal character names in narrow (UTF-8), wide, `u` (UTF-16)
     and `U` literals, including surrogate pairs.
+27. C99 block-scoped struct/union/enum tags and declarator forms such as
+    function-typed parameters, qualified array parameters and `[*]`.
+28. Preprocessor character constants, ternary `?:`, macro rescanning
+    across pasted names, and token separation after `##`.
 
 ## Remaining C99 work
 
