@@ -84,7 +84,7 @@ compiler with common GNU extensions and standard ELF support.
 31. Forward-declared enums that keep one type object across the later
     definition, and attributes inside declarators.
 32. GNU `__builtin_ffs`/`parity` variants, `prefetch`, `assume_aligned`,
-    `expect_with_probability`, `launder` and `trap`.
+    `expect_with_probability`, `launder`, `trap`, `abs` and `isnan`.
 
 ## Remaining C99 work
 

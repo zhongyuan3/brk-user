@@ -2257,6 +2257,13 @@ static void gen_expr(struct brkcc_node *n)
 		brkcc_place_label(done);
 		return;
 	}
+	case BRKCC_ND_ABS:
+		gen_expr(n->lhs);
+		i_srai(BRKCC_T0, BRKCC_A0, 63);
+		brkcc_i_r(0, 4, BRKCC_A0, BRKCC_A0, BRKCC_T0); /* xor */
+		brkcc_i_r(0x20, 0, BRKCC_A0, BRKCC_A0, BRKCC_T0); /* sub */
+		cast_to(n->ty);
+		return;
 	case BRKCC_ND_PARITY:
 		gen_popcount(n);
 		brkcc_emit32(brkcc_enc_i(0x13, BRKCC_A0, 7, BRKCC_A0, 1));

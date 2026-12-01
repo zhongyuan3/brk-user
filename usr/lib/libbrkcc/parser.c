@@ -4334,6 +4334,26 @@ static struct brkcc_node *parse_builtin_call(struct brkcc_node *n)
 		expect(")");
 		return brkcc_new_num(0);
 	}
+	if (!strcmp(name, "__builtin_abs") ||
+	    !strcmp(name, "__builtin_labs") ||
+	    !strcmp(name, "__builtin_llabs")) {
+		struct brkcc_node *n = brkcc_new_node(BRKCC_ND_ABS);
+		struct brkcc_type *ty = !strcmp(name, "__builtin_abs") ?
+						brkcc_ty_int : brkcc_ty_long;
+
+		n->lhs = cast_node(parse_assign(), ty);
+		expect(")");
+		n->ty = ty;
+		return n;
+	}
+	if (!strcmp(name, "__builtin_isnan")) {
+		struct brkcc_node *e = decay_node(parse_assign());
+
+		expect(")");
+		if (!brkcc_is_float(e->ty))
+			return brkcc_new_num(0);
+		return new_cmp(BRKCC_ND_NE, e, e);
+	}
 	if (!strcmp(name, "__builtin_trap")) {
 		struct brkcc_node *n;
 

@@ -1,6 +1,8 @@
 /*
  * More GNU builtins: ffs, parity, prefetch, assume_aligned and trap.
- * Expected output: 1111111
+ * Expected output:
+ *   1111111
+ *   11111
  */
 int putchar(int c);
 int main(void)
@@ -19,6 +21,13 @@ int main(void)
 	__builtin_prefetch(p, 1, 3);
 	if (0)
 		__builtin_trap();
+	putchar('\n');
+
+	putchar('0' + (__builtin_abs(-5) == 5));
+	putchar('0' + (__builtin_abs(3) == 3));
+	putchar('0' + (__builtin_labs(-123456L) == 123456L));
+	putchar('0' + (__builtin_isnan(0.0 / 0.0) != 0));
+	putchar('0' + (__builtin_isnan(1.0) == 0));
 	putchar('\n');
 	return 0;
 }

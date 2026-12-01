@@ -261,6 +261,7 @@ enum {
 	BRKCC_ND_FFS,
 	BRKCC_ND_PARITY,
 	BRKCC_ND_TRAP,
+	BRKCC_ND_ABS,
 };
 
 struct brkcc_sym;
