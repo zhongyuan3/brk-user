@@ -85,13 +85,15 @@ compiler with common GNU extensions and standard ELF support.
     definition, and attributes inside declarators.
 32. GNU `__builtin_ffs`/`parity` variants, `prefetch`, `assume_aligned`,
     `expect_with_probability`, `launder`, `trap`, `abs` and `isnan`.
+33. C99 flexible array member declaration, `sizeof` and trailing-storage
+    access.
 
 ## Remaining C99 work
 
 - Universal character names (`\u`/`\U`) in identifiers.
 - `_Imaginary` (an optional C99 feature; rejected explicitly).
 - Remaining initializer edge cases and constraint diagnostics.
-- GNU empty structs and full flexible-array-member initialization.
+- GNU empty structs and GNU initialization of flexible array members.
 - Remaining integer conversion rules.
 
 ## Remaining GNU work

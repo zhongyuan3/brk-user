@@ -187,6 +187,8 @@ cc -std=gnu99 -ffreestanding /home/tests/cc/gnu_attr_decl.c -o /tmp/gnu_attr_dec
 /tmp/gnu_attr_decl
 cc -std=gnu99 -ffreestanding /home/tests/cc/gnu_builtin_more.c -o /tmp/gnu_builtin_more
 /tmp/gnu_builtin_more
+cc -std=gnu99 -ffreestanding /home/tests/cc/c99_flex_array.c -o /tmp/c99_flex_array
+/tmp/c99_flex_array
 cc -fpic -std=gnu99 -ffreestanding /home/tests/cc/gnu_pic.c -o /tmp/gnu_pic
 /tmp/gnu_pic
 cc -fpic -pie -std=gnu99 -ffreestanding /home/tests/cc/gnu_pic.c -o /tmp/gnu_pie

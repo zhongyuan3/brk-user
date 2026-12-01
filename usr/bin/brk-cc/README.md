@@ -206,7 +206,6 @@ Not supported:
   expects 128-bit long double
 - All edge cases of mixing designated initializers with complex brace elision
 - Global aggregate copy initialization (e.g. file-scope `struct P p = other;`)
-- Flexible array members
 - By-value `struct`/`union` arguments through `...` (`va_arg` of an aggregate)
 - GCC-identical bit-field packing for unusual mixed base types; the private
   layout is documented in `docs/cc-internal-abi.md`
@@ -384,7 +383,6 @@ the remaining `long double` gaps.
 
 These limitations exist to keep the implementation sufficiently small:
 
-- Flexible array members
 - Chained designators, mixing with complex brace elision
 - Global aggregate copy initialization
 - Linker relaxation
