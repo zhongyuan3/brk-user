@@ -169,10 +169,12 @@ compiler with common GNU extensions and standard ELF support.
   and exit successfully; 219 match their expected output exactly.  The
   only output mismatch is the 128-bit `long double` ABI fixture.
 - Existing `tests/cc` fixtures, including the new C99/GNU cases.
-- TCC `tests2`: all portable cases compile and the selected runtime
-  outputs match.  The remaining gaps are extended inline asm,
-  `<stdatomic.h>`, `#pragma pack`, nested designator continuation and
-  platform-specific tests.
+- TCC `tests2`: 132 of 147 sources compile with brk-cc.  The 15
+  remaining are extended inline asm, `<stdatomic.h>`, nested
+  designator continuation, and tests TCC itself skips on this target
+  (x86 fastcall, ARM/Windows asm, implicit-int and non-standard array
+  assignment).  Selected compiled tests match their `.expect` output,
+  including the range/struct initializer tests.
 - `readelf`, `objdump`, `nm`, `ar` and `ld -r` format checks, plus
   optional linking of GNU RISC-V TLS objects.
 - On-target `brk-cc` compile/run, the self-built toolchain, Lua 5.5.1,
