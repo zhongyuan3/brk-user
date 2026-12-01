@@ -1004,6 +1004,20 @@ static void do_auipc(int rd, struct atok *t, int *i, int n)
 		return;
 	}
 	if (*i < n && t[*i].kind == AT_IDENT &&
+	    !strcmp(t[*i].text, "%tls_ie_pcrel_hi")) {
+		(*i)++;
+		expect_punct(t, i, n, '(');
+		expr_parse(t, i, n, &e);
+		expect_punct(t, i, n, ')');
+		if (!e.has_sym)
+			brkcc_fatal("%s:%d: %%tls_ie_pcrel_hi requires a symbol",
+				    asm_path, asm_line);
+		brkcc_add_reloc(BRKCC_R_TLS_IE_HI20, e.sym,
+				expr_reloc_addend(&e, pos));
+		out_insn(brkcc_enc_u(0x17, rd, 0));
+		return;
+	}
+	if (*i < n && t[*i].kind == AT_IDENT &&
 	    !strcmp(t[*i].text, "%got_pcrel_hi")) {
 		(*i)++;
 		expect_punct(t, i, n, '(');

@@ -10,7 +10,7 @@ compiler with common GNU extensions and standard ELF support.
   `double`.
 - Static TLS, PIC/shared objects and dynamic linking are in scope; static
   TLS, PIC/PIE, shared objects and dynamic linking landed with the ELF
-  work; initial-exec/TLSDESC TLS remains future work.
+  work; initial-exec TLS is implemented and TLSDESC remains future work.
 - The default executable format remains the static BRK ELF image.  The
   optional shared musl sysroot (`make musl-shared`) enables dynamic
   executables and shared libraries.
@@ -62,6 +62,8 @@ compiler with common GNU extensions and standard ELF support.
     aliases the double representation): `i`/`j` imaginary literals,
     arithmetic, comparisons, conversions, initializers, GNU compound
     literals, `__builtin_complex`/`CMPLX`, and the LP64D complex ABI.
+22. Initial-exec TLS through GOT-held `R_RISCV_TLS_TPREL64` offsets,
+    including static, PIE and startup-loaded shared objects.
 
 ## Remaining C99 work
 
@@ -84,10 +86,10 @@ compiler with common GNU extensions and standard ELF support.
 
 - COMDAT groups and `.comment` handling.
 - Symbol visibility, aliases, weak/common merging and absolute symbols.
-- Remaining PIC/TLS relocations: initial-exec/TLSDESC, `SET*` and `PLT32`.
+- Remaining PIC/TLS relocations: TLSDESC, `SET*` and `PLT32`.
 - Section-aware executable layout and read-only segments.
 - Symbol versioning.
-- `TLS_TPREL64`/initial-exec and TLSDESC for dynamic `dlopen`.
+- TLSDESC for dynamic `dlopen` modules.
 
 ## Verification gates
 

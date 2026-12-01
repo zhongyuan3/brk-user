@@ -48,6 +48,8 @@ int main(int argc, char **argv)
 			pic = true;
 		} else if (!strcmp(argv[i], "-ftls-model=global-dynamic")) {
 			tls_model = BRKCC_TLS_GLOBAL_DYNAMIC;
+		} else if (!strcmp(argv[i], "-ftls-model=initial-exec")) {
+			tls_model = BRKCC_TLS_INITIAL_EXEC;
 		} else if (!strcmp(argv[i], "-ftls-model=local-exec")) {
 			tls_model = BRKCC_TLS_LOCAL_EXEC;
 		} else if (!strcmp(argv[i], "-h") ||

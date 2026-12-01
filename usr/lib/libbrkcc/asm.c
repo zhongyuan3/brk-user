@@ -464,6 +464,10 @@ static void print_reloc(FILE *fp, unsigned int ins, struct brkcc_reloc *r)
 		fprintf(fp, "\tauipc %s, %%tls_gd_hi(%s)\n", r_name(rd),
 			name);
 		break;
+	case BRKCC_R_TLS_IE_HI20:
+		fprintf(fp, "\tauipc %s, %%tls_ie_pcrel_hi(%s)\n", r_name(rd),
+			name);
+		break;
 	case BRKCC_R_PCREL_HI20:
 		fprintf(fp, "\tauipc %s, %%pcrel_hi(%s)\n", r_name(rd),
 			name);

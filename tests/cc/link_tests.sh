@@ -395,6 +395,17 @@ if command -v readelf >/dev/null 2>&1; then
 	else
 		fail "visibility shared-object link"
 	fi
+	if run_cc -shared -fpic -ftls-model=initial-exec \
+		"$src_dir/gnu_tls_ie.c" -o "$TMP/libie.so"; then
+		if readelf -rW --use-dynamic "$TMP/libie.so" 2>/dev/null |
+				grep -q 'TLS_TPREL64'; then
+			note "initial-exec TLS_TPREL64 relocation"
+		else
+			fail "missing initial-exec TLS relocation"
+		fi
+	else
+		fail "initial-exec TLS shared-object link"
+	fi
 	if run_cc -shared -fpic -rpath /opt/lib "$src_dir/gnu_shared.c" \
 		-o "$TMP/librpath.so"; then
 		if readelf -dW "$TMP/librpath.so" 2>/dev/null |

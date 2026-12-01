@@ -235,7 +235,7 @@ struct driver {
 	bool pie;
 	bool shared;
 	bool dynamic_link;
-	bool tls_gd;
+	const char *tls_model;
 	bool symbolic;
 	const char *interp;
 	const char *soname;
@@ -317,7 +317,7 @@ static int run_cpp(const char *input, const char *out, struct args *opts)
 }
 
 static int run_cc1(const char *input, const char *out, bool hosted, bool pic,
-		   bool tls_gd)
+		   const char *tls_model)
 {
 	struct args a;
 
@@ -328,8 +328,12 @@ static int run_cc1(const char *input, const char *out, bool hosted, bool pic,
 	args_push(&a, hosted ? "-fhosted" : "-ffreestanding");
 	if (pic)
 		args_push(&a, "-fpic");
-	if (tls_gd)
-		args_push(&a, "-ftls-model=global-dynamic");
+	if (tls_model) {
+		char opt[64];
+
+		snprintf(opt, sizeof(opt), "-ftls-model=%s", tls_model);
+		args_push(&a, opt);
+	}
 	args_push(&a, input);
 	run_or_die("brk-cc1", &a);
 	free(a.v);
@@ -365,7 +369,7 @@ static void compile_to_object(const char *input, const char *obj,
 	pp = temp_for(input, ".i");
 	asm_path = temp_for(input, ".s");
 	run_cpp(input, pp, &d->cpp_opts);
-	run_cc1(pp, asm_path, d->hosted, d->pic, d->tls_gd);
+	run_cc1(pp, asm_path, d->hosted, d->pic, d->tls_model);
 	run_as(asm_path, obj, d->cco2_object);
 }
 
@@ -392,13 +396,13 @@ static void compile_each(struct driver *d, const char *suffix, bool assemble)
 			char *asm_path = temp_for(d->inputs[i], ".s");
 
 			run_cpp(d->inputs[i], pp, &d->cpp_opts);
-			run_cc1(pp, asm_path, d->hosted, d->pic, d->tls_gd);
+			run_cc1(pp, asm_path, d->hosted, d->pic, d->tls_model);
 			run_as(asm_path, out, d->cco2_object);
 		} else {
 			char *pp = temp_for(d->inputs[i], ".i");
 
 			run_cpp(d->inputs[i], pp, &d->cpp_opts);
-			run_cc1(pp, out, d->hosted, d->pic, d->tls_gd);
+			run_cc1(pp, out, d->hosted, d->pic, d->tls_model);
 		}
 		if (out != d->out)
 			free(out);
@@ -552,7 +556,7 @@ int main(int argc, char **argv)
 			d.pie = false;
 		} else if (!strcmp(argv[i], "-shared")) {
 			d.shared = true;
-			d.tls_gd = true;
+			d.tls_model = "global-dynamic";
 			set_pic(&d, 1);
 		} else if (!strcmp(argv[i], "-dynamic-linker")) {
 			if (i + 1 >= argc)
@@ -573,9 +577,11 @@ int main(int argc, char **argv)
 		} else if (!strcmp(argv[i], "-Bsymbolic")) {
 			d.symbolic = true;
 		} else if (!strcmp(argv[i], "-ftls-model=global-dynamic")) {
-			d.tls_gd = true;
+			d.tls_model = "global-dynamic";
+		} else if (!strcmp(argv[i], "-ftls-model=initial-exec")) {
+			d.tls_model = "initial-exec";
 		} else if (!strcmp(argv[i], "-ftls-model=local-exec")) {
-			d.tls_gd = false;
+			d.tls_model = "local-exec";
 		} else if (!strcmp(argv[i], "-crt1")) {
 			if (i + 1 >= argc)
 				usage(argv[0]);

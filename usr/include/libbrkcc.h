@@ -497,6 +497,7 @@ enum {
 	BRKCC_R_TPREL_LO12S,
 	BRKCC_R_CALL_PLT,
 	BRKCC_R_TLS_GD_HI20,
+	BRKCC_R_TLS_IE_HI20,
 };
 
 struct brkcc_unit {
@@ -555,6 +556,7 @@ void brkcc_i_pcrel_la(int rd, struct brkcc_sym *sym, long addend);
 void brkcc_i_got_la(int rd, struct brkcc_sym *sym, long addend);
 void brkcc_i_tls_la(int rd, struct brkcc_sym *sym, long addend);
 void brkcc_i_tls_gd_la(int rd, struct brkcc_sym *sym, long addend);
+void brkcc_i_tls_ie_la(int rd, struct brkcc_sym *sym, long addend);
 void brkcc_i_call_sym(struct brkcc_sym *sym);
 void brkcc_i_call_plt_sym(struct brkcc_sym *sym);
 unsigned int brkcc_rd_of(unsigned int ins);
@@ -585,7 +587,11 @@ void brkcc_gen_start(struct brkcc_sym *main_sym);
 void brkcc_reset_codegen_state(void);
 extern bool brkcc_cc_hosted;
 extern bool brkcc_pic;
-enum { BRKCC_TLS_LOCAL_EXEC = 0, BRKCC_TLS_GLOBAL_DYNAMIC };
+enum {
+	BRKCC_TLS_LOCAL_EXEC = 0,
+	BRKCC_TLS_GLOBAL_DYNAMIC,
+	BRKCC_TLS_INITIAL_EXEC,
+};
 extern int brkcc_tls_model;
 enum { BRKCC_STV_DEFAULT = 0, BRKCC_STV_INTERNAL, BRKCC_STV_HIDDEN,
        BRKCC_STV_PROTECTED };

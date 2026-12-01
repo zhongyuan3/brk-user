@@ -263,14 +263,21 @@ GNU `visibility("default"/"protected"/"hidden"/"internal")` and
 all definitions locally.  Undefined symbols become dynamic imports resolved
 by the runtime loader.  `-soname NAME` records a `DT_SONAME`.
 
-`-shared` also switches `__thread`/`_Thread_local` accesses to the
-global-dynamic TLS model.  The compiler emits a two-word TLS descriptor
-and calls `__tls_get_addr`; the linker generates `R_RISCV_TLS_DTPMOD64`
-and `R_RISCV_TLS_DTPREL64` relocations and a `PT_TLS` template.  Use
-`-ftls-model=local-exec` to override the model for a non-shared build,
-or `-ftls-model=global-dynamic` explicitly.  Local-exec TLS is rejected
-when linking a shared object, because the shared library's TLS block
-offset is assigned by the runtime loader.
+`-shared` switches `__thread`/`_Thread_local` accesses to the
+global-dynamic TLS model by default.  The compiler emits a two-word TLS
+descriptor and calls `__tls_get_addr`; the linker generates
+`R_RISCV_TLS_DTPMOD64` and `R_RISCV_TLS_DTPREL64` relocations and a
+`PT_TLS` template.  Use `-ftls-model=local-exec` to override the model
+for a non-shared build, or `-ftls-model=global-dynamic` explicitly.
+Local-exec TLS is rejected when linking a shared object, because the
+shared library's TLS block offset is assigned by the runtime loader.
+
+`-ftls-model=initial-exec` uses a GOT slot holding the TP-relative
+offset: the link step emits `R_RISCV_TLS_TPREL64` for dynamic objects,
+or writes the known offset for static/PIE output.  This works for
+startup-loaded shared objects; a module loaded with `dlopen` that uses
+its own initial-exec TLS is rejected by the runtime loader.  TLSDESC is
+not implemented yet.
 
 A dynamic executable uses `-dynamic-linker PATH` and normally
 `-crt1 /usr/lib/crt1.o`; the driver then adds `-lc`, emits `PT_INTERP`,

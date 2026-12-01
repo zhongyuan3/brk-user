@@ -152,6 +152,9 @@ cc -std=gnu99 -ffreestanding /home/tests/cc/c99_logic.c -o /tmp/c99_logic
 /tmp/c99_logic
 cc -std=gnu99 -ffreestanding /home/tests/cc/c99_complex.c -o /tmp/c99_complex
 /tmp/c99_complex
+cc -std=gnu99 -ffreestanding -ftls-model=initial-exec \
+   /home/tests/cc/gnu_tls_ie.c -o /tmp/gnu_tls_ie
+/tmp/gnu_tls_ie
 cc -fpic -std=gnu99 -ffreestanding /home/tests/cc/gnu_pic.c -o /tmp/gnu_pic
 /tmp/gnu_pic
 cc -fpic -pie -std=gnu99 -ffreestanding /home/tests/cc/gnu_pic.c -o /tmp/gnu_pie

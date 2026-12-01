@@ -629,7 +629,8 @@ static struct brkcc_reloc *find_pcrel_hi(struct brkcc_unit *u, struct brkcc_relo
 	for (r = u->relocs; r; r = r->next) {
 		if ((r->kind == BRKCC_R_PCREL_HI20 ||
 		     r->kind == BRKCC_R_GOT_HI20 ||
-		     r->kind == BRKCC_R_TLS_GD_HI20) &&
+		     r->kind == BRKCC_R_TLS_GD_HI20 ||
+		     r->kind == BRKCC_R_TLS_IE_HI20) &&
 		    r->pos == lo->sym->offset)
 			return r;
 	}
@@ -672,6 +673,7 @@ static void patch_one_text_reloc(struct brkcc_unit *u, struct brkcc_reloc *r,
 
 	switch (r->kind) {
 	case BRKCC_R_GOT_HI20:
+	case BRKCC_R_TLS_IE_HI20:
 		target = got_base + (unsigned long)r->got_index * 8;
 		diff = (long long)target - (long long)pos_abs;
 		data = hi20_value(diff, r->sym->name);
@@ -746,7 +748,8 @@ static void patch_one_text_reloc(struct brkcc_unit *u, struct brkcc_reloc *r,
 		if (!hi)
 			brkcc_fatal("missing PCREL_HI20 pair for '%s'",
 			      r->sym->name);
-		if (hi->kind == BRKCC_R_GOT_HI20)
+		if (hi->kind == BRKCC_R_GOT_HI20 ||
+		    hi->kind == BRKCC_R_TLS_IE_HI20)
 			target = got_base + (unsigned long)hi->got_index * 8;
 		else if (hi->kind == BRKCC_R_TLS_GD_HI20)
 			target = got_base +
@@ -775,7 +778,8 @@ static void patch_one_text_reloc(struct brkcc_unit *u, struct brkcc_reloc *r,
 		if (!hi)
 			brkcc_fatal("missing PCREL_HI20 pair for '%s'",
 			      r->sym->name);
-		if (hi->kind == BRKCC_R_GOT_HI20)
+		if (hi->kind == BRKCC_R_GOT_HI20 ||
+		    hi->kind == BRKCC_R_TLS_IE_HI20)
 			target = got_base + (unsigned long)hi->got_index * 8;
 		else if (hi->kind == BRKCC_R_TLS_GD_HI20)
 			target = got_base +
@@ -1502,7 +1506,8 @@ void brkcc_link_dynamic(const char *path)
 		struct brkcc_reloc *r;
 
 		for (r = u->relocs; r; r = r->next) {
-			if (r->kind == BRKCC_R_GOT_HI20)
+			if (r->kind == BRKCC_R_GOT_HI20 ||
+			    r->kind == BRKCC_R_TLS_IE_HI20)
 				r->got_index = got_count++;
 		}
 	}
@@ -1745,6 +1750,39 @@ void brkcc_link_dynamic(const char *path)
 						  &link_ndyn_rels,
 						  &link_dyn_rels_cap, off, 2,
 						  (unsigned int)idx, 0);
+			}
+		}
+		for (r = u->relocs; r; r = r->next) {
+			struct brkcc_sym *def;
+			unsigned long off;
+
+			if (r->kind != BRKCC_R_TLS_IE_HI20)
+				continue;
+			off = got_base + (unsigned long)r->got_index * 8;
+			def = dynamic_lookup_def(r->sym);
+			if (!def)
+				brkcc_fatal("undefined initial-exec TLS symbol '%s'",
+					    r->sym->name);
+			if (!def->is_tls)
+				brkcc_fatal("initial-exec access to non-TLS symbol '%s'",
+					    def->name);
+			if (!symbol_preemptible(def)) {
+				add_dynamic_reloc(&link_dyn_rels,
+						  &link_ndyn_rels,
+						  &link_dyn_rels_cap, off, 11,
+						  0, (long)def->addr +
+						     r->addend);
+			} else {
+				int idx = dynamic_symbol_index(r->sym->name);
+
+				if (idx < 0)
+					brkcc_fatal("internal error: missing TLS symbol '%s'",
+						    r->sym->name);
+				add_dynamic_reloc(&link_dyn_rels,
+						  &link_ndyn_rels,
+						  &link_dyn_rels_cap, off, 11,
+						  (unsigned int)idx,
+						  r->addend);
 			}
 		}
 		for (s = u->syms; s; s = s->next) {
@@ -2429,7 +2467,8 @@ void brkcc_link_and_write(const char *path)
 		struct brkcc_reloc *r;
 
 		for (r = u->relocs; r; r = r->next) {
-			if (r->kind == BRKCC_R_GOT_HI20)
+			if (r->kind == BRKCC_R_GOT_HI20 ||
+			    r->kind == BRKCC_R_TLS_IE_HI20)
 				r->got_index = got_count++;
 		}
 	}
@@ -2574,6 +2613,15 @@ void brkcc_link_and_write(const char *path)
 		for (r = u->relocs; r; r = r->next) {
 			unsigned long val;
 
+			if (r->kind == BRKCC_R_TLS_IE_HI20) {
+				val = add_addend(resolve_sym(r->sym),
+						 r->addend, "TLS",
+						 r->sym->name);
+				put64(data + got_off +
+					      (unsigned long)r->got_index * 8,
+				      val);
+				continue;
+			}
 			if (r->kind != BRKCC_R_GOT_HI20)
 				continue;
 			val = add_addend(resolve_sym(r->sym), r->addend,

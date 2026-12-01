@@ -51,6 +51,7 @@
 #define R_RISCV_CALL_PLT 19
 #define R_RISCV_GOT_HI20 20
 #define R_RISCV_TLS_GD_HI20 22
+#define R_RISCV_TLS_GOT_HI20 21
 #define R_RISCV_PCREL_HI20 23
 #define R_RISCV_PCREL_LO12_I 24
 #define R_RISCV_PCREL_LO12_S 25
@@ -419,6 +420,9 @@ void brkcc_write_elf_object(const char *path, struct brkcc_unit *u)
 			break;
 		case BRKCC_R_TLS_GD_HI20:
 			type = R_RISCV_TLS_GD_HI20;
+			break;
+		case BRKCC_R_TLS_IE_HI20:
+			type = R_RISCV_TLS_GOT_HI20;
 			break;
 		case BRKCC_R_TPREL_HI20:
 			type = R_RISCV_TPREL_HI20;
@@ -1348,6 +1352,9 @@ struct brkcc_unit *brkcc_read_elf_object(const char *path, const unsigned char *
 					break;
 				case R_RISCV_TLS_GD_HI20:
 					kind = BRKCC_R_TLS_GD_HI20;
+					break;
+				case R_RISCV_TLS_GOT_HI20:
+					kind = BRKCC_R_TLS_IE_HI20;
 					break;
 				case R_RISCV_PCREL_HI20:
 					kind = BRKCC_R_PCREL_HI20;

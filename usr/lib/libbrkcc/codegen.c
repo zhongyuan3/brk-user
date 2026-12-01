@@ -935,6 +935,8 @@ static void emit_sym_addr(int rd, struct brkcc_sym *sym, long addend)
 		if (brkcc_tls_model == BRKCC_TLS_GLOBAL_DYNAMIC) {
 			brkcc_i_tls_gd_la(rd, sym, addend);
 			emit_call(tls_get_addr_sym());
+		} else if (brkcc_tls_model == BRKCC_TLS_INITIAL_EXEC) {
+			brkcc_i_tls_ie_la(rd, sym, addend);
 		} else {
 			brkcc_i_tls_la(rd, sym, addend);
 		}
