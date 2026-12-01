@@ -181,6 +181,10 @@ cc -std=gnu99 -ffreestanding /home/tests/cc/gnu_pragma_macro.c -o /tmp/gnu_pragm
 /tmp/gnu_pragma_macro
 cc -std=gnu99 -ffreestanding /home/tests/cc/c99_wide_utf8.c -o /tmp/c99_wide_utf8
 /tmp/c99_wide_utf8
+cc -std=gnu99 -ffreestanding /home/tests/cc/c99_forward_enum.c -o /tmp/c99_forward_enum
+/tmp/c99_forward_enum
+cc -std=gnu99 -ffreestanding /home/tests/cc/gnu_attr_decl.c -o /tmp/gnu_attr_decl
+/tmp/gnu_attr_decl
 cc -fpic -std=gnu99 -ffreestanding /home/tests/cc/gnu_pic.c -o /tmp/gnu_pic
 /tmp/gnu_pic
 cc -fpic -pie -std=gnu99 -ffreestanding /home/tests/cc/gnu_pic.c -o /tmp/gnu_pie

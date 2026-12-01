@@ -81,6 +81,8 @@ compiler with common GNU extensions and standard ELF support.
     unsigned underlying type (including enum bit-fields).
 30. `#pragma push_macro`/`pop_macro`, UTF-8 source decoding in wide
     literals, and dynamic relocations for function pointers to imports.
+31. Forward-declared enums that keep one type object across the later
+    definition, and attributes inside declarators.
 
 ## Remaining C99 work
 
@@ -107,6 +109,10 @@ compiler with common GNU extensions and standard ELF support.
 ## Verification gates
 
 - `c-testsuite`, selected GCC C99 tests and TCC `tests/tests2`.
+  Current `c-testsuite` single-exec result: 217 of 218 compilable
+  tests pass.  The only failure is the 128-bit `long double` ABI
+  fixture.  Two fixtures are not compiled: GNU empty-struct/flexible
+  array initialization and C11 `_Generic`.
 - Existing `tests/cc` fixtures, including the new C99 cases.
 - `readelf`, `objdump`, `nm`, `ar` and `ld -r` format checks.
 - On-target `brk-cc` compile/run and, eventually, self-hosting.

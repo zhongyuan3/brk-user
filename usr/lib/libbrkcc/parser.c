@@ -406,7 +406,8 @@ static struct brkcc_type *new_tag(int kind, const char *name)
 	struct tag_sym *t;
 
 	if (kind == TAG_ENUM) {
-		ty = brkcc_ty_int;
+		ty = brkcc_new_type(BRKCC_TY_INT, 4, 4, false);
+		ty->is_complete = false;
 	} else {
 		ty = brkcc_new_aggregate_type(
 			kind == TAG_STRUCT ? BRKCC_TY_STRUCT : BRKCC_TY_UNION, name);
@@ -450,22 +451,6 @@ static struct brkcc_type *find_tag_current(int kind, const char *name)
 		}
 	}
 	return new_tag(kind, name);
-}
-
-static void tag_set_type_current(int kind, const char *name,
-				 struct brkcc_type *ty)
-{
-	struct tag_sym *t;
-
-	for (t = tags; t != tag_scope_start; t = t->next) {
-		if (!strcmp(t->name, name)) {
-			if (t->kind != kind)
-				brkcc_fatal("tag '%s' redeclared as a different kind",
-				      name);
-			t->ty = ty;
-			return;
-		}
-	}
 }
 
 static bool find_const(const char *name, long *out)
@@ -1609,7 +1594,11 @@ static struct declarator parse_declarator_inner(struct brkcc_type *base, bool ab
 	    !(brkcc_tokens[tok_pos + 1].kind == BRKCC_TK_PUNCT &&
 	      brkcc_tokens[tok_pos + 1].text &&
 	      !strcmp(brkcc_tokens[tok_pos + 1].text, ")")) &&
-	    !is_typename_at(tok_pos + 1)) {
+	    !(is_typename_at(tok_pos + 1) &&
+	      !(brkcc_tokens[tok_pos + 1].text &&
+		(!strcmp(brkcc_tokens[tok_pos + 1].text, "__attribute__") ||
+		 !strcmp(brkcc_tokens[tok_pos + 1].text, "__attribute") ||
+		 !strcmp(brkcc_tokens[tok_pos + 1].text, "__extension__"))))) {
 		struct brkcc_type *ph =
 			brkcc_new_type(BRKCC_TY_PLACEHOLDER, 0, 0, false);
 		struct declarator inner;
@@ -2040,13 +2029,15 @@ static struct brkcc_type *parse_enum_spec(void)
 			break;
 		}
 		{
-			struct brkcc_type *ety = negative ? brkcc_ty_int :
-							    brkcc_ty_uint;
+			struct brkcc_type *ety;
 
-			if (tag) {
-				(void)find_tag_current(TAG_ENUM, tag);
-				tag_set_type_current(TAG_ENUM, tag, ety);
-			}
+			if (tag)
+				ety = find_tag_current(TAG_ENUM, tag);
+			else
+				ety = brkcc_new_type(BRKCC_TY_INT, 4, 4,
+						     false);
+			ety->is_unsigned = !negative;
+			ety->is_complete = true;
 			free(tag);
 			return ety;
 		}
