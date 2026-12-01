@@ -166,7 +166,11 @@ compiler with common GNU extensions and standard ELF support.
   Current `c-testsuite` single-exec result: all 220 fixtures compile
   and exit successfully; 219 match their expected output exactly.  The
   only output mismatch is the 128-bit `long double` ABI fixture.
-- Existing `tests/cc` fixtures, including the new C99 cases.
+- Existing `tests/cc` fixtures, including the new C99/GNU cases.
+- TCC `tests2`: all portable cases compile and the selected runtime
+  outputs match.  The remaining gaps are extended inline asm,
+  `<stdatomic.h>`, `#pragma pack`, static label-address initializers,
+  nested designator continuation and platform-specific tests.
 - `readelf`, `objdump`, `nm`, `ar` and `ld -r` format checks, plus
   optional linking of GNU RISC-V TLS objects.
 - On-target `brk-cc` compile/run, the self-built toolchain, Lua 5.5.1,
