@@ -2884,8 +2884,33 @@ static struct brkcc_node *wrap_block(struct brkcc_node *body)
 	return n;
 }
 
+static void parse_static_assert(void)
+{
+	struct brkcc_node *e;
+	long v;
+
+	expect("(");
+	e = parse_assign();
+	expect(",");
+	if (is_kind(BRKCC_TK_STR))
+		tok_pos++;
+	else
+		brkcc_fatal("expected string literal in _Static_assert");
+	expect(")");
+	expect(";");
+	if (!const_expr_p(e))
+		brkcc_fatal("_Static_assert expression is not constant");
+	v = eval_const(e);
+	if (!v)
+		brkcc_fatal("static assertion failed");
+}
+
 static struct brkcc_node *parse_stmt(void)
 {
+	if (consume("_Static_assert")) {
+		parse_static_assert();
+		return brkcc_new_node(BRKCC_ND_NULL);
+	}
 	if (is("{"))
 		return parse_block();
 	if (consume("switch")) {
@@ -3554,6 +3579,17 @@ static struct brkcc_node *parse_unary(void)
 		u->val = -1;
 		return u;
 	}
+	if (consume("_Alignof") || consume("__alignof__")) {
+		if (is("(") && is_typename_at(tok_pos + 1)) {
+			struct brkcc_type *ty;
+
+			tok_pos++;
+			ty = parse_type_name();
+			expect(")");
+			return brkcc_new_num(ty->align ? ty->align : 1);
+		}
+		brkcc_fatal("_Alignof requires a type name");
+	}
 	if (consume("sizeof")) {
 		if (is("(") && is_typename_at(tok_pos + 1)) {
 			struct brkcc_type *ty;
@@ -3808,6 +3844,10 @@ void brkcc_parse_translation_unit(void)
 
 		if (consume(";"))
 			continue;
+		if (consume("_Static_assert")) {
+			parse_static_assert();
+			continue;
+		}
 		base = parse_declspec();
 		is_typedef = declspec_typedef;
 		is_static = declspec_static;
