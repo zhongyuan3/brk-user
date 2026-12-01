@@ -155,6 +155,8 @@ cc -std=gnu99 -ffreestanding /home/tests/cc/c99_complex.c -o /tmp/c99_complex
 cc -std=gnu99 -ffreestanding -ftls-model=initial-exec \
    /home/tests/cc/gnu_tls_ie.c -o /tmp/gnu_tls_ie
 /tmp/gnu_tls_ie
+cc -std=gnu99 -ffreestanding /home/tests/cc/c99_va_aggregate.c -o /tmp/c99_va_aggregate
+/tmp/c99_va_aggregate
 cc -fpic -std=gnu99 -ffreestanding /home/tests/cc/gnu_pic.c -o /tmp/gnu_pic
 /tmp/gnu_pic
 cc -fpic -pie -std=gnu99 -ffreestanding /home/tests/cc/gnu_pic.c -o /tmp/gnu_pie

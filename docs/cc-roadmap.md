@@ -64,6 +64,8 @@ compiler with common GNU extensions and standard ELF support.
     literals, `__builtin_complex`/`CMPLX`, and the LP64D complex ABI.
 22. Initial-exec TLS through GOT-held `R_RISCV_TLS_TPREL64` offsets,
     including static, PIE and startup-loaded shared objects.
+23. `va_arg` for small aggregates and by-reference aggregates, with
+    the variadic integer convention.
 
 ## Remaining C99 work
 
@@ -72,7 +74,6 @@ compiler with common GNU extensions and standard ELF support.
 - File-scope compound literals and remaining initializer edge cases.
 - Complete C99 integer literal typing and integer conversion rules.
 - C99 `inline` linkage semantics and remaining constraint diagnostics.
-- `va_arg` for aggregates.
 - Complete bit-field psABI layout.
 
 ## Remaining GNU work

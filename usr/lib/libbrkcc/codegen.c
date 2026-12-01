@@ -1833,8 +1833,17 @@ static void gen_float_const(struct brkcc_node *n)
 
 static void gen_va_arg(struct brkcc_node *n)
 {
+	struct abi_value v;
 	int align = n->ty->align > 8 ? n->ty->align : 8;
 	int step = brkcc_align_to(n->ty->size > 8 ? n->ty->size : 8, align);
+	bool mem;
+
+	classify_value(n->ty, false, &v);
+	mem = v.mem;
+	if (mem) {
+		align = 8;
+		step = 8;
+	}
 
 	gen_addr(n->lhs);
 	brkcc_i_mv(BRKCC_T2, BRKCC_A0);            /* address of the va_list object */
@@ -1846,6 +1855,10 @@ static void gen_va_arg(struct brkcc_node *n)
 	}
 	brkcc_i_addi(BRKCC_T1, BRKCC_T0, step);
 	brkcc_i_sd(BRKCC_T1, BRKCC_T2, 0);         /* advance ap */
+	if (mem) {
+		brkcc_i_ld(BRKCC_A0, BRKCC_T0, 0);
+		return;
+	}
 	if (brkcc_is_aggregate(n->ty)) {
 		brkcc_i_mv(BRKCC_A0, BRKCC_T0);
 		return;
