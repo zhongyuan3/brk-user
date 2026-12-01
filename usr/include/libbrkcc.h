@@ -413,6 +413,7 @@ enum {
 	BRKCC_T0 = 5,
 	BRKCC_T1 = 6,
 	BRKCC_T2 = 7,
+	BRKCC_T3 = 28,
 	BRKCC_S0 = 8,
 	BRKCC_S1 = 9,
 	BRKCC_A0 = 10,

@@ -763,7 +763,15 @@ static void load_word_size(int rd, int base, int off, int size)
 		brkcc_i_ld(rd, BRKCC_T6, 0);
 		break;
 	default:
-		brkcc_fatal("internal error: bad ABI word size");
+		/* 3, 5, 6 or 7 bytes packed into one integer word. */
+		brkcc_i_li(rd, 0);
+		for (int i = size - 1; i >= 0; i--) {
+			brkcc_i_lbu(BRKCC_T3, BRKCC_T6, i);
+			if (i != size - 1)
+				i_slli(rd, rd, 8);
+			brkcc_i_r(0, 6, rd, rd, BRKCC_T3); /* or */
+		}
+		break;
 	}
 }
 
@@ -784,7 +792,12 @@ static void store_word_size(int reg, int base, int off, int size)
 		brkcc_i_sd(reg, BRKCC_T6, 0);
 		break;
 	default:
-		brkcc_fatal("internal error: bad ABI word size");
+		brkcc_i_mv(BRKCC_T3, reg);
+		for (int i = 0; i < size; i++) {
+			brkcc_i_sb(BRKCC_T3, BRKCC_T6, i);
+			i_srli(BRKCC_T3, BRKCC_T3, 8);
+		}
+		break;
 	}
 }
 
