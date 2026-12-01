@@ -131,6 +131,9 @@ compiler with common GNU extensions and standard ELF support.
     typedefs, block-scope function declarations, `__asm__` symbol
     labels, zero-length/tentative arrays, unsigned case ranges and
     empty aggregate locals/calls.
+47. K&R-style function definitions, VLA parameter bounds that refer to
+    earlier parameters, compatible VLA/fixed array types, and
+    prototype-scoped parameter tags that remain visible in the body.
 
 ## Remaining C99 work
 
@@ -138,8 +141,6 @@ compiler with common GNU extensions and standard ELF support.
 - Remaining initializer edge cases and constraint diagnostics,
   including nested designator continuation and static label-address
   initializers.
-- K&R-style function definitions and VLA parameter bounds that refer to
-  earlier parameters.
 - Remaining integer conversion rules.
 - Signedness and unsigned arithmetic in `#if` expressions.
 

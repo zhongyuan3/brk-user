@@ -393,20 +393,16 @@ struct brkcc_obj *brkcc_find_local(const char *name)
 	return NULL;
 }
 
-struct brkcc_obj *brkcc_new_local(const char *name, struct brkcc_type *ty, bool is_param,
-		      int param_index)
+void brkcc_register_local_obj(struct brkcc_obj *o)
 {
-	struct brkcc_obj *o = brkcc_xcalloc(1, sizeof(*o));
+	struct brkcc_type *ty = o->ty;
 
 	if (ty->size <= 0 &&
 	    !(ty->kind == BRKCC_TY_ARRAY && ty->array_len >= 0) &&
 	    !(brkcc_is_aggregate(ty) && ty->is_complete))
-		brkcc_fatal("incomplete type for local '%s'", name);
-	o->name = brkcc_xstrdup(name);
-	o->ty = ty;
+		brkcc_fatal("incomplete type for local '%s'",
+			    o->name ? o->name : "<local>");
 	o->is_local = true;
-	o->is_param = is_param;
-	o->param_index = param_index;
 	{
 		int align = ty->align;
 		int alloc;
@@ -424,6 +420,18 @@ struct brkcc_obj *brkcc_new_local(const char *name, struct brkcc_type *ty, bool 
 	}
 	o->next = brkcc_scope->vars;
 	brkcc_scope->vars = o;
+}
+
+struct brkcc_obj *brkcc_new_local(const char *name, struct brkcc_type *ty, bool is_param,
+		      int param_index)
+{
+	struct brkcc_obj *o = brkcc_xcalloc(1, sizeof(*o));
+
+	o->name = brkcc_xstrdup(name);
+	o->ty = ty;
+	o->is_param = is_param;
+	o->param_index = param_index;
+	brkcc_register_local_obj(o);
 	return o;
 }
 

@@ -175,6 +175,8 @@ Expressions:
 - C11 `_Alignas`, `_Atomic` type specifiers (accepted), `typeof_unqual`
   and `__alignof__(expression)`
 - GNU `$` and raw UTF-8 identifiers, binary integer literals
+- K&R-style function definitions and C99 VLA parameter bounds using
+  earlier parameter names
 - GNU `__attribute__((cleanup(fn)))` on automatic variables
 - Libc-backed builtins: `__builtin_memcpy`/`memmove`/`memset`/
   `memcmp`, the string functions, `malloc`/`calloc`/`realloc`/`free`,

@@ -217,6 +217,10 @@ cc -std=gnu99 -ffreestanding /home/tests/cc/gnu_scope.c -o /tmp/gnu_scope
 /tmp/gnu_scope
 cc -std=gnu99 -ffreestanding /home/tests/cc/gnu_asm_label.c -o /tmp/gnu_asm_label
 /tmp/gnu_asm_label
+cc -std=gnu99 -ffreestanding /home/tests/cc/c99_vla_param.c -o /tmp/c99_vla_param
+/tmp/c99_vla_param
+cc -std=gnu99 -ffreestanding /home/tests/cc/c99_old_func.c -o /tmp/c99_old_func
+/tmp/c99_old_func
 cc -std=gnu99 -ffreestanding /home/tests/cc/c99_offsetof_array.c -o /tmp/c99_offsetof_array
 /tmp/c99_offsetof_array
 cc -std=gnu99 -ffreestanding /home/tests/cc/gnu_mode_attr.c -o /tmp/gnu_mode_attr
@@ -278,6 +282,8 @@ Expected results:
 - `c11_qualifiers`: `1111111`
 - `gnu_scope`: `01020`
 - `gnu_asm_label`: `74`
+- `c99_vla_param`: `1`
+- `c99_old_func`: `45`
 - `hosted_builtins`: `142171`
 - `smoke`:
 

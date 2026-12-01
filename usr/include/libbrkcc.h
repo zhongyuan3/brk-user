@@ -150,6 +150,7 @@ struct brkcc_type {
 	bool is_complex;
 	bool is_plain_char;
 	bool is_long_long;
+	bool old_style;
 	int attr_align;
 	struct brkcc_type *base;
 	int array_len;
@@ -161,6 +162,7 @@ struct brkcc_type {
 	int nmembers;
 	char *tag;
 	struct brkcc_type *unqual;
+	void *param_tags;
 };
 
 extern struct brkcc_type *brkcc_ty_void;
@@ -389,6 +391,7 @@ struct brkcc_obj {
 	bool is_param;
 	int param_index;
 	struct brkcc_sym *sym;
+	struct brkcc_obj *fn_origin;
 	struct brkcc_node *body;
 	struct brkcc_obj *va_area;
 	struct brkcc_obj *ret_ptr; /* hidden aggregate-return pointer */
@@ -418,6 +421,7 @@ void brkcc_leave_scope(void);
 struct brkcc_obj *brkcc_find_local(const char *name);
 struct brkcc_obj *brkcc_new_local(const char *name, struct brkcc_type *ty, bool is_param,
 		      int param_index);
+void brkcc_register_local_obj(struct brkcc_obj *o);
 
 /* ------------------------------------------------------------------ */
 /* instruction encoding                                                */
