@@ -311,7 +311,7 @@ check-in-system:
 		CROSS_COMPILE="$(CROSS_COMPILE)" scripts/run-brk-test.sh all
 
 # Boots BRK and compiles/runs the tests/cc sources with the on-target cc.
-cc-tests:
+cc-tests: $(CC_HOST) $(ABI_GCC_OBJ)
 	$(Q)KERNEL_ROOT="$(abspath $(KERNEL_ROOT))" \
 		CROSS_COMPILE="$(CROSS_COMPILE)" scripts/run-cc-tests.sh
 

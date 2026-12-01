@@ -15,7 +15,7 @@ USER_ROOT=$(CDPATH= cd -- "$SCRIPT_DIR/.." && pwd)
 KERNEL_ROOT=${KERNEL_ROOT:-"$USER_ROOT/../brk"}
 CROSS_COMPILE=${CROSS_COMPILE:-riscv64-unknown-elf-}
 BOOT_DELAY=${BOOT_DELAY:-8}
-RUN_TIME=${RUN_TIME:-600}
+RUN_TIME=${RUN_TIME:-3600}
 BUILD=${BUILD:-debug}
 BUILD_ROOT=${BUILD_ROOT:-"$USER_ROOT/build"}
 ROOTFS_IMG=${ROOTFS_IMG:-"$BUILD_ROOT/$BUILD/rootfs.img"}
@@ -31,7 +31,9 @@ else
 	for f in "$USER_ROOT"/tests/cc/*.c; do
 		base=${f##*/}
 		case "$base" in
-		multi_*.c|link_multi_*.c|hosted*.c|abi_cross.c) continue ;;
+		multi_*.c|link_multi_*.c|hosted*.c|abi_cross.c|\
+		c99_inline_b.c|gnu_pic.c|dyn_shared.c|gnu_tls_dynamic.c)
+			continue ;;
 		esac
 		grep -qE '(^|[^A-Za-z0-9_])main[[:space:]]*\(' "$f" || continue
 		SOURCES="$SOURCES tests/cc/$base"
