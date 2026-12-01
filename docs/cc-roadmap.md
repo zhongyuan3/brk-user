@@ -25,6 +25,9 @@ compiler with common GNU extensions and standard ELF support.
    `weak` attribute.
 7. Static PIC object input via linker-synthesized GOT entries
    (`R_RISCV_GOT_HI20`).
+8. GNU preprocessor operators (`__COUNTER__`, `__has_*`,
+   `#include_next`), `_Static_assert`, `_Alignof` and C99 inline
+   definitions as weak symbols.
 
 ## Remaining C99 work
 
