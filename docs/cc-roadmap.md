@@ -77,12 +77,17 @@ compiler with common GNU extensions and standard ELF support.
     function-typed parameters, qualified array parameters and `[*]`.
 28. Preprocessor character constants, ternary `?:`, macro rescanning
     across pasted names, and token separation after `##`.
+29. Anonymous struct/union members and non-negative enums with an
+    unsigned underlying type (including enum bit-fields).
+30. `#pragma push_macro`/`pop_macro`, UTF-8 source decoding in wide
+    literals, and dynamic relocations for function pointers to imports.
 
 ## Remaining C99 work
 
 - Universal character names (`\u`/`\U`) in identifiers.
 - `_Imaginary` (an optional C99 feature; rejected explicitly).
 - Remaining initializer edge cases and constraint diagnostics.
+- GNU empty structs and full flexible-array-member initialization.
 - Remaining integer conversion rules.
 
 ## Remaining GNU work

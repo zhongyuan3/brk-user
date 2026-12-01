@@ -173,6 +173,14 @@ cc -std=gnu99 -ffreestanding /home/tests/cc/gnu_macro_rescan.c -o /tmp/gnu_macro
 /tmp/gnu_macro_rescan
 cc -std=gnu99 -ffreestanding /home/tests/cc/abi_odd_word.c -o /tmp/abi_odd_word
 /tmp/abi_odd_word
+cc -std=gnu99 -ffreestanding /home/tests/cc/c99_enum_bitfield.c -o /tmp/c99_enum_bitfield
+/tmp/c99_enum_bitfield
+cc -std=gnu99 -ffreestanding /home/tests/cc/gnu_anon_member.c -o /tmp/gnu_anon_member
+/tmp/gnu_anon_member
+cc -std=gnu99 -ffreestanding /home/tests/cc/gnu_pragma_macro.c -o /tmp/gnu_pragma_macro
+/tmp/gnu_pragma_macro
+cc -std=gnu99 -ffreestanding /home/tests/cc/c99_wide_utf8.c -o /tmp/c99_wide_utf8
+/tmp/c99_wide_utf8
 cc -fpic -std=gnu99 -ffreestanding /home/tests/cc/gnu_pic.c -o /tmp/gnu_pic
 /tmp/gnu_pic
 cc -fpic -pie -std=gnu99 -ffreestanding /home/tests/cc/gnu_pic.c -o /tmp/gnu_pie

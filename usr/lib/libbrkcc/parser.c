@@ -452,6 +452,22 @@ static struct brkcc_type *find_tag_current(int kind, const char *name)
 	return new_tag(kind, name);
 }
 
+static void tag_set_type_current(int kind, const char *name,
+				 struct brkcc_type *ty)
+{
+	struct tag_sym *t;
+
+	for (t = tags; t != tag_scope_start; t = t->next) {
+		if (!strcmp(t->name, name)) {
+			if (t->kind != kind)
+				brkcc_fatal("tag '%s' redeclared as a different kind",
+				      name);
+			t->ty = ty;
+			return;
+		}
+	}
+}
+
 static bool find_const(const char *name, long *out)
 {
 	struct const_sym *c;
@@ -1605,8 +1621,7 @@ static struct declarator parse_declarator_inner(struct brkcc_type *base, bool ab
 		d.ty = replace_placeholder(inner.ty, ph,
 					   parse_type_suffix(base));
 	} else {
-		if (is_kind(BRKCC_TK_IDENT) &&
-		    (!is_typename() || declspec_typedef)) {
+		if (is_kind(BRKCC_TK_IDENT)) {
 			d.name = brkcc_xstrdup(cur_token()->text);
 			tok_pos++;
 		} else if (!abstract_ok) {
@@ -1882,9 +1897,12 @@ static struct brkcc_type *parse_struct_spec(int kind)
 						ty->members[ty->nmembers - 1]
 							.bit_width = -1;
 					}
-				} else {
-					if (!d.name)
-						brkcc_fatal("member name is missing");
+				} else if (!d.name) {
+					if (d.ty->kind != BRKCC_TY_STRUCT &&
+					    d.ty->kind != BRKCC_TY_UNION)
+						brkcc_fatal("%d:%d: member name is missing",
+						      cur_token()->line,
+						      cur_token()->col);
 				}
 				if (d.ty->kind == BRKCC_TY_VOID)
 					brkcc_fatal("void member '%s'",
@@ -1901,7 +1919,8 @@ static struct brkcc_type *parse_struct_spec(int kind)
 					if (!flexible &&
 					    ((brkcc_is_aggregate(d.ty) &&
 					      !d.ty->is_complete) ||
-					     d.ty->size <= 0))
+					     (d.ty->size <= 0 &&
+					      !brkcc_is_aggregate(d.ty))))
 						brkcc_fatal("incomplete member type for '%s'",
 						      d.name);
 					if (flexible)
@@ -1994,6 +2013,7 @@ static struct brkcc_type *parse_enum_spec(void)
 	}
 	if (consume("{")) {
 		long val = 0;
+		bool negative = false;
 
 		while (!consume("}")) {
 			char *name;
@@ -2004,6 +2024,8 @@ static struct brkcc_type *parse_enum_spec(void)
 			tok_pos++;
 			if (consume("="))
 				val = eval_const(parse_assign());
+			if (val < 0)
+				negative = true;
 			add_const(name, val);
 			free(name);
 			val++;
@@ -2017,16 +2039,26 @@ static struct brkcc_type *parse_enum_spec(void)
 			expect("}");
 			break;
 		}
-		if (tag)
-			(void)find_tag_current(TAG_ENUM, tag);
-		free(tag);
-		return brkcc_ty_int;
+		{
+			struct brkcc_type *ety = negative ? brkcc_ty_int :
+							    brkcc_ty_uint;
+
+			if (tag) {
+				(void)find_tag_current(TAG_ENUM, tag);
+				tag_set_type_current(TAG_ENUM, tag, ety);
+			}
+			free(tag);
+			return ety;
+		}
 	}
 	if (!tag)
 		brkcc_fatal("expected enum tag or definition");
-	(void)find_tag(TAG_ENUM, tag);
-	free(tag);
-	return brkcc_ty_int;
+	{
+		struct brkcc_type *ty = find_tag(TAG_ENUM, tag);
+
+		free(tag);
+		return ty;
+	}
 }
 
 static void check_function_type(struct brkcc_type *ty, const char *name)
@@ -2763,7 +2795,9 @@ static int member_index(struct brkcc_type *ty, const char *name)
 
 static int next_named_member(struct brkcc_type *ty, int idx)
 {
-	while (idx < ty->nmembers && !ty->members[idx].name)
+	while (idx < ty->nmembers && !ty->members[idx].name &&
+	       !(ty->members[idx].bit_width == 0 &&
+		 brkcc_is_aggregate(ty->members[idx].ty)))
 		idx++;
 	return idx;
 }
@@ -3015,7 +3049,9 @@ static struct init *parse_flat(struct brkcc_type *ty)
 		int added = 0;
 
 		for (i = 0; i < ty->nmembers; i++) {
-			if (!ty->members[i].name)
+			if (!ty->members[i].name &&
+			    !(ty->members[i].bit_width == 0 &&
+			      brkcc_is_aggregate(ty->members[i].ty)))
 				continue;
 			if (added > 0) {
 				if (is("}"))
@@ -4181,19 +4217,48 @@ static long sizeof_type(struct brkcc_type *ty)
 	return ty->size;
 }
 
-static struct brkcc_member *find_member(struct brkcc_type *ty, const char *name)
+static struct brkcc_member *find_member_at(struct brkcc_type *ty,
+					   const char *name, int base)
 {
 	int i;
+
+	for (i = 0; i < ty->nmembers; i++) {
+		struct brkcc_member *m = &ty->members[i];
+
+		if (m->name && !strcmp(m->name, name)) {
+			if (base == 0)
+				return m;
+			{
+				struct brkcc_member *copy =
+					brkcc_xcalloc(1, sizeof(*copy));
+
+				*copy = *m;
+				copy->offset += base;
+				return copy;
+			}
+		}
+		if (!m->name && brkcc_is_aggregate(m->ty)) {
+			struct brkcc_member *sub =
+				find_member_at(m->ty, name, base + m->offset);
+
+			if (sub)
+				return sub;
+		}
+	}
+	return NULL;
+}
+
+static struct brkcc_member *find_member(struct brkcc_type *ty, const char *name)
+{
+	struct brkcc_member *m;
 
 	if (!brkcc_is_aggregate(ty))
 		brkcc_fatal("member access on a non-struct/union type");
 	if (!ty->is_complete)
 		brkcc_fatal("member access on an incomplete type");
-	for (i = 0; i < ty->nmembers; i++) {
-		if (ty->members[i].name &&
-		    !strcmp(ty->members[i].name, name))
-			return &ty->members[i];
-	}
+	m = find_member_at(ty, name, 0);
+	if (m)
+		return m;
 	brkcc_fatal("no member named '%s' in %s '%s'", name,
 	      ty->kind == BRKCC_TY_STRUCT ? "struct" : "union",
 	      ty->tag ? ty->tag : "<anonymous>");
@@ -4202,14 +4267,13 @@ static struct brkcc_member *find_member(struct brkcc_type *ty, const char *name)
 
 static long builtin_member_offset(struct brkcc_type *ty, const char *name)
 {
-	int i;
+	struct brkcc_member *m;
 
 	if (ty->kind != BRKCC_TY_STRUCT && ty->kind != BRKCC_TY_UNION)
 		brkcc_fatal("offsetof requires a struct or union type");
-	for (i = 0; i < ty->nmembers; i++) {
-		if (ty->members[i].name && !strcmp(ty->members[i].name, name))
-			return ty->members[i].offset;
-	}
+	m = find_member_at(ty, name, 0);
+	if (m)
+		return m->offset;
 	brkcc_fatal("no member named '%s' in offsetof", name);
 	return 0;
 }
