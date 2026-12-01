@@ -873,6 +873,14 @@ static void store_bitfield(struct brkcc_node *n)
 static void gen_expr(struct brkcc_node *n);
 static void gen_stmt(struct brkcc_node *n);
 
+static void emit_call(struct brkcc_sym *sym)
+{
+	if (brkcc_pic && sym && !sym->is_static)
+		brkcc_i_call_plt_sym(sym);
+	else
+		brkcc_i_call_sym(sym);
+}
+
 static void emit_sym_addr(int rd, struct brkcc_sym *sym, long addend)
 {
 	if (sym && sym->is_tls)
@@ -1059,7 +1067,7 @@ static void gen_call(struct brkcc_node *n)
 		if (!puts_sym)
 			brkcc_fatal("internal error: missing puts runtime reference");
 		gen_expr(n->args[0]);
-		brkcc_i_call_sym(puts_sym);
+		emit_call(puts_sym);
 		return;
 	}
 	if (builtin_ok && !strcmp(name, "exit")) {
@@ -1182,7 +1190,7 @@ static void gen_call(struct brkcc_node *n)
 			brkcc_i_mv(BRKCC_A1, BRKCC_A0);
 			brkcc_i_addi(BRKCC_A0, BRKCC_S0, -tmp->offset);
 			brkcc_i_li(BRKCC_A2, arg->ty->size);
-			brkcc_i_call_sym(memcpy_sym);
+			emit_call(memcpy_sym);
 			if (av[i].mem) {
 				int off;
 
@@ -1265,7 +1273,7 @@ static void gen_call(struct brkcc_node *n)
 	} else if (direct) {
 		if (!n->var->sym)
 			brkcc_fatal("internal error: call to a function without a symbol");
-		brkcc_i_call_sym(n->var->sym);
+		emit_call(n->var->sym);
 	} else {
 		brkcc_emit32(brkcc_enc_i(0x67, BRKCC_RA, 0, BRKCC_T2, 0)); /* jalr ra,0(t2) */
 	}
@@ -1772,7 +1780,7 @@ static void gen_expr(struct brkcc_node *n)
 			brkcc_i_li(BRKCC_A2, n->lhs->ty->size);
 			if (!memcpy_sym)
 				brkcc_fatal("internal error: missing memcpy runtime reference");
-			brkcc_i_call_sym(memcpy_sym);
+			emit_call(memcpy_sym);
 			return;
 		}
 		if (n->lhs->kind == BRKCC_ND_MEMBER && n->lhs->bit_width > 0) {
@@ -1982,7 +1990,7 @@ static void gen_return(struct brkcc_node *n)
 			brkcc_i_addi(BRKCC_T0, BRKCC_S0, -gen_fn->ret_ptr->offset);
 			brkcc_i_ld(BRKCC_A0, BRKCC_T0, 0); /* hidden result pointer */
 			brkcc_i_li(BRKCC_A2, rt->size);
-			brkcc_i_call_sym(memcpy_sym);
+			emit_call(memcpy_sym);
 			brkcc_i_addi(BRKCC_T0, BRKCC_S0, -gen_fn->ret_ptr->offset);
 			brkcc_i_ld(BRKCC_A0, BRKCC_T0, 0);
 			gen_epilogue();
@@ -2050,7 +2058,7 @@ static void gen_stmt(struct brkcc_node *n)
 		gen_addr(n->lhs);
 		brkcc_i_li(BRKCC_A1, 0);
 		brkcc_i_li(BRKCC_A2, n->val);
-		brkcc_i_call_sym(memset_sym);
+		emit_call(memset_sym);
 		return;
 	case BRKCC_ND_BLOCK:
 		for (struct brkcc_node *s = n->body; s; s = s->next)
@@ -2312,7 +2320,7 @@ static void emit_prologue(struct brkcc_obj *fn)
 		brkcc_i_ld(BRKCC_A1, BRKCC_T0, 0);
 		brkcc_i_mv(BRKCC_A0, BRKCC_T0);
 		brkcc_i_li(BRKCC_A2, v->ty->size);
-		brkcc_i_call_sym(memcpy_sym);
+		emit_call(memcpy_sym);
 	}
 
 	free(pv);
@@ -2445,7 +2453,7 @@ void brkcc_gen_start(struct brkcc_sym *main_sym)
 	start_sym->defined = true;
 	start_sym->offset = brkcc_code.len;
 	gen_array_calls("__init_array_start", "__init_array_end");
-	brkcc_i_call_sym(main_sym);
+	emit_call(main_sym);
 	gen_array_calls("__fini_array_start", "__fini_array_end");
 	brkcc_i_li(17, __NR_exit);
 	brkcc_i_ecall();

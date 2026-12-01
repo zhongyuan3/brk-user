@@ -13,7 +13,8 @@ static void usage(const char *argv0)
 {
 	fprintf(stderr,
 		"usage: %s [-o output] [-L dir] [-l name] "
-		"[-fhosted|-ffreestanding] [-pie] input.o [...]\n",
+		"[-fhosted|-ffreestanding] [-pie] [-shared] "
+		"[-dynamic-linker path] [-soname name] input.o [...]\n",
 		argv0);
 }
 
@@ -51,6 +52,16 @@ int main(int argc, char **argv)
 			pie = true;
 		} else if (!strcmp(argv[i], "-no-pie")) {
 			pie = false;
+		} else if (!strcmp(argv[i], "-shared")) {
+			brkcc_ld_set_shared(true);
+		} else if (!strcmp(argv[i], "-dynamic-linker")) {
+			if (i + 1 >= argc)
+				usage(argv[0]);
+			brkcc_ld_set_dynamic_interp(argv[++i]);
+		} else if (!strcmp(argv[i], "-soname")) {
+			if (i + 1 >= argc)
+				usage(argv[0]);
+			brkcc_ld_set_soname(argv[++i]);
 		} else if (!strcmp(argv[i], "-h") ||
 			   !strcmp(argv[i], "--help")) {
 			usage(argv[0]);

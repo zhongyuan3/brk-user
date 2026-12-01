@@ -69,6 +69,9 @@ MUSL_SRC_COPY := $(BUILD_ROOT)/musl-src
 MUSL_STAMP := $(MUSL_DIR)/.stamp
 MUSL_CC := $(MUSL_DIR)/bin/musl-gcc
 MUSL_INC := $(MUSL_DIR)/include
+MUSL_SHARED_DIR := $(BUILD_ROOT)/musl-shared
+MUSL_SHARED_SRC_COPY := $(BUILD_ROOT)/musl-shared-src
+MUSL_SHARED_STAMP := $(MUSL_SHARED_DIR)/.stamp
 
 UAPI_SRC := $(KERNEL_ROOT)/include/uapi
 UAPI_ARCH_SRC := $(KERNEL_ROOT)/arch/$(KERNEL_ARCH)/include/uapi
@@ -252,18 +255,29 @@ DEPS += $(CC_HOST_CORE_OBJS:.o=.d) $(CC_HOST_MAIN_OBJS:.o=.d)
 
 .PHONY: all lib cc-host tests check check-in-system clean \
 	cc-tests cc-link-tests help hooks list-progs kernel rootfs run debug \
-	gdb-server gdb-client dtb dts musl FORCE
+	gdb-server gdb-client dtb dts musl musl-shared FORCE
 
 all: $(USER_BINS)
 
 lib: $(MUSL_STAMP)
 
 musl: $(MUSL_STAMP)
+musl-shared: $(MUSL_SHARED_STAMP)
 
 # Build musl in a disposable copy of $(MUSL_SRC), then install a static
 # sysroot under $(MUSL_DIR).  The wrapper installed as musl-gcc carries
 # the include and library paths, so no external sysroot installation is
 # needed.
+$(MUSL_SHARED_STAMP): scripts/build-musl-shared.sh FORCE
+	$(Q)if [ -f $@ ] && [ "$(MUSL_SRC)" -ot "$@" ] && \
+		[ scripts/build-musl-shared.sh -ot "$@" ]; then \
+		echo "musl-shared: up to date"; \
+	else \
+		scripts/build-musl-shared.sh "$(MUSL_SRC)" \
+			"$(MUSL_SHARED_SRC_COPY)" "$(MUSL_SHARED_DIR)" \
+			"$(MUSL_CROSS_COMPILE)"; \
+	fi
+
 $(MUSL_STAMP): scripts/build-musl.sh FORCE
 	$(Q)mkdir -p $(BUILD_ROOT)
 	$(Q)if [ -f $@ ] && [ "$(MUSL_SRC)" -ot "$@" ] && \
@@ -321,6 +335,7 @@ $(ROOTFS_IMG): $(ROOTFS_DEPS) $(MUSL_STAMP)
 		BUILD="$(BUILD)" \
 		CROSS_COMPILE="$(CROSS_COMPILE)" \
 		MUSL_CROSS_COMPILE="$(MUSL_CROSS_COMPILE)" \
+		MUSL_SHARED_DIR="$(abspath $(MUSL_SHARED_DIR))" \
 		$(MKROOTFS) "$@"
 
 run: $(ROOTFS_IMG) kernel
@@ -362,6 +377,7 @@ help:
 	@echo "Targets:"
 	@echo "  all                Build all user programs (default)"
 	@echo "  lib                Build the musl sysroot"
+	@echo "  musl-shared        Build the optional shared musl sysroot"
 	@echo "  cc-host            Build the host-side brk-cc driver and stage tools"
 	@echo "  tests              Build libc tests under tests/libc"
 	@echo "  check              Build libc tests and run the host float validation"

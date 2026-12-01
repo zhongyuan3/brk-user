@@ -470,6 +470,7 @@ enum {
 	BRKCC_R_TPREL_HI20,
 	BRKCC_R_TPREL_LO12I,
 	BRKCC_R_TPREL_LO12S,
+	BRKCC_R_CALL_PLT,
 };
 
 struct brkcc_unit {
@@ -527,6 +528,7 @@ void brkcc_i_la(int rd, struct brkcc_sym *sym, long addend);
 void brkcc_i_got_la(int rd, struct brkcc_sym *sym, long addend);
 void brkcc_i_tls_la(int rd, struct brkcc_sym *sym, long addend);
 void brkcc_i_call_sym(struct brkcc_sym *sym);
+void brkcc_i_call_plt_sym(struct brkcc_sym *sym);
 unsigned int brkcc_rd_of(unsigned int ins);
 unsigned int brkcc_rs1_of(unsigned int ins);
 void brkcc_reset_emit_state(void);
@@ -581,6 +583,9 @@ void brkcc_link_and_write(const char *path);
 
 /* Linker driver helpers. */
 void brkcc_ld_add_library(const char *name);
+void brkcc_ld_set_shared(bool shared);
+void brkcc_ld_set_dynamic_interp(const char *path);
+void brkcc_ld_set_soname(const char *name);
 void brkcc_ld_add_lib_dir(const char *dir);
 void brkcc_ld_resolve_libraries(void);
 

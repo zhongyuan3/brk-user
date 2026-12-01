@@ -233,6 +233,11 @@ struct driver {
 	bool force_hosted;
 	bool pic;
 	bool pie;
+	bool shared;
+	bool dynamic_link;
+	const char *interp;
+	const char *soname;
+	const char *crt1;
 	int pic_level;
 	bool cco2_object;
 	bool preprocess_only;
@@ -253,9 +258,20 @@ static void usage(const char *argv0)
 		"usage: %s [-c] [-E] [-S] [-o output] [-I dir] [-L dir] "
 		"[-D name[=value]] [-U name] [-l name] [-fhosted|-ffreestanding] "
 		"[-std=c99|gnu99|c11|gnu11|c17|gnu17] "
-		"[-fpic|-fPIC] [-pie] [--cco2-object] [--save-temps] [-v] "
+		"[-fpic|-fPIC] [-pie] [-shared] [-dynamic-linker path] "
+		"[-soname name] [-crt1 path] [--cco2-object] [--save-temps] [-v] "
 		"input.c|input.s|input.o [...]\n",
 		argv0);
+}
+
+static void set_pic(struct driver *d, int level)
+{
+	d->pic = true;
+	d->pic_level = level;
+	args_push(&d->cpp_opts, "-D");
+	args_push(&d->cpp_opts, level == 2 ? "__PIC__=2" : "__PIC__=1");
+	args_push(&d->cpp_opts, "-D");
+	args_push(&d->cpp_opts, level == 2 ? "__pic__=2" : "__pic__=1");
 }
 
 static void run_cpp_all(struct driver *d)
@@ -387,6 +403,9 @@ static void add_default_libraries(struct driver *d)
 	bool has_libgcc = false;
 	int i;
 
+	if (d->shared)
+		return;
+
 	for (i = 0; i < d->lib_names.n; i++) {
 		if (!strcmp(d->lib_names.v[i], "c") ||
 		    !strcmp(d->lib_names.v[i], "libc"))
@@ -399,7 +418,7 @@ static void add_default_libraries(struct driver *d)
 		args_push(&d->lib_names, "c");
 		has_libc = true;
 	}
-	if (has_libc && !has_libgcc)
+	if (has_libc && !has_libgcc && !d->dynamic_link)
 		args_push(&d->lib_names, "gcc");
 }
 
@@ -426,6 +445,21 @@ static void link_inputs(struct driver *d, const char *out)
 			objs[nobjs++] = obj;
 		}
 	}
+	if (d->dynamic_link && !d->shared && !d->crt1) {
+		const char *env = getenv("BRK_CC_CRT1");
+
+		if (env && access(env, R_OK) == 0)
+			d->crt1 = env;
+		else if (access("/usr/lib/crt1.o", R_OK) == 0)
+			d->crt1 = "/usr/lib/crt1.o";
+	}
+	if (d->crt1 && !d->shared) {
+		objs = brkcc_xrealloc(objs,
+				(size_t)(nobjs + 1) * sizeof(*objs));
+		memmove(objs + 1, objs, (size_t)nobjs * sizeof(*objs));
+		objs[0] = d->crt1;
+		nobjs++;
+	}
 	add_default_libraries(d);
 
 	args_init(&a);
@@ -435,6 +469,16 @@ static void link_inputs(struct driver *d, const char *out)
 	args_push(&a, d->hosted ? "-fhosted" : "-ffreestanding");
 	if (d->pie)
 		args_push(&a, "-pie");
+	if (d->shared)
+		args_push(&a, "-shared");
+	if (d->dynamic_link) {
+		args_push(&a, "-dynamic-linker");
+		args_push(&a, d->interp);
+	}
+	if (d->soname) {
+		args_push(&a, "-soname");
+		args_push(&a, d->soname);
+	}
 	for (i = 0; i < d->ld_dirs.n; i++) {
 		args_push(&a, "-L");
 		args_push(&a, d->ld_dirs.v[i]);
@@ -485,20 +529,30 @@ int main(int argc, char **argv)
 			d.force_hosted = true;
 		} else if (!strcmp(argv[i], "-fpic") ||
 			   !strcmp(argv[i], "-fPIC")) {
-			d.pic = true;
-			d.pic_level = argv[i][3] == 'P' ? 2 : 1;
-			args_push(&d.cpp_opts, "-D");
-			args_push(&d.cpp_opts, d.pic_level == 2 ?
-						 "__PIC__=2" : "__PIC__=1");
-			args_push(&d.cpp_opts, "-D");
-			args_push(&d.cpp_opts, d.pic_level == 2 ?
-						 "__pic__=2" : "__pic__=1");
+			set_pic(&d, argv[i][3] == 'P' ? 2 : 1);
 		} else if (!strcmp(argv[i], "-fno-pic")) {
 			d.pic = false;
 		} else if (!strcmp(argv[i], "-pie")) {
 			d.pie = true;
 		} else if (!strcmp(argv[i], "-no-pie")) {
 			d.pie = false;
+		} else if (!strcmp(argv[i], "-shared")) {
+			d.shared = true;
+			set_pic(&d, 1);
+		} else if (!strcmp(argv[i], "-dynamic-linker")) {
+			if (i + 1 >= argc)
+				usage(argv[0]);
+			d.dynamic_link = true;
+			d.interp = argv[++i];
+			set_pic(&d, 1);
+		} else if (!strcmp(argv[i], "-soname")) {
+			if (i + 1 >= argc)
+				usage(argv[0]);
+			d.soname = argv[++i];
+		} else if (!strcmp(argv[i], "-crt1")) {
+			if (i + 1 >= argc)
+				usage(argv[0]);
+			d.crt1 = argv[++i];
 		} else if (!strcmp(argv[i], "-S")) {
 			d.assembly_only = true;
 		} else if (!strcmp(argv[i], "-E")) {

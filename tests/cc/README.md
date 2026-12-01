@@ -140,6 +140,15 @@ cc -fpic -std=gnu99 -ffreestanding /home/tests/cc/gnu_pic.c -o /tmp/gnu_pic
 /tmp/gnu_pic
 cc -fpic -pie -std=gnu99 -ffreestanding /home/tests/cc/gnu_pic.c -o /tmp/gnu_pie
 /tmp/gnu_pie
+cc -shared -fpic -std=gnu99 -ffreestanding /home/tests/cc/gnu_shared.c -o /tmp/libshared.so
+cc -fpic -dynamic-linker /lib/ld-musl-riscv64.so.1 -crt1 /usr/lib/crt1.o \
+   /home/tests/cc/dyn_shared.c -L/tmp -lshared -o /tmp/dyn_shared
+/tmp/dyn_shared
+
+# Dynamic executable example (requires the shared musl sysroot installed
+# in the image; see `make musl-shared`):
+# cc -fpic -dynamic-linker /lib/ld-musl-riscv64.so.1 \
+#    -crt1 /usr/lib/crt1.o /home/tests/cc/hosted.c -o /tmp/dynamic_hosted
 
 # Front-end feature fixtures
 cc -ffreestanding /home/tests/cc/front_float.c -o /tmp/front_float

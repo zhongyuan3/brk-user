@@ -236,7 +236,26 @@ addresses are loaded through the GOT with `R_RISCV_GOT_HI20` plus a
 `PT_DYNAMIC` section with `R_RISCV_RELATIVE` entries for GOT slots and
 absolute data pointers.  The kernel applies those relocations when it
 chooses the load base.  Hosted PIE is not supported yet because the
-installed libc is not built with `-fpic`.
+installed static libc is not built with `-fpic`.
+
+`-shared` links a PIC object graph as a shared library.  It emits
+`.dynsym`/`.dynstr`/`.hash`, `.rela.dyn`, `.rela.plt`, a GOT and a PLT.
+Defined symbols are bound locally (as with `-Bsymbolic`); undefined
+symbols become dynamic imports resolved by the runtime loader, and
+their calls go through the PLT.  `-soname NAME` records a `DT_SONAME`.
+
+A dynamic executable uses `-dynamic-linker PATH` and normally
+`-crt1 /usr/lib/crt1.o`; the driver then adds `-lc`, emits `PT_INTERP`,
+`DT_NEEDED` and `PT_PHDR`, and leaves all dynamic relocation processing
+to the interpreter.  Build the optional shared musl sysroot with
+`make musl-shared`, then rerun `make rootfs`; it installs libc.so,
+crt1.o and the `/lib/ld-musl-riscv64.so.1` symlink:
+
+```sh
+cc -shared -fpic -o libexample.so example.c
+cc -fpic -dynamic-linker /lib/ld-musl-riscv64.so.1 \
+    -crt1 /usr/lib/crt1.o main.c -L. -lexample -o example
+```
 
 Multiple `.c` files in the same invocation are compiled as independent translation units and then merged by the built-in simple linker:
 
@@ -258,7 +277,8 @@ cc a.c b.o -o prog
 relocation tables, `.symtab`, `.strtab` and `.riscv.attributes`, using
 `R_RISCV_HI20`, `R_RISCV_LO12_I`, `R_RISCV_JAL`, `R_RISCV_64`,
 `R_RISCV_GOT_HI20`, `R_RISCV_PCREL_HI20/LO12_I/LO12_S`,
-`R_RISCV_TPREL_*`, `R_RISCV_RELATIVE` and related relocations.  GNU `readelf`, `objdump` and `ld -r`
+`R_RISCV_TPREL_*`, `R_RISCV_RELATIVE`, `R_RISCV_JUMP_SLOT` and related
+relocations.  GNU `readelf`, `objdump` and `ld -r`
 accept them.  For compatibility, `--cco2-object` still writes the old private
 CCO2 format, and the linker continues to read CCO2 and CCO1 objects.
 

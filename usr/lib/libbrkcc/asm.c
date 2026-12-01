@@ -486,6 +486,12 @@ static void print_reloc(FILE *fp, unsigned int ins, struct brkcc_reloc *r)
 	case BRKCC_R_JAL:
 		fprintf(fp, "\tjal ra, %s\n", name);
 		break;
+	case BRKCC_R_CALL:
+		fprintf(fp, "\tcall %s\n", name);
+		break;
+	case BRKCC_R_CALL_PLT:
+		fprintf(fp, "\tcall_plt %s\n", name);
+		break;
 	default:
 		fprintf(fp, "\t.word 0x%08x\n", ins);
 		break;
@@ -594,11 +600,17 @@ static void print_text_section(FILE *fp, struct brkcc_unit *u)
 				fprintf(fp, "%s:\n", labels[li]->name);
 				li++;
 			}
-			if (r)
+			if (r) {
 				print_reloc(fp, brkcc_asm_records[pos / 4], r);
-			else
+				if (r->kind == BRKCC_R_CALL ||
+				    r->kind == BRKCC_R_CALL_PLT)
+					pos += 8;
+				else
+					pos += 4;
+			} else {
 				print_insn(fp, brkcc_asm_records[pos / 4]);
-			pos += 4;
+				pos += 4;
+			}
 		}
 		fprintf(fp, "\t.size %s, %d\n", s->name, end - s->offset);
 	}

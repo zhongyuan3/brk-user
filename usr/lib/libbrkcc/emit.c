@@ -353,6 +353,13 @@ void brkcc_i_call_sym(struct brkcc_sym *sym)
 	brkcc_emit32(brkcc_enc_j(0x6f, BRKCC_RA, 0));
 }
 
+void brkcc_i_call_plt_sym(struct brkcc_sym *sym)
+{
+	brkcc_add_reloc(BRKCC_R_CALL_PLT, sym, 0);
+	brkcc_emit32(brkcc_enc_u(0x17, BRKCC_RA, 0));
+	brkcc_emit32(brkcc_enc_i(0x67, BRKCC_RA, 0, BRKCC_RA, 0));
+}
+
 unsigned int brkcc_rd_of(unsigned int ins)
 {
 	return (ins >> 7) & 0x1f;

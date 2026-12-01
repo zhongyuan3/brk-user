@@ -393,6 +393,9 @@ void brkcc_write_elf_object(const char *path, struct brkcc_unit *u)
 		case BRKCC_R_CALL:
 			type = R_RISCV_CALL;
 			break;
+		case BRKCC_R_CALL_PLT:
+			type = R_RISCV_CALL_PLT;
+			break;
 		case BRKCC_R_PCREL_HI20:
 			type = R_RISCV_PCREL_HI20;
 			break;
@@ -1327,8 +1330,10 @@ struct brkcc_unit *brkcc_read_elf_object(const char *path, const unsigned char *
 					kind = BRKCC_R_BRANCH;
 					break;
 				case R_RISCV_CALL:
-				case R_RISCV_CALL_PLT:
 					kind = BRKCC_R_CALL;
+					break;
+				case R_RISCV_CALL_PLT:
+					kind = BRKCC_R_CALL_PLT;
 					break;
 				case R_RISCV_GOT_HI20:
 					kind = BRKCC_R_GOT_HI20;

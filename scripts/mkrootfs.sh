@@ -213,12 +213,28 @@ install_static_lib "$BUILD_ROOT/musl/lib/libc-brk.a" "/usr/lib/libc.a"
 
 LIBGCC_A=
 MUSL_CROSS_COMPILE=${MUSL_CROSS_COMPILE:-riscv64-linux-gnu-}
+MUSL_SHARED_DIR=${MUSL_SHARED_DIR:-}
 if command -v "${MUSL_CROSS_COMPILE}gcc" >/dev/null 2>&1; then
 	LIBGCC_A=$("${MUSL_CROSS_COMPILE}gcc" -march=rv64gc -mabi=lp64d \
 		-print-file-name=libgcc.a 2>/dev/null || true)
 fi
 if [[ -f ${LIBGCC_A:-} ]]; then
 	install_static_lib "$LIBGCC_A" "/usr/lib/libgcc.a"
+fi
+
+# Optional shared musl sysroot for -shared and -dynamic-linker links.
+# Build it with `make musl-shared` and rerun `make rootfs`.
+if [[ -n $MUSL_SHARED_DIR && -f $MUSL_SHARED_DIR/lib/libc.so ]]; then
+	mkdir -p "$ROOTFS_TREE/usr/lib" "$ROOTFS_TREE/lib"
+	cp "$MUSL_SHARED_DIR/lib/libc.so" "$ROOTFS_TREE/lib/libc.so"
+	cp "$MUSL_SHARED_DIR/lib/libc.so" "$ROOTFS_TREE/usr/lib/libc.so"
+	cp "$MUSL_SHARED_DIR/lib/crt1.o" "$ROOTFS_TREE/usr/lib/crt1.o"
+	"$BRKFS" cp --parents "$ROOTFS_TREE/lib/libc.so" "/lib/libc.so" "$IMG"
+	"$BRKFS" cp --parents "$ROOTFS_TREE/usr/lib/libc.so" \
+		"/usr/lib/libc.so" "$IMG"
+	"$BRKFS" cp --parents "$ROOTFS_TREE/usr/lib/crt1.o" \
+		"/usr/lib/crt1.o" "$IMG"
+	"$BRKFS" ln -s /lib/libc.so /lib/ld-musl-riscv64.so.1 "$IMG"
 fi
 
 for doc in README.md README.cn.md LICENSE; do

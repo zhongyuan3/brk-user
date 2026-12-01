@@ -1421,6 +1421,22 @@ static void instruction(struct atok *t, int ti, int n)
 		do_jump_target(MATCH("j") ? 0 : 1, t, &ti, n);
 		return;
 	}
+	if (MATCH("call_plt")) {
+		struct aexpr e;
+		int pos = cur_pos();
+		long rel;
+
+		ti++;
+		expr_parse(t, &ti, n, &e);
+		if (!e.has_sym)
+			brkcc_fatal("%s:%d: call_plt requires a symbol",
+				    asm_path, asm_line);
+		rel = expr_reloc_addend(&e, pos);
+		brkcc_add_reloc(BRKCC_R_CALL_PLT, e.sym, rel);
+		out_insn(brkcc_enc_u(0x17, 1, 0));
+		out_insn(brkcc_enc_i(0x67, 1, 0, 1, 0));
+		return;
+	}
 	if (MATCH("fadd.s") || MATCH("fadd.d") || MATCH("fsub.s") ||
 	    MATCH("fsub.d") || MATCH("fmul.s") || MATCH("fmul.d") ||
 	    MATCH("fdiv.s") || MATCH("fdiv.d") || MATCH("fsgnj.s") ||

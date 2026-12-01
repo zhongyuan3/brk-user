@@ -379,6 +379,21 @@ if command -v readelf >/dev/null 2>&1; then
 	else
 		fail "RX/RW PT_LOAD segments with bss outside file"
 	fi
+	if run_cc -shared -fpic "$src_dir/gnu_shared.c" -o "$TMP/libshared.so"; then
+		type=$(readelf -h "$TMP/libshared.so" |
+			awk '$1 == "Type:" { print $2 }')
+		if [ "$type" = "DYN" ] &&
+			readelf -sW "$TMP/libshared.so" 2>/dev/null |
+				grep -q ' shared_add$' &&
+			readelf -d "$TMP/libshared.so" 2>/dev/null |
+				grep -q '(RELA)'; then
+			note "shared object exports dynsym and dynamic relocations"
+		else
+			fail "shared object exports dynsym and dynamic relocations"
+		fi
+	else
+		fail "shared object link"
+	fi
 	if run_cc -fpic -pie "$src_dir/gnu_pic.c" -o "$TMP/pie"; then
 		type=$(readelf -h "$TMP/pie" |
 			awk '$1 == "Type:" { print $2 }')
