@@ -45,6 +45,32 @@ static struct link_sym *link_syms;
 static unsigned long got_base;
 static int got_count;
 static unsigned long out_sec_addr[BRKCC_SEC_COUNT];
+static bool pie_mode;
+static unsigned long link_image_base;
+static bool link_pie_mode;
+
+struct pie_reloc {
+	unsigned long offset;
+	unsigned long addend;
+};
+
+static struct pie_reloc *pie_relocs;
+static int npie_relocs;
+static int pie_reloc_cap;
+
+void brkcc_set_pie_mode(bool pie)
+{
+	pie_mode = pie;
+}
+
+static void add_pie_reloc(unsigned long offset, unsigned long addend)
+{
+	if (npie_relocs >= pie_reloc_cap)
+		brkcc_fatal("internal error: too many dynamic relocations");
+	pie_relocs[npie_relocs].offset = offset;
+	pie_relocs[npie_relocs].addend = addend;
+	npie_relocs++;
+}
 
 static unsigned long unit_sec_base(struct brkcc_unit *u, int sec)
 {
@@ -69,6 +95,29 @@ static unsigned long unit_sec_base(struct brkcc_unit *u, int sec)
 		brkcc_fatal("internal error: bad section %d", sec);
 		return 0;
 	}
+}
+
+static int count_abs_data_relocs(void)
+{
+	struct brkcc_unit *u;
+	int n = 0;
+
+	for (u = brkcc_units; u; u = u->next) {
+		struct brkcc_sym *s;
+		struct brkcc_data_reloc *dr;
+
+		for (s = u->syms; s; s = s->next) {
+			if (!s->defined)
+				continue;
+			for (dr = s->drel; dr; dr = dr->next)
+				if (dr->kind == BRKCC_DR_ABS)
+					n++;
+		}
+		for (dr = u->data_relocs; dr; dr = dr->next)
+			if (dr->kind == BRKCC_DR_ABS)
+				n++;
+	}
+	return n;
 }
 
 static int unit_sec_len(struct brkcc_unit *u, int sec)
@@ -172,6 +221,11 @@ static unsigned long resolve_sym(struct brkcc_sym *s)
 		brkcc_fatal("undefined symbol '%s'", s->name);
 	}
 	return l->sym->addr;
+}
+
+static bool weak_undefined(struct brkcc_sym *s)
+{
+	return s && !s->defined && s->is_weak;
 }
 
 static unsigned long add_addend(unsigned long addr, long addend,
@@ -506,6 +560,9 @@ static void patch_one_text_reloc(struct brkcc_unit *u, struct brkcc_reloc *r,
 			(old & 0xfff) | ((unsigned int)data << 12));
 		return;
 	case BRKCC_R_HI20:
+		if (link_pie_mode)
+			brkcc_fatal("non-PIC text relocation to '%s' in a PIE; recompile with -fpic",
+				    r->sym->name);
 		target = add_addend(resolve_sym(r->sym), r->addend, "text",
 				    r->sym->name);
 		data = hi20_value((long long)target, r->sym->name);
@@ -521,6 +578,9 @@ static void patch_one_text_reloc(struct brkcc_unit *u, struct brkcc_reloc *r,
 			(old & 0xfff) | ((unsigned int)data << 12));
 		return;
 	case BRKCC_R_LO12I:
+		if (link_pie_mode)
+			brkcc_fatal("non-PIC text relocation to '%s' in a PIE; recompile with -fpic",
+				    r->sym->name);
 		target = add_addend(resolve_sym(r->sym), r->addend, "text",
 				    r->sym->name);
 		lo = lo12_value((long long)target);
@@ -529,6 +589,9 @@ static void patch_one_text_reloc(struct brkcc_unit *u, struct brkcc_reloc *r,
 				(((unsigned long)lo & 0xfff) << 20));
 		return;
 	case BRKCC_R_LO12S:
+		if (link_pie_mode)
+			brkcc_fatal("non-PIC text relocation to '%s' in a PIE; recompile with -fpic",
+				    r->sym->name);
 		target = add_addend(resolve_sym(r->sym), r->addend, "text",
 				    r->sym->name);
 		lo = lo12_value((long long)target);
@@ -688,6 +751,21 @@ static void patch_one_data_reloc(struct brkcc_unit *u, int sec, int offset,
 	place = out_sec_addr[sec] + at;
 	switch (dr->kind) {
 	case BRKCC_DR_ABS:
+		if (link_pie_mode) {
+			if (weak_undefined(dr->sym)) {
+				put_bytes(buf + offset, 0, dr->size);
+				break;
+			}
+			if (brkcc_section_is_tls(sec))
+				brkcc_fatal("thread-local section '%s' cannot contain a dynamic relocation",
+					    owner);
+			if (dr->size != 8)
+				brkcc_fatal("PIE data relocation for '%s' must be 8 bytes",
+					    owner);
+			add_pie_reloc(place, target - link_image_base);
+			put_bytes(buf + offset, 0, dr->size);
+			break;
+		}
 		if (dr->size == 4 && target > 0xffffffffUL)
 			brkcc_fatal("32-bit data relocation overflow for '%s'",
 				    owner);
@@ -941,6 +1019,14 @@ void brkcc_link_and_write(const char *path)
 	unsigned long tdata_off;
 	unsigned long got_off;
 	unsigned long data_blob_len;
+	unsigned long pie_rela_off = 0;
+	unsigned long pie_dyn_off = 0;
+	unsigned long pie_rela_len = 0;
+	unsigned long pie_dyn_len = 0;
+	unsigned long pie_rela_addr = 0;
+	unsigned long pie_dyn_addr = 0;
+	unsigned long image_base;
+	unsigned long nabs;
 	unsigned long text_section_base;
 	unsigned long rodata_section_base;
 	unsigned long data_section_base;
@@ -965,6 +1051,10 @@ void brkcc_link_and_write(const char *path)
 	int written;
 	int sec;
 
+	if (pie_mode && brkcc_cc_hosted)
+		brkcc_fatal("hosted PIE is not supported (libc is not compiled with -fpic)");
+	if (pie_mode)
+		brkcc_set_pic_mode(true);
 	if (!brkcc_cc_hosted || runtime_refs_needed())
 		ensure_runtime_unit();
 	if (!have_defined_text("_start"))
@@ -992,6 +1082,13 @@ void brkcc_link_and_write(const char *path)
 				r->got_index = got_count++;
 		}
 	}
+	nabs = (unsigned long)count_abs_data_relocs();
+	if (pie_mode) {
+		pie_reloc_cap = got_count + (int)nabs;
+		pie_relocs = brkcc_xcalloc((size_t)(pie_reloc_cap > 0 ?
+						     pie_reloc_cap : 1),
+					   sizeof(*pie_relocs));
+	}
 
 	tdata_align = section_align(BRKCC_SEC_TDATA);
 	tbss_align = section_align(BRKCC_SEC_TBSS);
@@ -1008,17 +1105,29 @@ void brkcc_link_and_write(const char *path)
 	fini_off = align_up(init_off + init_len, 8, "fini_array");
 	tdata_off = align_up(fini_off + fini_len, tdata_align, "tdata");
 	got_off = align_up(tdata_off + tdata_len, 8, "GOT");
-	data_blob_len = got_off + (unsigned long)got_count * 8;
+	if (pie_mode) {
+		pie_rela_len = (nabs + (unsigned long)got_count) * 24;
+		pie_rela_off = align_up(got_off +
+						(unsigned long)got_count * 8,
+					8, "rela.dyn");
+		pie_dyn_len = 4 * 16;
+		pie_dyn_off = align_up(pie_rela_off + pie_rela_len, 8,
+				       "dynamic");
+		data_blob_len = pie_dyn_off + pie_dyn_len;
+	} else {
+		data_blob_len = got_off + (unsigned long)got_count * 8;
+	}
 	if (data_blob_len > LINK_MAX_SECTION)
 		brkcc_fatal("program too large");
 
-	text_section_base = USER_BASE + TEXT_FILE_OFF;
+	image_base = pie_mode ? 0 : USER_BASE;
+	text_section_base = image_base + TEXT_FILE_OFF;
 	rodata_file_off = align_up(TEXT_FILE_OFF + text_off, 0x1000,
 				   "rodata file offset");
-	rodata_section_base = USER_BASE + rodata_file_off;
+	rodata_section_base = image_base + rodata_file_off;
 	data_file_off = align_up(rodata_file_off + rodata_off, 0x1000,
 				 "data file offset");
-	data_section_base = USER_BASE + data_file_off;
+	data_section_base = image_base + data_file_off;
 	bss_section_base = align_up(data_section_base + data_blob_len, 0x1000,
 				    "bss section");
 	tls_tbss_base = align_up(tdata_len, tbss_align, "tbss");
@@ -1035,6 +1144,13 @@ void brkcc_link_and_write(const char *path)
 	out_sec_addr[BRKCC_SEC_BSS] = bss_section_base;
 	out_sec_addr[BRKCC_SEC_TBSS] = bss_section_base + bss_off;
 	got_base = data_section_base + got_off;
+	if (pie_mode) {
+		pie_rela_addr = data_section_base + pie_rela_off;
+		pie_dyn_addr = data_section_base + pie_dyn_off;
+	}
+	link_image_base = image_base;
+	link_pie_mode = pie_mode;
+	npie_relocs = 0;
 
 	for (u = brkcc_units; u; u = u->next) {
 		for (s = u->syms; s; s = s->next)
@@ -1111,9 +1227,34 @@ void brkcc_link_and_write(const char *path)
 				continue;
 			val = add_addend(resolve_sym(r->sym), r->addend,
 					 "GOT", r->sym->name);
+			if (pie_mode && !weak_undefined(r->sym)) {
+				add_pie_reloc(got_base +
+						      (unsigned long)r->got_index * 8,
+					      val - link_image_base);
+				val = 0;
+			}
 			put64(data + got_off + (unsigned long)r->got_index * 8,
 			      val);
 		}
+	}
+
+	if (pie_mode) {
+		for (unsigned long i = 0; i < (unsigned long)npie_relocs; i++) {
+			unsigned long at = pie_rela_off + i * 24;
+
+			put64(data + at, pie_relocs[i].offset);
+			put64(data + at + 8, 3); /* R_RISCV_RELATIVE */
+			put64(data + at + 16, pie_relocs[i].addend);
+		}
+		put64(data + pie_dyn_off + 0, 7); /* DT_RELA */
+		put64(data + pie_dyn_off + 8, npie_relocs ?
+					      pie_rela_addr : 0);
+		put64(data + pie_dyn_off + 16, 8); /* DT_RELASZ */
+		put64(data + pie_dyn_off + 24, (unsigned long)npie_relocs * 24);
+		put64(data + pie_dyn_off + 32, 9); /* DT_RELAENT */
+		put64(data + pie_dyn_off + 40, 24);
+		put64(data + pie_dyn_off + 48, 0); /* DT_NULL */
+		put64(data + pie_dyn_off + 56, 0);
 	}
 
 	file_len = data_file_off + data_blob_len;
@@ -1131,7 +1272,7 @@ void brkcc_link_and_write(const char *path)
 	file[4] = 2;
 	file[5] = 1;
 	file[6] = 1;
-	put16(file + 16, 2);
+	put16(file + 16, pie_mode ? 3 : 2);
 	put16(file + 18, EM_RISCV);
 	put32(file + 20, 1);
 	put64(file + 24, entry);
@@ -1149,6 +1290,8 @@ void brkcc_link_and_write(const char *path)
 	has_tls = tdata_len != 0 || tbss_off != 0;
 	if (has_tls)
 		phnum++;
+	if (pie_mode)
+		phnum++;
 	put16(file + 56, phnum);
 	put16(file + 58, 0);
 	put16(file + 60, 0);
@@ -1158,8 +1301,8 @@ void brkcc_link_and_write(const char *path)
 	put32(ph + 0, 1);
 	put32(ph + 4, 5);
 	put64(ph + 8, 0);
-	put64(ph + 16, USER_BASE);
-	put64(ph + 24, USER_BASE);
+	put64(ph + 16, image_base);
+	put64(ph + 24, image_base);
 	put64(ph + 32, rodata_file_off);
 	put64(ph + 40, rodata_file_off);
 	put64(ph + 48, 0x1000);
@@ -1182,6 +1325,17 @@ void brkcc_link_and_write(const char *path)
 	put64(ph + 40, mem_len - data_file_off);
 	put64(ph + 48, 0x1000);
 	ph += 56;
+	if (pie_mode) {
+		put32(ph + 0, 2); /* PT_DYNAMIC */
+		put32(ph + 4, 6);
+		put64(ph + 8, data_file_off + pie_dyn_off);
+		put64(ph + 16, pie_dyn_addr);
+		put64(ph + 24, pie_dyn_addr);
+		put64(ph + 32, pie_dyn_len);
+		put64(ph + 40, pie_dyn_len);
+		put64(ph + 48, 8);
+		ph += 56;
+	}
 	if (has_tls) {
 		put32(ph + 0, 7);
 		put32(ph + 4, 4);

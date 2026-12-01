@@ -873,6 +873,16 @@ static void store_bitfield(struct brkcc_node *n)
 static void gen_expr(struct brkcc_node *n);
 static void gen_stmt(struct brkcc_node *n);
 
+static void emit_sym_addr(int rd, struct brkcc_sym *sym, long addend)
+{
+	if (sym && sym->is_tls)
+		brkcc_i_tls_la(rd, sym, addend);
+	else if (brkcc_pic)
+		brkcc_i_got_la(rd, sym, addend);
+	else
+		brkcc_i_la(rd, sym, addend);
+}
+
 static void gen_addr(struct brkcc_node *n)
 {
 	if (n->kind == BRKCC_ND_VAR) {
@@ -880,10 +890,8 @@ static void gen_addr(struct brkcc_node *n)
 			brkcc_i_ld(BRKCC_A0, BRKCC_S0, -n->var->offset);
 		} else if (n->var->is_local) {
 			brkcc_i_addi(BRKCC_A0, BRKCC_S0, -n->var->offset);
-		} else if (n->var->sym && n->var->sym->is_tls) {
-			brkcc_i_tls_la(BRKCC_A0, n->var->sym, 0);
 		} else {
-			brkcc_i_la(BRKCC_A0, n->var->sym, 0);
+			emit_sym_addr(BRKCC_A0, n->var->sym, 0);
 		}
 		return;
 	}
@@ -944,6 +952,12 @@ static struct brkcc_sym *puts_sym;
 static struct brkcc_sym *memcpy_sym;
 static struct brkcc_sym *memset_sym;
 bool brkcc_cc_hosted;
+bool brkcc_pic;
+
+void brkcc_set_pic_mode(bool pic)
+{
+	brkcc_pic = pic;
+}
 
 void brkcc_set_hosted_mode(bool hosted)
 {
@@ -1724,11 +1738,11 @@ static void gen_expr(struct brkcc_node *n)
 		gen_float_const(n);
 		return;
 	case BRKCC_ND_STR:
-		brkcc_i_la(BRKCC_A0, n->sym, 0);
+		emit_sym_addr(BRKCC_A0, n->sym, 0);
 		return;
 	case BRKCC_ND_VAR:
 		if (n->var->is_function) {
-			brkcc_i_la(BRKCC_A0, n->var->sym, 0);
+			emit_sym_addr(BRKCC_A0, n->var->sym, 0);
 			return;
 		}
 		gen_addr(n);
@@ -2411,8 +2425,8 @@ static void gen_array_calls(const char *start_name, const char *end_name)
 
 	start->defined = false;
 	end->defined = false;
-	brkcc_i_la(BRKCC_S0, start, 0);
-	brkcc_i_la(BRKCC_S1, end, 0);
+	emit_sym_addr(BRKCC_S0, start, 0);
+	emit_sym_addr(BRKCC_S1, end, 0);
 	brkcc_place_label(loop);
 	brkcc_i_r(0x20, 0, BRKCC_T2, BRKCC_S0, BRKCC_S1); /* sub t2,s0,s1 */
 	brkcc_jump_if_zero(BRKCC_T2, done);

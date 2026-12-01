@@ -234,7 +234,8 @@ static int lex_line(const char *line, struct atok *toks, int max)
 			continue;
 		}
 		if ((c >= '0' && c <= '9') ||
-		    (c == '%' && (p[1] == 'h' || p[1] == 'l' || p[1] == 't'))) {
+		    (c == '%' && (p[1] == 'h' || p[1] == 'l' || p[1] == 't' ||
+				      p[1] == 'p' || p[1] == 'g'))) {
 			if (c == '%') {
 				const char *start = p++;
 
@@ -399,6 +400,7 @@ static void define_label(const char *name)
 	s->defined = true;
 	s->sec = cur_sec;
 	s->is_tls = brkcc_section_is_tls(cur_sec);
+	s->is_label = name[0] == '.' && name[1] == 'L';
 	s->offset = cur_pos();
 	s->align = cur_align > 0 ? cur_align : 1;
 	s->is_static = vis != ASV_GLOBAL && vis != ASV_WEAK;
@@ -951,6 +953,48 @@ static void do_la(int rd, struct atok *t, int *i, int n)
 	out_insn(brkcc_enc_i(0x13, rd, 0, rd, 0));
 }
 
+static void do_auipc(int rd, struct atok *t, int *i, int n)
+{
+	struct aexpr e;
+	int pos = cur_pos();
+	long v;
+
+	if (*i < n && t[*i].kind == AT_IDENT &&
+	    !strcmp(t[*i].text, "%got_pcrel_hi")) {
+		(*i)++;
+		expect_punct(t, i, n, '(');
+		expr_parse(t, i, n, &e);
+		expect_punct(t, i, n, ')');
+		if (!e.has_sym)
+			brkcc_fatal("%s:%d: %%got_pcrel_hi requires a symbol",
+				    asm_path, asm_line);
+		brkcc_add_reloc(BRKCC_R_GOT_HI20, e.sym,
+				expr_reloc_addend(&e, pos));
+		out_insn(brkcc_enc_u(0x17, rd, 0));
+		return;
+	}
+	if (*i < n && t[*i].kind == AT_IDENT &&
+	    !strcmp(t[*i].text, "%pcrel_hi")) {
+		(*i)++;
+		expect_punct(t, i, n, '(');
+		expr_parse(t, i, n, &e);
+		expect_punct(t, i, n, ')');
+		if (!e.has_sym)
+			brkcc_fatal("%s:%d: %%pcrel_hi requires a symbol",
+				    asm_path, asm_line);
+		brkcc_add_reloc(BRKCC_R_PCREL_HI20, e.sym,
+				expr_reloc_addend(&e, pos));
+		out_insn(brkcc_enc_u(0x17, rd, 0));
+		return;
+	}
+	expr_parse(t, i, n, &e);
+	v = expr_eval(&e, pos);
+	if (v < -0x80000 || v > 0xfffff)
+		brkcc_fatal("%s:%d: auipc immediate %ld out of range",
+			    asm_path, asm_line, v);
+	out_insn(brkcc_enc_u(0x17, rd, (int)v));
+}
+
 static void do_addi(int op, int f3, int rd, struct atok *t, int *i, int n)
 {
 	int rs1 = expect_xreg(t, i, n);
@@ -1024,6 +1068,25 @@ static void do_load(int f3, int rd, struct atok *t, int *i, int n)
 	long off;
 
 	expect_comma(t, i, n);
+	if (*i < n && t[*i].kind == AT_IDENT &&
+	    !strcmp(t[*i].text, "%pcrel_lo")) {
+		struct aexpr e;
+
+		(*i)++;
+		expect_punct(t, i, n, '(');
+		expr_parse(t, i, n, &e);
+		expect_punct(t, i, n, ')');
+		expect_punct(t, i, n, '(');
+		base = expect_xreg(t, i, n);
+		expect_punct(t, i, n, ')');
+		if (!e.has_sym)
+			brkcc_fatal("%s:%d: %%pcrel_lo requires a symbol",
+				    asm_path, asm_line);
+		brkcc_add_reloc(BRKCC_R_PCREL_LO12I, e.sym,
+				expr_reloc_addend(&e, cur_pos()));
+		out_insn(brkcc_enc_i(0x03, rd, f3, base, 0));
+		return;
+	}
 	parse_mem(t, i, n, &base, &off);
 	imm12(off, "load");
 	out_insn(brkcc_enc_i(0x03, rd, f3, base, (int)off));
@@ -1035,6 +1098,25 @@ static void do_store(int f3, int rs2, struct atok *t, int *i, int n)
 	long off;
 
 	expect_comma(t, i, n);
+	if (*i < n && t[*i].kind == AT_IDENT &&
+	    !strcmp(t[*i].text, "%pcrel_lo")) {
+		struct aexpr e;
+
+		(*i)++;
+		expect_punct(t, i, n, '(');
+		expr_parse(t, i, n, &e);
+		expect_punct(t, i, n, ')');
+		expect_punct(t, i, n, '(');
+		base = expect_xreg(t, i, n);
+		expect_punct(t, i, n, ')');
+		if (!e.has_sym)
+			brkcc_fatal("%s:%d: %%pcrel_lo requires a symbol",
+				    asm_path, asm_line);
+		brkcc_add_reloc(BRKCC_R_PCREL_LO12S, e.sym,
+				expr_reloc_addend(&e, cur_pos()));
+		out_insn(brkcc_enc_s(0x23, f3, base, rs2, 0));
+		return;
+	}
 	parse_mem(t, i, n, &base, &off);
 	imm12(off, "store");
 	out_insn(brkcc_enc_s(0x23, f3, base, rs2, (int)off));
@@ -1287,6 +1369,15 @@ static void instruction(struct atok *t, int ti, int n)
 		rd = expect_xreg(t, &ti, n);
 		expect_comma(t, &ti, n);
 		do_lui(rd, t, &ti, n);
+		return;
+	}
+	if (MATCH("auipc")) {
+		int rd;
+
+		ti++;
+		rd = expect_xreg(t, &ti, n);
+		expect_comma(t, &ti, n);
+		do_auipc(rd, t, &ti, n);
 		return;
 	}
 	if (MATCH("la")) {
@@ -1569,6 +1660,8 @@ static void directive(struct atok *t, int ti, int n)
 		if (v < 0 || v > INT_MAX)
 			brkcc_fatal("%s:%d: bad size %ld", asm_path, asm_line, v);
 		s->size = (int)v;
+		if (v > 0)
+			s->is_label = false;
 		return;
 	}
 	if (!strcmp(d, ".balign") || !strcmp(d, ".align") ||

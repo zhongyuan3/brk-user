@@ -29,6 +29,7 @@ int main(int argc, char **argv)
 	const char *out = NULL;
 	const char *input = NULL;
 	bool hosted = true;
+	bool pic = false;
 	int i;
 
 	for (i = 1; i < argc; i++) {
@@ -40,6 +41,9 @@ int main(int argc, char **argv)
 			hosted = true;
 		} else if (!strcmp(argv[i], "-ffreestanding")) {
 			hosted = false;
+		} else if (!strcmp(argv[i], "-fpic") ||
+			   !strcmp(argv[i], "-fPIC")) {
+			pic = true;
 		} else if (!strcmp(argv[i], "-h") ||
 			   !strcmp(argv[i], "--help")) {
 			usage(argv[0]);
@@ -64,6 +68,7 @@ int main(int argc, char **argv)
 	brkcc_init_types();
 	brkcc_buf_init(&brkcc_code);
 	brkcc_set_hosted_mode(hosted);
+	brkcc_set_pic_mode(pic);
 
 	brkcc_reset_emit_state();
 	brkcc_reset_parser_state();

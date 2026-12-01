@@ -332,6 +332,7 @@ struct brkcc_sym {
 	bool is_static;
 	bool is_weak;
 	bool is_tls;
+	bool is_label;
 	unsigned long addr;
 	unsigned char *init;
 	struct brkcc_data_reloc *drel;
@@ -523,6 +524,7 @@ void brkcc_add_fixup(int label);
 void brkcc_patch_fixups(void);
 void brkcc_add_reloc(int kind, struct brkcc_sym *sym, long addend);
 void brkcc_i_la(int rd, struct brkcc_sym *sym, long addend);
+void brkcc_i_got_la(int rd, struct brkcc_sym *sym, long addend);
 void brkcc_i_tls_la(int rd, struct brkcc_sym *sym, long addend);
 void brkcc_i_call_sym(struct brkcc_sym *sym);
 unsigned int brkcc_rd_of(unsigned int ins);
@@ -552,8 +554,11 @@ void brkcc_gen_runtime(void);
 void brkcc_gen_start(struct brkcc_sym *main_sym);
 void brkcc_reset_codegen_state(void);
 extern bool brkcc_cc_hosted;
+extern bool brkcc_pic;
 
 void brkcc_set_hosted_mode(bool hosted);
+void brkcc_set_pic_mode(bool pic);
+void brkcc_set_pie_mode(bool pie);
 
 /* ------------------------------------------------------------------ */
 /* ELF writer and linker                                               */

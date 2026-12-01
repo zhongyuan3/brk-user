@@ -136,6 +136,10 @@ cc -std=gnu99 -ffreestanding /home/tests/cc/c99_tls.c -o /tmp/c99_tls
 /tmp/c99_tls
 cc -std=gnu99 -ffreestanding /home/tests/cc/gnu_ctor.c -o /tmp/gnu_ctor
 /tmp/gnu_ctor
+cc -fpic -std=gnu99 -ffreestanding /home/tests/cc/gnu_pic.c -o /tmp/gnu_pic
+/tmp/gnu_pic
+cc -fpic -pie -std=gnu99 -ffreestanding /home/tests/cc/gnu_pic.c -o /tmp/gnu_pie
+/tmp/gnu_pie
 
 # Front-end feature fixtures
 cc -ffreestanding /home/tests/cc/front_float.c -o /tmp/front_float

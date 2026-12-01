@@ -331,7 +331,8 @@ void brkcc_write_elf_object(const char *path, struct brkcc_unit *u)
 		if (!s->is_static)
 			continue;
 		info = (STB_LOCAL << 4) |
-		       (s->sec == BRKCC_SEC_TEXT ? STT_FUNC :
+		       (s->is_label ? STT_NOTYPE :
+			s->sec == BRKCC_SEC_TEXT ? STT_FUNC :
 			(brkcc_section_is_tls(s->sec) ? STT_TLS : STT_OBJECT));
 		if (s->defined) {
 			if (s->sec < 0 || s->sec >= BRKCC_SEC_COUNT)
@@ -354,7 +355,8 @@ void brkcc_write_elf_object(const char *path, struct brkcc_unit *u)
 		if (s->is_static)
 			continue;
 		info = ((s->is_weak ? STB_WEAK : STB_GLOBAL) << 4) |
-		       (s->sec == BRKCC_SEC_TEXT ? STT_FUNC :
+		       (s->is_label ? STT_NOTYPE :
+			s->sec == BRKCC_SEC_TEXT ? STT_FUNC :
 			(brkcc_section_is_tls(s->sec) ? STT_TLS : STT_OBJECT));
 		if (s->defined) {
 			if (s->sec < 0 || s->sec >= BRKCC_SEC_COUNT)

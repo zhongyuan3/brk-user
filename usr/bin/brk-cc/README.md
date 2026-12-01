@@ -227,6 +227,17 @@ See `tests/cc/hosted.c` and `tests/cc/hosted_libc.c` for coverage.
 
 ## Multi-File and Linking
 
+Pass `-fpic` or `-fPIC` to generate position-independent objects: global
+addresses are loaded through the GOT with `R_RISCV_GOT_HI20` plus a
+`R_RISCV_PCREL_LO12_I` pair.  `-fpic` defines `__PIC__`/`__pic__` to 1 and
+`-fPIC` defines them to 2.  Direct calls remain PC-relative.
+
+`-pie` links a freestanding `-fpic` program as `ET_DYN` and emits a
+`PT_DYNAMIC` section with `R_RISCV_RELATIVE` entries for GOT slots and
+absolute data pointers.  The kernel applies those relocations when it
+chooses the load base.  Hosted PIE is not supported yet because the
+installed libc is not built with `-fpic`.
+
 Multiple `.c` files in the same invocation are compiled as independent translation units and then merged by the built-in simple linker:
 
 ```sh
@@ -245,8 +256,9 @@ cc a.c b.o -o prog
 `cc -c` writes standard ELF64 `ET_REL` RISC-V objects with `.text`, `.rodata`,
 `.data`, `.bss`, `.init_array`, `.fini_array`, `.tdata`, `.tbss`, per-section
 relocation tables, `.symtab`, `.strtab` and `.riscv.attributes`, using
-`R_RISCV_HI20`, `R_RISCV_LO12_I`, `R_RISCV_JAL`, `R_RISCV_64`, `R_RISCV_TPREL_*`
-and related relocations.  GNU `readelf`, `objdump` and `ld -r`
+`R_RISCV_HI20`, `R_RISCV_LO12_I`, `R_RISCV_JAL`, `R_RISCV_64`,
+`R_RISCV_GOT_HI20`, `R_RISCV_PCREL_HI20/LO12_I/LO12_S`,
+`R_RISCV_TPREL_*`, `R_RISCV_RELATIVE` and related relocations.  GNU `readelf`, `objdump` and `ld -r`
 accept them.  For compatibility, `--cco2-object` still writes the old private
 CCO2 format, and the linker continues to read CCO2 and CCO1 objects.
 

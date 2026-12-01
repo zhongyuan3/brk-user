@@ -13,7 +13,7 @@ static void usage(const char *argv0)
 {
 	fprintf(stderr,
 		"usage: %s [-o output] [-L dir] [-l name] "
-		"[-fhosted|-ffreestanding] input.o [...]\n",
+		"[-fhosted|-ffreestanding] [-pie] input.o [...]\n",
 		argv0);
 }
 
@@ -23,6 +23,7 @@ int main(int argc, char **argv)
 	const char **inputs = NULL;
 	int ninputs = 0;
 	bool hosted = true;
+	bool pie = false;
 	int i;
 
 	for (i = 1; i < argc; i++) {
@@ -46,6 +47,10 @@ int main(int argc, char **argv)
 			hosted = true;
 		} else if (!strcmp(argv[i], "-ffreestanding")) {
 			hosted = false;
+		} else if (!strcmp(argv[i], "-pie")) {
+			pie = true;
+		} else if (!strcmp(argv[i], "-no-pie")) {
+			pie = false;
 		} else if (!strcmp(argv[i], "-h") ||
 			   !strcmp(argv[i], "--help")) {
 			usage(argv[0]);
@@ -66,6 +71,7 @@ int main(int argc, char **argv)
 	}
 
 	brkcc_set_hosted_mode(hosted);
+	brkcc_set_pie_mode(pie);
 	brkcc_init_types();
 	brkcc_buf_init(&brkcc_code);
 	for (i = 0; i < ninputs; i++)

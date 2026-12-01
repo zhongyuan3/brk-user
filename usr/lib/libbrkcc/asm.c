@@ -291,6 +291,10 @@ static void print_insn(FILE *fp, unsigned int ins)
 		fprintf(fp, "\tlui %s, 0x%x\n", r_name(rd),
 			(ins >> 12) & 0xfffff);
 		return;
+	case 0x17:
+		fprintf(fp, "\tauipc %s, 0x%x\n", r_name(rd),
+			(ins >> 12) & 0xfffff);
+		return;
 	case 0x03:
 		switch (f3) {
 		case 0:
@@ -452,6 +456,26 @@ static void print_reloc(FILE *fp, unsigned int ins, struct brkcc_reloc *r)
 		fprintf(fp, "\taddi %s, %s, %%lo(%s)\n", r_name(rd),
 			r_name(rs1), name);
 		break;
+	case BRKCC_R_GOT_HI20:
+		fprintf(fp, "\tauipc %s, %%got_pcrel_hi(%s)\n", r_name(rd),
+			name);
+		break;
+	case BRKCC_R_PCREL_HI20:
+		fprintf(fp, "\tauipc %s, %%pcrel_hi(%s)\n", r_name(rd),
+			name);
+		break;
+	case BRKCC_R_PCREL_LO12I:
+		if ((ins & 0x7f) == 0x03)
+			fprintf(fp, "\tld %s, %%pcrel_lo(%s)(%s)\n", r_name(rd),
+				name, r_name(rs1));
+		else
+			fprintf(fp, "\taddi %s, %s, %%pcrel_lo(%s)\n",
+				r_name(rd), r_name(rs1), name);
+		break;
+	case BRKCC_R_PCREL_LO12S:
+		fprintf(fp, "\tsd %s, %%pcrel_lo(%s)(%s)\n",
+			r_name((ins >> 20) & 31), name, r_name(rs1));
+		break;
 	case BRKCC_R_TPREL_HI20:
 		fprintf(fp, "\tlui %s, %%tprel_hi(%s)\n", r_name(rd), name);
 		break;
@@ -525,30 +549,51 @@ static void print_symbol_header(FILE *fp, struct brkcc_sym *s, const char *type)
 static void print_text_section(FILE *fp, struct brkcc_unit *u)
 {
 	struct brkcc_sym **arr;
+	struct brkcc_sym **funcs;
+	struct brkcc_sym **labels;
 	int n;
+	int nf = 0;
+	int nl = 0;
 	int i;
+	int li = 0;
 	int pos = 0;
 
 	arr = section_syms(u, BRKCC_SEC_TEXT, &n);
+	funcs = brkcc_xcalloc((size_t)(n > 0 ? n : 1), sizeof(*funcs));
+	labels = brkcc_xcalloc((size_t)(n > 0 ? n : 1), sizeof(*labels));
 	for (i = 0; i < n; i++) {
-		struct brkcc_sym *s = arr[i];
-		int end = (i + 1 < n) ? arr[i + 1]->offset : u->code_len;
+		if (arr[i]->is_label)
+			labels[nl++] = arr[i];
+		else
+			funcs[nf++] = arr[i];
+	}
+	for (i = 0; i < nf; i++) {
+		struct brkcc_sym *s = funcs[i];
+		int end = (i + 1 < nf) ? funcs[i + 1]->offset : u->code_len;
 
 		if (s->offset < pos)
 			brkcc_fatal("internal error: overlapping text symbols '%s'",
-			      s->name);
+				    s->name);
 		if (s->offset > pos) {
 			fprintf(fp, "\t.zero %d\n", s->offset - pos);
 			pos = s->offset;
 		}
 		fprintf(fp, "\t.balign %d\n", s->align > 0 ? s->align : 4);
 		print_symbol_header(fp, s, "function");
+		while (li < nl && labels[li]->offset == pos) {
+			fprintf(fp, "%s:\n", labels[li]->name);
+			li++;
+		}
 		while (pos < end) {
 			struct brkcc_reloc *r = reloc_at(pos);
 
 			if (pos + 4 > u->code_len)
 				brkcc_fatal("internal error: text symbol '%s' out of range",
-				      s->name);
+					    s->name);
+			while (li < nl && labels[li]->offset == pos) {
+				fprintf(fp, "%s:\n", labels[li]->name);
+				li++;
+			}
 			if (r)
 				print_reloc(fp, brkcc_asm_records[pos / 4], r);
 			else
@@ -557,11 +602,21 @@ static void print_text_section(FILE *fp, struct brkcc_unit *u)
 		}
 		fprintf(fp, "\t.size %s, %d\n", s->name, end - s->offset);
 	}
+	while (li < nl) {
+		if (labels[li]->offset > pos) {
+			fprintf(fp, "\t.zero %d\n", labels[li]->offset - pos);
+			pos = labels[li]->offset;
+		}
+		fprintf(fp, "%s:\n", labels[li]->name);
+		li++;
+	}
 	if (pos < u->code_len) {
 		fprintf(fp, "\t.zero %d\n", u->code_len - pos);
 		pos = u->code_len;
 	}
 	free(arr);
+	free(funcs);
+	free(labels);
 }
 
 static struct brkcc_data_reloc *drel_at(struct brkcc_sym *s, int off)

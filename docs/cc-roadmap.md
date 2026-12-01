@@ -35,6 +35,10 @@ compiler with common GNU extensions and standard ELF support.
     `__attribute__((constructor/destructor))`.
 11. Static TLS: `__thread`/`_Thread_local`, `PT_TLS`, TP-relative
     relocations and initial thread-pointer setup in the kernel.
+12. Static PIC code generation (`-fpic`/`-fPIC`) with GOT-based global
+    addressing.
+13. Static PIE (`-pie`): `ET_DYN`, `PT_DYNAMIC` and `R_RISCV_RELATIVE`
+    relocations applied by the kernel.
 
 ## Remaining C99 work
 
@@ -61,7 +65,7 @@ compiler with common GNU extensions and standard ELF support.
 - Symbol visibility, aliases, weak/common merging and absolute symbols.
 - Remaining PIC/TLS relocations: general-dynamic TLS, `SET*` and `PLT32`.
 - Section-aware executable layout and read-only segments.
-- PIC code generation and dynamic linking against shared objects.
+- Shared objects, PLT/GOT dynamic relocations and dynamic linking.
 
 ## Verification gates
 

@@ -379,6 +379,19 @@ if command -v readelf >/dev/null 2>&1; then
 	else
 		fail "RX/RW PT_LOAD segments with bss outside file"
 	fi
+	if run_cc -fpic -pie "$src_dir/gnu_pic.c" -o "$TMP/pie"; then
+		type=$(readelf -h "$TMP/pie" |
+			awk '$1 == "Type:" { print $2 }')
+		rela=$(readelf -d "$TMP/pie" 2>/dev/null |
+			grep -c '(RELA)')
+		if [ "$type" = "DYN" ] && [ "$rela" -ge 1 ]; then
+			note "static PIE uses ET_DYN and PT_DYNAMIC"
+		else
+			fail "static PIE uses ET_DYN and PT_DYNAMIC"
+		fi
+	else
+		fail "static PIE link"
+	fi
 	entry=$(readelf -h "$TMP/direct" |
 		awk -F: '/Entry point address/ { gsub(/ /, "", $2); print $2 }')
 	if [ -n "$entry" ] && [ "$entry" != "0x0" ]; then

@@ -231,6 +231,9 @@ struct driver {
 	bool hosted;
 	bool force_freestanding;
 	bool force_hosted;
+	bool pic;
+	bool pie;
+	int pic_level;
 	bool cco2_object;
 	bool preprocess_only;
 	bool compile_only;
@@ -250,7 +253,8 @@ static void usage(const char *argv0)
 		"usage: %s [-c] [-E] [-S] [-o output] [-I dir] [-L dir] "
 		"[-D name[=value]] [-U name] [-l name] [-fhosted|-ffreestanding] "
 		"[-std=c99|gnu99|c11|gnu11|c17|gnu17] "
-		"[--cco2-object] [--save-temps] [-v] input.c|input.s|input.o [...]\n",
+		"[-fpic|-fPIC] [-pie] [--cco2-object] [--save-temps] [-v] "
+		"input.c|input.s|input.o [...]\n",
 		argv0);
 }
 
@@ -291,7 +295,7 @@ static int run_cpp(const char *input, const char *out, struct args *opts)
 	return 0;
 }
 
-static int run_cc1(const char *input, const char *out, bool hosted)
+static int run_cc1(const char *input, const char *out, bool hosted, bool pic)
 {
 	struct args a;
 
@@ -300,6 +304,8 @@ static int run_cc1(const char *input, const char *out, bool hosted)
 	args_push(&a, "-o");
 	args_push(&a, out);
 	args_push(&a, hosted ? "-fhosted" : "-ffreestanding");
+	if (pic)
+		args_push(&a, "-fpic");
 	args_push(&a, input);
 	run_or_die("brk-cc1", &a);
 	free(a.v);
@@ -335,7 +341,7 @@ static void compile_to_object(const char *input, const char *obj,
 	pp = temp_for(input, ".i");
 	asm_path = temp_for(input, ".s");
 	run_cpp(input, pp, &d->cpp_opts);
-	run_cc1(pp, asm_path, d->hosted);
+	run_cc1(pp, asm_path, d->hosted, d->pic);
 	run_as(asm_path, obj, d->cco2_object);
 }
 
@@ -362,13 +368,13 @@ static void compile_each(struct driver *d, const char *suffix, bool assemble)
 			char *asm_path = temp_for(d->inputs[i], ".s");
 
 			run_cpp(d->inputs[i], pp, &d->cpp_opts);
-			run_cc1(pp, asm_path, d->hosted);
+			run_cc1(pp, asm_path, d->hosted, d->pic);
 			run_as(asm_path, out, d->cco2_object);
 		} else {
 			char *pp = temp_for(d->inputs[i], ".i");
 
 			run_cpp(d->inputs[i], pp, &d->cpp_opts);
-			run_cc1(pp, out, d->hosted);
+			run_cc1(pp, out, d->hosted, d->pic);
 		}
 		if (out != d->out)
 			free(out);
@@ -427,6 +433,8 @@ static void link_inputs(struct driver *d, const char *out)
 	args_push(&a, "-o");
 	args_push(&a, out);
 	args_push(&a, d->hosted ? "-fhosted" : "-ffreestanding");
+	if (d->pie)
+		args_push(&a, "-pie");
 	for (i = 0; i < d->ld_dirs.n; i++) {
 		args_push(&a, "-L");
 		args_push(&a, d->ld_dirs.v[i]);
@@ -475,6 +483,22 @@ int main(int argc, char **argv)
 			d.force_freestanding = true;
 		} else if (!strcmp(argv[i], "-fhosted")) {
 			d.force_hosted = true;
+		} else if (!strcmp(argv[i], "-fpic") ||
+			   !strcmp(argv[i], "-fPIC")) {
+			d.pic = true;
+			d.pic_level = argv[i][3] == 'P' ? 2 : 1;
+			args_push(&d.cpp_opts, "-D");
+			args_push(&d.cpp_opts, d.pic_level == 2 ?
+						 "__PIC__=2" : "__PIC__=1");
+			args_push(&d.cpp_opts, "-D");
+			args_push(&d.cpp_opts, d.pic_level == 2 ?
+						 "__pic__=2" : "__pic__=1");
+		} else if (!strcmp(argv[i], "-fno-pic")) {
+			d.pic = false;
+		} else if (!strcmp(argv[i], "-pie")) {
+			d.pie = true;
+		} else if (!strcmp(argv[i], "-no-pie")) {
+			d.pie = false;
 		} else if (!strcmp(argv[i], "-S")) {
 			d.assembly_only = true;
 		} else if (!strcmp(argv[i], "-E")) {
