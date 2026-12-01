@@ -295,8 +295,14 @@ struct brkcc_node *brkcc_new_var_node(struct brkcc_obj *var);
 
 enum {
 	BRKCC_SEC_TEXT = 0,
+	BRKCC_SEC_RODATA,
 	BRKCC_SEC_DATA,
 	BRKCC_SEC_BSS,
+	BRKCC_SEC_INIT_ARRAY,
+	BRKCC_SEC_FINI_ARRAY,
+	BRKCC_SEC_TDATA,
+	BRKCC_SEC_TBSS,
+	BRKCC_SEC_COUNT,
 };
 
 enum {
@@ -307,6 +313,7 @@ enum {
 };
 
 struct brkcc_data_reloc {
+	int sec;    /* target section when attached to a unit */
 	int offset;
 	int size;   /* 1, 2, 4 or 8 bytes */
 	int kind;   /* BRKCC_DR_* */
@@ -324,6 +331,7 @@ struct brkcc_sym {
 	bool defined;
 	bool is_static;
 	bool is_weak;
+	bool is_tls;
 	unsigned long addr;
 	unsigned char *init;
 	struct brkcc_data_reloc *drel;
@@ -458,6 +466,9 @@ enum {
 	BRKCC_R_GOT_HI20,
 	BRKCC_R_RVC_BRANCH,
 	BRKCC_R_RVC_JUMP,
+	BRKCC_R_TPREL_HI20,
+	BRKCC_R_TPREL_LO12I,
+	BRKCC_R_TPREL_LO12S,
 };
 
 struct brkcc_unit {
@@ -465,15 +476,36 @@ struct brkcc_unit {
 	int code_len;
 	struct brkcc_sym *syms;
 	struct brkcc_reloc *relocs;
+	unsigned char *rodata;
+	int rodata_len;
 	unsigned char *data;
 	int data_len;
 	int bss_len;
+	unsigned char *init_array;
+	int init_array_len;
+	unsigned char *fini_array;
+	int fini_array_len;
+	unsigned char *tdata;
+	int tdata_len;
+	int tbss_len;
+	struct brkcc_data_reloc *data_relocs;
 	bool uses_rvc;
 	unsigned long text_base;
+	unsigned long rodata_base;
 	unsigned long data_base;
 	unsigned long bss_base;
+	unsigned long init_array_base;
+	unsigned long fini_array_base;
+	unsigned long tdata_base;
+	unsigned long tbss_base;
 	struct brkcc_unit *next;
 };
+
+const char *brkcc_section_name(int sec);
+bool brkcc_section_is_tls(int sec);
+bool brkcc_section_is_nobits(int sec);
+int brkcc_section_align(struct brkcc_unit *u, int sec);
+unsigned char *brkcc_unit_section(struct brkcc_unit *u, int sec, int *len);
 
 extern struct brkcc_fixup *brkcc_fixups;
 extern struct brkcc_reloc *brkcc_relocs;
@@ -491,6 +523,7 @@ void brkcc_add_fixup(int label);
 void brkcc_patch_fixups(void);
 void brkcc_add_reloc(int kind, struct brkcc_sym *sym, long addend);
 void brkcc_i_la(int rd, struct brkcc_sym *sym, long addend);
+void brkcc_i_tls_la(int rd, struct brkcc_sym *sym, long addend);
 void brkcc_i_call_sym(struct brkcc_sym *sym);
 unsigned int brkcc_rd_of(unsigned int ins);
 unsigned int brkcc_rs1_of(unsigned int ins);

@@ -179,6 +179,76 @@ struct brkcc_node *brkcc_new_float(double val, struct brkcc_type *ty)
 	return n;
 }
 
+const char *brkcc_section_name(int sec)
+{
+	switch (sec) {
+	case BRKCC_SEC_TEXT:
+		return ".text";
+	case BRKCC_SEC_RODATA:
+		return ".rodata";
+	case BRKCC_SEC_DATA:
+		return ".data";
+	case BRKCC_SEC_BSS:
+		return ".bss";
+	case BRKCC_SEC_INIT_ARRAY:
+		return ".init_array";
+	case BRKCC_SEC_FINI_ARRAY:
+		return ".fini_array";
+	case BRKCC_SEC_TDATA:
+		return ".tdata";
+	case BRKCC_SEC_TBSS:
+		return ".tbss";
+	default:
+		brkcc_fatal("internal error: bad section %d", sec);
+		return "";
+	}
+}
+
+bool brkcc_section_is_tls(int sec)
+{
+	return sec == BRKCC_SEC_TDATA || sec == BRKCC_SEC_TBSS;
+}
+
+bool brkcc_section_is_nobits(int sec)
+{
+	return sec == BRKCC_SEC_BSS || sec == BRKCC_SEC_TBSS;
+}
+
+unsigned char *brkcc_unit_section(struct brkcc_unit *u, int sec, int *len)
+{
+	if (!u)
+		brkcc_fatal("internal error: missing unit for section");
+	switch (sec) {
+	case BRKCC_SEC_TEXT:
+		*len = u->code_len;
+		return u->code;
+	case BRKCC_SEC_RODATA:
+		*len = u->rodata_len;
+		return u->rodata;
+	case BRKCC_SEC_DATA:
+		*len = u->data_len;
+		return u->data;
+	case BRKCC_SEC_BSS:
+		*len = u->bss_len;
+		return NULL;
+	case BRKCC_SEC_INIT_ARRAY:
+		*len = u->init_array_len;
+		return u->init_array;
+	case BRKCC_SEC_FINI_ARRAY:
+		*len = u->fini_array_len;
+		return u->fini_array;
+	case BRKCC_SEC_TDATA:
+		*len = u->tdata_len;
+		return u->tdata;
+	case BRKCC_SEC_TBSS:
+		*len = u->tbss_len;
+		return NULL;
+	default:
+		brkcc_fatal("internal error: bad section %d", sec);
+		return NULL;
+	}
+}
+
 struct brkcc_sym *brkcc_new_sym(const char *name, int sec, int size, int align)
 {
 	struct brkcc_sym *s = brkcc_xcalloc(1, sizeof(*s));
@@ -187,6 +257,7 @@ struct brkcc_sym *brkcc_new_sym(const char *name, int sec, int size, int align)
 	s->sec = sec;
 	s->size = size;
 	s->align = align ? align : 1;
+	s->is_tls = brkcc_section_is_tls(sec);
 	if (brkcc_sym_tail)
 		brkcc_sym_tail->next = s;
 	else

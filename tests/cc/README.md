@@ -132,6 +132,10 @@ cc -std=c99 -ffreestanding /home/tests/cc/c99_inline_a.c /home/tests/cc/c99_inli
 /tmp/c99_inline
 cc -std=c99 -ffreestanding /home/tests/cc/c99_literals.c -o /tmp/c99_literals
 /tmp/c99_literals
+cc -std=gnu99 -ffreestanding /home/tests/cc/c99_tls.c -o /tmp/c99_tls
+/tmp/c99_tls
+cc -std=gnu99 -ffreestanding /home/tests/cc/gnu_ctor.c -o /tmp/gnu_ctor
+/tmp/gnu_ctor
 
 # Front-end feature fixtures
 cc -ffreestanding /home/tests/cc/front_float.c -o /tmp/front_float

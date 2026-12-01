@@ -44,6 +44,72 @@ struct link_sym {
 static struct link_sym *link_syms;
 static unsigned long got_base;
 static int got_count;
+static unsigned long out_sec_addr[BRKCC_SEC_COUNT];
+
+static unsigned long unit_sec_base(struct brkcc_unit *u, int sec)
+{
+	switch (sec) {
+	case BRKCC_SEC_TEXT:
+		return u->text_base;
+	case BRKCC_SEC_RODATA:
+		return u->rodata_base;
+	case BRKCC_SEC_DATA:
+		return u->data_base;
+	case BRKCC_SEC_BSS:
+		return u->bss_base;
+	case BRKCC_SEC_INIT_ARRAY:
+		return u->init_array_base;
+	case BRKCC_SEC_FINI_ARRAY:
+		return u->fini_array_base;
+	case BRKCC_SEC_TDATA:
+		return u->tdata_base;
+	case BRKCC_SEC_TBSS:
+		return u->tbss_base;
+	default:
+		brkcc_fatal("internal error: bad section %d", sec);
+		return 0;
+	}
+}
+
+static int unit_sec_len(struct brkcc_unit *u, int sec)
+{
+	int len;
+
+	(void)brkcc_unit_section(u, sec, &len);
+	return len;
+}
+
+static void set_unit_sec_base(struct brkcc_unit *u, int sec, unsigned long base)
+{
+	switch (sec) {
+	case BRKCC_SEC_TEXT:
+		u->text_base = base;
+		break;
+	case BRKCC_SEC_RODATA:
+		u->rodata_base = base;
+		break;
+	case BRKCC_SEC_DATA:
+		u->data_base = base;
+		break;
+	case BRKCC_SEC_BSS:
+		u->bss_base = base;
+		break;
+	case BRKCC_SEC_INIT_ARRAY:
+		u->init_array_base = base;
+		break;
+	case BRKCC_SEC_FINI_ARRAY:
+		u->fini_array_base = base;
+		break;
+	case BRKCC_SEC_TDATA:
+		u->tdata_base = base;
+		break;
+	case BRKCC_SEC_TBSS:
+		u->tbss_base = base;
+		break;
+	default:
+		brkcc_fatal("internal error: bad section %d", sec);
+	}
+}
 
 static struct link_sym *link_find(const char *name)
 {
@@ -155,6 +221,76 @@ static int align_off(int off, int a, const char *what)
 	return off + pad;
 }
 
+static void layout_symbol_section(struct brkcc_unit *u, int sec)
+{
+	struct brkcc_sym *s;
+	int off = 0;
+
+	for (s = u->syms; s; s = s->next) {
+		if (!s->defined || s->sec != sec)
+			continue;
+		if (s->size < 0)
+			brkcc_fatal("internal error: bad extent for symbol '%s'",
+				    s->name);
+		off = align_off(off, sym_alignment(s), "data");
+		s->offset = off;
+		if (s->size > LINK_MAX_SECTION - off)
+			brkcc_fatal("%s section too large", brkcc_section_name(sec));
+		off += s->size;
+	}
+	switch (sec) {
+	case BRKCC_SEC_RODATA:
+		u->rodata_len = off;
+		break;
+	case BRKCC_SEC_DATA:
+		u->data_len = off;
+		break;
+	case BRKCC_SEC_BSS:
+		u->bss_len = off;
+		break;
+	case BRKCC_SEC_INIT_ARRAY:
+		u->init_array_len = off;
+		break;
+	case BRKCC_SEC_FINI_ARRAY:
+		u->fini_array_len = off;
+		break;
+	case BRKCC_SEC_TDATA:
+		u->tdata_len = off;
+		break;
+	case BRKCC_SEC_TBSS:
+		u->tbss_len = off;
+		break;
+	default:
+		brkcc_fatal("internal error: bad data section %d", sec);
+	}
+}
+
+static void build_symbol_section(struct brkcc_unit *u, int sec,
+				 unsigned char **out)
+{
+	struct brkcc_buf b;
+	struct brkcc_sym *s;
+
+	if (brkcc_section_is_nobits(sec)) {
+		*out = NULL;
+		return;
+	}
+	brkcc_buf_init(&b);
+	for (s = u->syms; s; s = s->next) {
+		if (!s->defined || s->sec != sec)
+			continue;
+		brkcc_buf_align(&b, s->align);
+		if (s->init && s->size > 0) {
+			brkcc_buf_grow(&b, s->size);
+			memcpy(b.data + b.len, s->init, (size_t)s->size);
+			b.len += s->size;
+		} else {
+			brkcc_buf_pad(&b, s->size);
+		}
+	}
+	*out = b.data;
+}
+
 void brkcc_finalize_unit(void)
 {
 	/*
@@ -166,8 +302,7 @@ void brkcc_finalize_unit(void)
 	brkcc_asm_finalize();
 	struct brkcc_unit *u = brkcc_xcalloc(1, sizeof(*u));
 	struct brkcc_sym *s;
-	struct brkcc_buf data;
-	int off;
+	int sec;
 
 	if (brkcc_code.len < 0 || brkcc_code.len > LINK_MAX_SECTION)
 		brkcc_fatal("text section too large");
@@ -179,58 +314,45 @@ void brkcc_finalize_unit(void)
 	u->relocs = brkcc_relocs;
 
 	for (s = brkcc_syms; s; s = s->next) {
-		if (s->sec < BRKCC_SEC_TEXT || s->sec > BRKCC_SEC_BSS)
+		if (s->sec < BRKCC_SEC_TEXT || s->sec >= BRKCC_SEC_COUNT)
 			brkcc_fatal("internal error: bad section for symbol '%s'",
-			      s->name);
+				    s->name);
 		if (!s->defined)
 			continue;
 		if (s->size < 0 || s->offset < 0)
 			brkcc_fatal("internal error: bad extent for symbol '%s'",
-			      s->name);
+				    s->name);
 		if (s->sec == BRKCC_SEC_TEXT &&
 		    (s->offset > u->code_len || (s->offset % 4)))
 			brkcc_fatal("internal error: text symbol '%s' outside text section",
-			      s->name);
+				    s->name);
 	}
 
-	off = 0;
-	for (s = brkcc_syms; s; s = s->next) {
-		if (!s->defined || s->sec != BRKCC_SEC_DATA)
-			continue;
-		off = align_off(off, sym_alignment(s), "data");
-		s->offset = off;
-		if (s->size > LINK_MAX_SECTION - off)
-			brkcc_fatal("data section too large");
-		off += s->size;
-	}
+	for (sec = BRKCC_SEC_RODATA; sec < BRKCC_SEC_COUNT; sec++) {
+		unsigned char *buf = NULL;
 
-	brkcc_buf_init(&data);
-	for (s = brkcc_syms; s; s = s->next) {
-		if (!s->defined || s->sec != BRKCC_SEC_DATA)
-			continue;
-		brkcc_buf_align(&data, s->align);
-		if (s->init && s->size > 0) {
-			brkcc_buf_grow(&data, s->size);
-			memcpy(data.data + data.len, s->init, (size_t)s->size);
-			data.len += s->size;
-		} else {
-			brkcc_buf_pad(&data, s->size);
+		layout_symbol_section(u, sec);
+		build_symbol_section(u, sec, &buf);
+		switch (sec) {
+		case BRKCC_SEC_RODATA:
+			u->rodata = buf;
+			break;
+		case BRKCC_SEC_DATA:
+			u->data = buf;
+			break;
+		case BRKCC_SEC_INIT_ARRAY:
+			u->init_array = buf;
+			break;
+		case BRKCC_SEC_FINI_ARRAY:
+			u->fini_array = buf;
+			break;
+		case BRKCC_SEC_TDATA:
+			u->tdata = buf;
+			break;
+		default:
+			break;
 		}
 	}
-	u->data = data.data;
-	u->data_len = data.len;
-
-	off = 0;
-	for (s = brkcc_syms; s; s = s->next) {
-		if (!s->defined || s->sec != BRKCC_SEC_BSS)
-			continue;
-		off = align_off(off, sym_alignment(s), "bss");
-		s->offset = off;
-		if (s->size > LINK_MAX_SECTION - off)
-			brkcc_fatal("bss section too large");
-		off += s->size;
-	}
-	u->bss_len = off;
 
 	if (brkcc_unit_tail)
 		brkcc_unit_tail->next = u;
@@ -466,6 +588,30 @@ static void patch_one_text_reloc(struct brkcc_unit *u, struct brkcc_reloc *r,
 		put_ins(u->code, r->pos, old);
 		return;
 	}
+	case BRKCC_R_TPREL_HI20:
+		target = add_addend(resolve_sym(r->sym), r->addend, "TLS",
+				    r->sym->name);
+		data = hi20_value((long long)target, r->sym->name);
+		put_ins(u->code, r->pos,
+			(old & 0xfff) | ((unsigned int)data << 12));
+		return;
+	case BRKCC_R_TPREL_LO12I:
+		target = add_addend(resolve_sym(r->sym), r->addend, "TLS",
+				    r->sym->name);
+		lo = lo12_value((long long)target);
+		put_ins(u->code, r->pos,
+			(old & 0x000fffffUL) |
+				(((unsigned long)lo & 0xfff) << 20));
+		return;
+	case BRKCC_R_TPREL_LO12S:
+		target = add_addend(resolve_sym(r->sym), r->addend, "TLS",
+				    r->sym->name);
+		lo = lo12_value((long long)target);
+		old &= ~((0x7fu << 25) | (0x1fu << 7));
+		old |= (((unsigned long)lo >> 5) & 0x7f) << 25;
+		old |= ((unsigned long)lo & 0x1f) << 7;
+		put_ins(u->code, r->pos, old);
+		return;
 	case BRKCC_R_JAL:
 		target = add_addend(resolve_sym(r->sym), r->addend, "text",
 				    r->sym->name);
@@ -515,11 +661,60 @@ static void patch_one_text_reloc(struct brkcc_unit *u, struct brkcc_reloc *r,
 	}
 }
 
-static void patch_unit_relocs(struct brkcc_unit *u, unsigned long text_section_base,
-			      unsigned long data_section_base)
+static void patch_one_data_reloc(struct brkcc_unit *u, int sec, int offset,
+				 struct brkcc_data_reloc *dr, const char *owner)
+{
+	unsigned char *buf;
+	unsigned long target;
+	unsigned long at;
+	unsigned long place;
+	unsigned long value;
+	int len;
+
+	buf = brkcc_unit_section(u, sec, &len);
+	if (offset < 0 || dr->size <= 0 ||
+	    (dr->size != 1 && dr->size != 2 && dr->size != 4 &&
+	     dr->size != 8) ||
+	    offset > len || len - offset < dr->size)
+		brkcc_fatal("data relocation out of range for '%s'", owner);
+	if (!buf)
+		brkcc_fatal("data relocation in a NOBITS section for '%s'",
+			    owner);
+	if (dr->sym->is_tls && dr->kind == BRKCC_DR_ABS)
+		brkcc_fatal("address of thread-local symbol '%s' is not a link-time constant",
+			    dr->sym->name);
+	target = add_addend(resolve_sym(dr->sym), dr->addend, "data", owner);
+	at = unit_sec_base(u, sec) + (unsigned long)offset;
+	place = out_sec_addr[sec] + at;
+	switch (dr->kind) {
+	case BRKCC_DR_ABS:
+		if (dr->size == 4 && target > 0xffffffffUL)
+			brkcc_fatal("32-bit data relocation overflow for '%s'",
+				    owner);
+		put_bytes(buf + offset, target, dr->size);
+		break;
+	case BRKCC_DR_PCREL:
+		value = (unsigned long)((long long)target - (long long)place);
+		put_bytes(buf + offset, value, dr->size);
+		break;
+	case BRKCC_DR_ADD:
+		value = get_bytes(buf + offset, dr->size) + target;
+		put_bytes(buf + offset, value, dr->size);
+		break;
+	case BRKCC_DR_SUB:
+		value = get_bytes(buf + offset, dr->size) - target;
+		put_bytes(buf + offset, value, dr->size);
+		break;
+	default:
+		brkcc_fatal("bad data relocation kind for '%s'", owner);
+	}
+}
+
+static void patch_unit_relocs(struct brkcc_unit *u, unsigned long text_section_base)
 {
 	struct brkcc_reloc *r;
 	struct brkcc_sym *s;
+	struct brkcc_data_reloc *dr;
 
 	for (r = u->relocs; r; r = r->next) {
 		int need = 4;
@@ -530,67 +725,27 @@ static void patch_unit_relocs(struct brkcc_unit *u, unsigned long text_section_b
 			need = 8;
 		if (r->pos < 0 || r->pos > u->code_len - need)
 			brkcc_fatal("text relocation out of range in '%s'",
-			      r->sym->name);
+				    r->sym->name);
 		patch_one_text_reloc(u, r, text_section_base);
 	}
 
 	for (s = u->syms; s; s = s->next) {
-		struct brkcc_data_reloc *dr;
-
-		if (!s->defined || s->sec != BRKCC_SEC_DATA)
+		if (!s->defined)
 			continue;
 		for (dr = s->drel; dr; dr = dr->next) {
-			unsigned long target;
-			unsigned long at;
-			unsigned long place;
-			unsigned long value;
+			int offset = s->offset + dr->offset;
 
 			if (dr->offset < 0 || dr->size <= 0 ||
-			    (dr->size != 1 && dr->size != 2 &&
-			     dr->size != 4 && dr->size != 8) ||
 			    s->size < dr->size ||
 			    dr->offset > s->size - dr->size)
 				brkcc_fatal("data relocation out of range for '%s'",
-				      s->name);
-			target = add_addend(resolve_sym(dr->sym), dr->addend,
-					    "data", s->name);
-			at = (unsigned long)s->offset +
-			     (unsigned long)dr->offset;
-			if (at > (unsigned long)u->data_len ||
-			    (unsigned long)u->data_len - at <
-				    (unsigned long)dr->size)
-				brkcc_fatal("data relocation out of range for '%s'",
-				      s->name);
-			place = data_section_base + u->data_base + at;
-			switch (dr->kind) {
-			case BRKCC_DR_ABS:
-				if (dr->size == 4 &&
-				    target > 0xffffffffUL)
-					brkcc_fatal("32-bit data relocation overflow for '%s'",
-					      s->name);
-				put_bytes(u->data + at, target, dr->size);
-				break;
-			case BRKCC_DR_PCREL:
-				value = (unsigned long)
-					((long long)target - (long long)place);
-				put_bytes(u->data + at, value, dr->size);
-				break;
-			case BRKCC_DR_ADD:
-				value = get_bytes(u->data + at, dr->size) +
-					target;
-				put_bytes(u->data + at, value, dr->size);
-				break;
-			case BRKCC_DR_SUB:
-				value = get_bytes(u->data + at, dr->size) -
-					target;
-				put_bytes(u->data + at, value, dr->size);
-				break;
-			default:
-				brkcc_fatal("bad data relocation kind for '%s'",
-				      s->name);
-			}
+					    s->name);
+			patch_one_data_reloc(u, s->sec, offset, dr, s->name);
 		}
 	}
+	for (dr = u->data_relocs; dr; dr = dr->next)
+		patch_one_data_reloc(u, dr->sec, dr->offset, dr,
+				     brkcc_section_name(dr->sec));
 }
 
 static bool runtime_refs_needed(void)
@@ -713,49 +868,121 @@ static unsigned long section_align(int sec)
 	return a;
 }
 
+static void link_define_abs(const char *name, unsigned long addr)
+{
+	struct link_sym *l;
+	struct brkcc_sym *s;
+
+	if (link_find(name))
+		return;
+	s = brkcc_xcalloc(1, sizeof(*s));
+	s->name = brkcc_xstrdup(name);
+	s->defined = true;
+	s->addr = addr;
+	l = brkcc_xcalloc(1, sizeof(*l));
+	l->name = s->name;
+	l->sym = s;
+	l->next = link_syms;
+	link_syms = l;
+}
+
+static void layout_sections(void)
+{
+	static const int order[] = {
+		BRKCC_SEC_TEXT, BRKCC_SEC_RODATA, BRKCC_SEC_DATA,
+		BRKCC_SEC_BSS, BRKCC_SEC_INIT_ARRAY, BRKCC_SEC_FINI_ARRAY,
+		BRKCC_SEC_TDATA, BRKCC_SEC_TBSS,
+	};
+	unsigned long off;
+	struct brkcc_unit *u;
+	unsigned int i;
+
+	for (i = 0; i < sizeof(order) / sizeof(order[0]); i++) {
+		int sec = order[i];
+
+		off = 0;
+		for (u = brkcc_units; u; u = u->next) {
+			int len = unit_sec_len(u, sec);
+
+			if (len == 0) {
+				set_unit_sec_base(u, sec, off);
+				continue;
+			}
+			off = align_up(off, unit_align(u, sec),
+				       brkcc_section_name(sec));
+			if (off > LINK_MAX_SECTION)
+				brkcc_fatal("program too large");
+			set_unit_sec_base(u, sec, off);
+			if ((unsigned long)len >
+			    (unsigned long)LINK_MAX_SECTION - off)
+				brkcc_fatal("program too large");
+			off += (unsigned long)len;
+		}
+		out_sec_addr[sec] = off;
+	}
+}
+
 void brkcc_link_and_write(const char *path)
 {
 	struct brkcc_unit *u;
 	struct brkcc_sym *s;
 	struct link_sym *l;
-	unsigned long text_off = 0;
-	unsigned long data_off = 0;
-	unsigned long bss_off = 0;
+	unsigned long sec_len[BRKCC_SEC_COUNT];
+	unsigned long text_off;
+	unsigned long rodata_off;
+	unsigned long data_len;
+	unsigned long init_len;
+	unsigned long fini_len;
+	unsigned long tdata_len;
+	unsigned long bss_off;
+	unsigned long tbss_off;
+	unsigned long init_off;
+	unsigned long fini_off;
+	unsigned long tdata_off;
+	unsigned long got_off;
+	unsigned long data_blob_len;
 	unsigned long text_section_base;
+	unsigned long rodata_section_base;
 	unsigned long data_section_base;
-	unsigned long bss_section_base;
 	unsigned long data_file_off;
+	unsigned long rodata_file_off;
+	unsigned long bss_section_base;
 	unsigned long file_len;
 	unsigned long mem_len;
 	unsigned long entry;
+	unsigned long tdata_align;
+	unsigned long tbss_align;
+	unsigned long tls_tbss_base;
 	unsigned int out_flags = EF_RISCV_FLOAT_ABI_DOUBLE;
+	unsigned int phnum = 4;
+	int has_tls;
 	unsigned char *text;
+	unsigned char *rodata;
 	unsigned char *data;
 	unsigned char *file;
+	unsigned char *ph;
 	int fd;
 	int written;
+	int sec;
 
-	/*
-	 * Hosted code uses libc memcpy/memset, but a freestanding object can
-	 * still be linked into a hosted program; provide the private helpers
-	 * only when something actually references them.
-	 */
 	if (!brkcc_cc_hosted || runtime_refs_needed())
 		ensure_runtime_unit();
 	if (!have_defined_text("_start"))
 		ensure_start_unit();
 
 	link_syms = NULL;
-	for (u = brkcc_units; u; u = u->next) {
-		text_off = align_up(text_off, unit_align(u, BRKCC_SEC_TEXT), "text");
-		if (text_off > LINK_MAX_SECTION)
-			brkcc_fatal("program too large");
-		u->text_base = text_off;
-		if ((unsigned long)u->code_len >
-		    (unsigned long)LINK_MAX_SECTION - text_off)
-			brkcc_fatal("program too large");
-		text_off += (unsigned long)u->code_len;
-	}
+	layout_sections();
+	for (sec = 0; sec < BRKCC_SEC_COUNT; sec++)
+		sec_len[sec] = out_sec_addr[sec];
+	text_off = sec_len[BRKCC_SEC_TEXT];
+	rodata_off = sec_len[BRKCC_SEC_RODATA];
+	data_len = sec_len[BRKCC_SEC_DATA];
+	init_len = sec_len[BRKCC_SEC_INIT_ARRAY];
+	fini_len = sec_len[BRKCC_SEC_FINI_ARRAY];
+	tdata_len = sec_len[BRKCC_SEC_TDATA];
+	bss_off = sec_len[BRKCC_SEC_BSS];
+	tbss_off = sec_len[BRKCC_SEC_TBSS];
+
 	got_count = 0;
 	for (u = brkcc_units; u; u = u->next) {
 		struct brkcc_reloc *r;
@@ -765,49 +992,49 @@ void brkcc_link_and_write(const char *path)
 				r->got_index = got_count++;
 		}
 	}
-	for (u = brkcc_units; u; u = u->next) {
-		data_off = align_up(data_off, unit_align(u, BRKCC_SEC_DATA), "data");
-		if (data_off > LINK_MAX_SECTION)
-			brkcc_fatal("program too large");
-		u->data_base = data_off;
-		if ((unsigned long)u->data_len >
-		    (unsigned long)LINK_MAX_SECTION - data_off)
-			brkcc_fatal("program too large");
-		data_off += (unsigned long)u->data_len;
-	}
-	{
-		unsigned long got_off = align_up(data_off, 8, "GOT");
-		got_base = got_off; /* relative to data_section_base */
-		data_off = got_off + (unsigned long)got_count * 8;
-	}
-	for (u = brkcc_units; u; u = u->next) {
-		bss_off = align_up(bss_off, unit_align(u, BRKCC_SEC_BSS), "bss");
-		if (bss_off > LINK_MAX_SECTION)
-			brkcc_fatal("program too large");
-		u->bss_base = bss_off;
-		if ((unsigned long)u->bss_len >
-		    (unsigned long)LINK_MAX_SECTION - bss_off)
-			brkcc_fatal("program too large");
-		bss_off += (unsigned long)u->bss_len;
-	}
+
+	tdata_align = section_align(BRKCC_SEC_TDATA);
+	tbss_align = section_align(BRKCC_SEC_TBSS);
+	if (tdata_align < 8)
+		tdata_align = 8;
+	if (tbss_align < 8)
+		tbss_align = 8;
+	if (tdata_align > LINK_MAX_ALIGN || tbss_align > LINK_MAX_ALIGN)
+		brkcc_fatal("thread-local alignment is too large");
+	if (tbss_align < tdata_align)
+		tbss_align = tdata_align;
+
+	init_off = align_up(data_len, 8, "init_array");
+	fini_off = align_up(init_off + init_len, 8, "fini_array");
+	tdata_off = align_up(fini_off + fini_len, tdata_align, "tdata");
+	got_off = align_up(tdata_off + tdata_len, 8, "GOT");
+	data_blob_len = got_off + (unsigned long)got_count * 8;
+	if (data_blob_len > LINK_MAX_SECTION)
+		brkcc_fatal("program too large");
 
 	text_section_base = USER_BASE + TEXT_FILE_OFF;
-
-	/*
-	 * Put writable data in its own page-aligned segment so the text
-	 * segment can stay read+execute only.
-	 */
-	data_file_off = align_up(TEXT_FILE_OFF + text_off, 0x1000,
+	rodata_file_off = align_up(TEXT_FILE_OFF + text_off, 0x1000,
+				   "rodata file offset");
+	rodata_section_base = USER_BASE + rodata_file_off;
+	data_file_off = align_up(rodata_file_off + rodata_off, 0x1000,
 				 "data file offset");
-	if (data_file_off > (unsigned long)INT_MAX)
+	data_section_base = USER_BASE + data_file_off;
+	bss_section_base = align_up(data_section_base + data_blob_len, 0x1000,
+				    "bss section");
+	tls_tbss_base = align_up(tdata_len, tbss_align, "tbss");
+	mem_len = bss_section_base + bss_off + tbss_off;
+	if (mem_len > (unsigned long)0x8000000000UL)
 		brkcc_fatal("program too large");
-	data_section_base = align_up(USER_BASE + data_file_off,
-				     section_align(BRKCC_SEC_DATA), "data section");
-	got_base += data_section_base;
-	bss_section_base = align_up(data_section_base + data_off,
-				    section_align(BRKCC_SEC_BSS), "bss section");
-	if (data_section_base - USER_BASE > (unsigned long)INT_MAX)
-		brkcc_fatal("program too large");
+
+	out_sec_addr[BRKCC_SEC_TEXT] = text_section_base;
+	out_sec_addr[BRKCC_SEC_RODATA] = rodata_section_base;
+	out_sec_addr[BRKCC_SEC_DATA] = data_section_base;
+	out_sec_addr[BRKCC_SEC_INIT_ARRAY] = data_section_base + init_off;
+	out_sec_addr[BRKCC_SEC_FINI_ARRAY] = data_section_base + fini_off;
+	out_sec_addr[BRKCC_SEC_TDATA] = data_section_base + tdata_off;
+	out_sec_addr[BRKCC_SEC_BSS] = bss_section_base;
+	out_sec_addr[BRKCC_SEC_TBSS] = bss_section_base + bss_off;
+	got_base = data_section_base + got_off;
 
 	for (u = brkcc_units; u; u = u->next) {
 		for (s = u->syms; s; s = s->next)
@@ -817,19 +1044,32 @@ void brkcc_link_and_write(const char *path)
 		for (s = u->syms; s; s = s->next) {
 			if (!s->defined)
 				continue;
-			if (s->sec == BRKCC_SEC_TEXT)
-				s->addr = text_section_base + u->text_base +
+			if (s->sec == BRKCC_SEC_TDATA)
+				s->addr = unit_sec_base(u, s->sec) +
 					  (unsigned long)s->offset;
-			else if (s->sec == BRKCC_SEC_DATA)
-				s->addr = data_section_base + u->data_base +
+			else if (s->sec == BRKCC_SEC_TBSS)
+				s->addr = tls_tbss_base +
+					  unit_sec_base(u, s->sec) +
 					  (unsigned long)s->offset;
 			else
-				s->addr = bss_section_base + u->bss_base +
+				s->addr = out_sec_addr[s->sec] +
+					  unit_sec_base(u, s->sec) +
 					  (unsigned long)s->offset;
 		}
 	}
+	link_define_abs("__init_array_start", out_sec_addr[BRKCC_SEC_INIT_ARRAY]);
+	link_define_abs("__init_array_end",
+			out_sec_addr[BRKCC_SEC_INIT_ARRAY] + init_len);
+	link_define_abs("__fini_array_start", out_sec_addr[BRKCC_SEC_FINI_ARRAY]);
+	link_define_abs("__fini_array_end",
+			out_sec_addr[BRKCC_SEC_FINI_ARRAY] + fini_len);
+	link_define_abs("__preinit_array_start",
+			out_sec_addr[BRKCC_SEC_INIT_ARRAY]);
+	link_define_abs("__preinit_array_end",
+			out_sec_addr[BRKCC_SEC_INIT_ARRAY]);
+
 	for (u = brkcc_units; u; u = u->next)
-		patch_unit_relocs(u, text_section_base, data_section_base);
+		patch_unit_relocs(u, text_section_base);
 
 	l = link_find("_start");
 	if (!l)
@@ -839,106 +1079,128 @@ void brkcc_link_and_write(const char *path)
 	entry = l->sym->addr;
 
 	text = brkcc_xcalloc(1, text_off ? (size_t)text_off : 1);
+	rodata = brkcc_xcalloc(1, rodata_off ? (size_t)rodata_off : 1);
+	data = brkcc_xcalloc(1, data_blob_len ? (size_t)data_blob_len : 1);
 	for (u = brkcc_units; u; u = u->next) {
 		if (u->code_len)
 			memcpy(text + u->text_base, u->code,
 			       (size_t)u->code_len);
-	}
-	data = brkcc_xcalloc(1, data_off ? (size_t)data_off : 1);
-	for (u = brkcc_units; u; u = u->next) {
+		if (u->rodata_len)
+			memcpy(rodata + u->rodata_base, u->rodata,
+			       (size_t)u->rodata_len);
 		if (u->data_len)
 			memcpy(data + u->data_base, u->data,
 			       (size_t)u->data_len);
+		if (u->init_array_len)
+			memcpy(data + init_off + u->init_array_base,
+			       u->init_array, (size_t)u->init_array_len);
+		if (u->fini_array_len)
+			memcpy(data + fini_off + u->fini_array_base,
+			       u->fini_array, (size_t)u->fini_array_len);
+		if (u->tdata_len)
+			memcpy(data + tdata_off + u->tdata_base, u->tdata,
+			       (size_t)u->tdata_len);
+	}
+	for (u = brkcc_units; u; u = u->next) {
+		struct brkcc_reloc *r;
+
+		for (r = u->relocs; r; r = r->next) {
+			unsigned long val;
+
+			if (r->kind != BRKCC_R_GOT_HI20)
+				continue;
+			val = add_addend(resolve_sym(r->sym), r->addend,
+					 "GOT", r->sym->name);
+			put64(data + got_off + (unsigned long)r->got_index * 8,
+			      val);
+		}
 	}
 
-	file_len = data_file_off + data_off;
-	mem_len = (bss_section_base - USER_BASE) + bss_off;
-	if (file_len > (unsigned long)INT_MAX ||
-	    mem_len > (unsigned long)INT_MAX)
+	file_len = data_file_off + data_blob_len;
+	if (file_len > (unsigned long)INT_MAX)
 		brkcc_fatal("program too large");
 	file = brkcc_xcalloc(1, (size_t)file_len);
 	memcpy(file + TEXT_FILE_OFF, text, (size_t)text_off);
-	if (data_off)
-		memcpy(file + data_file_off, data, (size_t)data_off);
-	{
-		int gi = 0;
+	memcpy(file + rodata_file_off, rodata, (size_t)rodata_off);
+	memcpy(file + data_file_off, data, (size_t)data_blob_len);
 
-		for (u = brkcc_units; u; u = u->next) {
-			struct brkcc_reloc *r;
-
-			for (r = u->relocs; r; r = r->next) {
-				unsigned long val;
-
-				if (r->kind != BRKCC_R_GOT_HI20)
-					continue;
-				val = add_addend(resolve_sym(r->sym), r->addend,
-						 "GOT", r->sym->name);
-				put64(file + data_file_off + got_base -
-				      data_section_base +
-				      (unsigned long)r->got_index * 8, val);
-				gi++;
-			}
-		}
-		(void)gi;
-	}
-
-	/* ELF header */
 	file[0] = 0x7f;
 	file[1] = 'E';
 	file[2] = 'L';
 	file[3] = 'F';
-	file[4] = 2; /* ELFCLASS64 */
-	file[5] = 1; /* little endian */
-	file[6] = 1; /* version */
-	put16(file + 16, 2); /* ET_EXEC */
-	put16(file + 18, EM_RISCV); /* e_machine */
-	put32(file + 20, 1); /* e_version */
+	file[4] = 2;
+	file[5] = 1;
+	file[6] = 1;
+	put16(file + 16, 2);
+	put16(file + 18, EM_RISCV);
+	put32(file + 20, 1);
 	put64(file + 24, entry);
-	put64(file + 32, 64); /* e_phoff */
-	put64(file + 40, 0); /* e_shoff */
+	put64(file + 32, 64);
+	put64(file + 40, 0);
 	for (u = brkcc_units; u; u = u->next) {
 		if (u->uses_rvc) {
-			out_flags |= 1; /* EF_RISCV_RVC */
+			out_flags |= 1;
 			break;
 		}
 	}
 	put32(file + 48, out_flags);
-	put16(file + 52, 64); /* e_ehsize */
-	put16(file + 54, 56); /* e_phentsize */
-	put16(file + 56, 3); /* e_phnum */
-	put16(file + 58, 0); /* e_shentsize */
-	put16(file + 60, 0); /* e_shnum */
-	put16(file + 62, 0); /* e_shstrndx */
+	put16(file + 52, 64);
+	put16(file + 54, 56);
+	has_tls = tdata_len != 0 || tbss_off != 0;
+	if (has_tls)
+		phnum++;
+	put16(file + 56, phnum);
+	put16(file + 58, 0);
+	put16(file + 60, 0);
+	put16(file + 62, 0);
 
-	/* program header 0: headers + text, read+execute */
-	put32(file + 64, 1); /* PT_LOAD */
-	put32(file + 68, 5); /* R|X */
-	put64(file + 72, 0); /* p_offset */
-	put64(file + 80, USER_BASE);
-	put64(file + 88, USER_BASE);
-	put64(file + 96, data_file_off);
-	put64(file + 104, data_file_off);
-	put64(file + 112, 0x1000);
-
-	/* program header 1: data + bss, read+write, bss outside the file */
-	put32(file + 120, 1); /* PT_LOAD */
-	put32(file + 124, 6); /* R|W */
-	put64(file + 128, data_file_off);
-	put64(file + 136, USER_BASE + data_file_off);
-	put64(file + 144, USER_BASE + data_file_off);
-	put64(file + 152, data_off);
-	put64(file + 160, mem_len - data_file_off);
-	put64(file + 168, 0x1000);
-
-	/* program header 2: non-executable stack marker */
-	put32(file + 176, 0x6474e551); /* PT_GNU_STACK */
-	put32(file + 180, 6); /* R|W */
-	put64(file + 184, 0);
-	put64(file + 192, 0);
-	put64(file + 200, 0);
-	put64(file + 208, 0);
-	put64(file + 216, 0);
-	put64(file + 224, 0x10);
+	ph = file + 64;
+	put32(ph + 0, 1);
+	put32(ph + 4, 5);
+	put64(ph + 8, 0);
+	put64(ph + 16, USER_BASE);
+	put64(ph + 24, USER_BASE);
+	put64(ph + 32, rodata_file_off);
+	put64(ph + 40, rodata_file_off);
+	put64(ph + 48, 0x1000);
+	ph += 56;
+	put32(ph + 0, 1);
+	put32(ph + 4, 4);
+	put64(ph + 8, rodata_file_off);
+	put64(ph + 16, rodata_section_base);
+	put64(ph + 24, rodata_section_base);
+	put64(ph + 32, rodata_off);
+	put64(ph + 40, rodata_off);
+	put64(ph + 48, 0x1000);
+	ph += 56;
+	put32(ph + 0, 1);
+	put32(ph + 4, 6);
+	put64(ph + 8, data_file_off);
+	put64(ph + 16, data_section_base);
+	put64(ph + 24, data_section_base);
+	put64(ph + 32, data_blob_len);
+	put64(ph + 40, mem_len - data_file_off);
+	put64(ph + 48, 0x1000);
+	ph += 56;
+	if (has_tls) {
+		put32(ph + 0, 7);
+		put32(ph + 4, 4);
+		put64(ph + 8, data_file_off + tdata_off);
+		put64(ph + 16, data_section_base + tdata_off);
+		put64(ph + 24, data_section_base + tdata_off);
+		put64(ph + 32, tdata_len);
+		put64(ph + 40, tls_tbss_base + tbss_off);
+		put64(ph + 48, tbss_align);
+		ph += 56;
+	}
+	put32(ph + 0, 0x6474e551);
+	put32(ph + 4, 6);
+	put64(ph + 8, 0);
+	put64(ph + 16, 0);
+	put64(ph + 24, 0);
+	put64(ph + 32, 0);
+	put64(ph + 40, 0);
+	put64(ph + 48, 0x10);
 
 	fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0755);
 	if (fd < 0)
@@ -956,6 +1218,7 @@ void brkcc_link_and_write(const char *path)
 	chmod(path, 0755);
 	free(file);
 	free(text);
+	free(rodata);
 	free(data);
 }
 

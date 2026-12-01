@@ -452,6 +452,13 @@ static void print_reloc(FILE *fp, unsigned int ins, struct brkcc_reloc *r)
 		fprintf(fp, "\taddi %s, %s, %%lo(%s)\n", r_name(rd),
 			r_name(rs1), name);
 		break;
+	case BRKCC_R_TPREL_HI20:
+		fprintf(fp, "\tlui %s, %%tprel_hi(%s)\n", r_name(rd), name);
+		break;
+	case BRKCC_R_TPREL_LO12I:
+		fprintf(fp, "\taddi %s, %s, %%tprel_lo(%s)\n", r_name(rd),
+			r_name(rs1), name);
+		break;
 	case BRKCC_R_JAL:
 		fprintf(fp, "\tjal ra, %s\n", name);
 		break;
@@ -580,7 +587,7 @@ static int drel_next(struct brkcc_sym *s, int off, int limit)
 	return next;
 }
 
-static void print_data_bytes(FILE *fp, struct brkcc_unit *u, struct brkcc_sym *s)
+static void print_data_bytes(FILE *fp, unsigned char *buf, struct brkcc_sym *s)
 {
 	int off = 0;
 
@@ -624,7 +631,7 @@ static void print_data_bytes(FILE *fp, struct brkcc_unit *u, struct brkcc_sym *s
 				if (j != i)
 					fprintf(fp, ", ");
 				fprintf(fp, "%u",
-					(unsigned)u->data[s->offset + j]);
+					(unsigned)buf[s->offset + j]);
 			}
 			fprintf(fp, "\n");
 		}
@@ -632,25 +639,25 @@ static void print_data_bytes(FILE *fp, struct brkcc_unit *u, struct brkcc_sym *s
 	}
 }
 
-static void print_bss_section(FILE *fp, struct brkcc_unit *u)
+static void print_nobits_section(FILE *fp, struct brkcc_unit *u, int sec)
 {
 	struct brkcc_sym **arr;
 	int n;
 	int i;
 	int pos = 0;
 
-	arr = section_syms(u, BRKCC_SEC_BSS, &n);
+	arr = section_syms(u, sec, &n);
 	for (i = 0; i < n; i++) {
 		struct brkcc_sym *s = arr[i];
 		int pad;
 
 		if (s->offset < pos)
 			brkcc_fatal("internal error: overlapping bss symbols '%s'",
-			      s->name);
+				    s->name);
 		pad = brkcc_align_to(pos, s->align > 0 ? s->align : 1);
 		if (pad > s->offset)
 			brkcc_fatal("internal error: bad bss layout for '%s'",
-			      s->name);
+				    s->name);
 		fprintf(fp, "\t.balign %d\n", s->align > 0 ? s->align : 1);
 		if (pad < s->offset) {
 			fprintf(fp, "\t.zero %d\n", s->offset - pad);
@@ -665,46 +672,55 @@ static void print_bss_section(FILE *fp, struct brkcc_unit *u)
 	free(arr);
 }
 
-static void print_data_section(FILE *fp, struct brkcc_unit *u)
+static void print_progbits_section(FILE *fp, struct brkcc_unit *u, int sec)
 {
 	struct brkcc_sym **arr;
+	unsigned char *buf;
+	int len;
 	int n;
 	int i;
 	int pos = 0;
 
-	arr = section_syms(u, BRKCC_SEC_DATA, &n);
+	buf = brkcc_unit_section(u, sec, &len);
+	arr = section_syms(u, sec, &n);
 	for (i = 0; i < n; i++) {
 		struct brkcc_sym *s = arr[i];
 		int pad;
 
 		if (s->offset < pos)
 			brkcc_fatal("internal error: overlapping data symbols '%s'",
-			      s->name);
+				    s->name);
 		pad = brkcc_align_to(pos, s->align > 0 ? s->align : 1);
 		if (pad > s->offset)
 			brkcc_fatal("internal error: bad data layout for '%s'",
-			      s->name);
+				    s->name);
 		fprintf(fp, "\t.balign %d\n", s->align > 0 ? s->align : 1);
 		if (pad < s->offset) {
 			fprintf(fp, "\t.zero %d\n", s->offset - pad);
 			pad = s->offset;
 		}
 		print_symbol_header(fp, s, "object");
-		print_data_bytes(fp, u, s);
+		print_data_bytes(fp, buf, s);
 		fprintf(fp, "\t.size %s, %d\n", s->name, s->size);
 		pos = s->offset + s->size;
 	}
 	free(arr);
 }
 
+static int section_count(struct brkcc_unit *u, int sec)
+{
+	struct brkcc_sym **arr;
+	int n;
+
+	arr = section_syms(u, sec, &n);
+	free(arr);
+	return n;
+}
+
 void brkcc_asm_print_unit(const char *path)
 {
 	struct brkcc_unit *u = brkcc_unit_tail;
 	FILE *fp = stdout;
-	int ntext;
-	int ndata;
-	int nbss;
-	struct brkcc_sym **tmp;
 
 	if (!u)
 		brkcc_fatal("internal error: no unit to write");
@@ -714,21 +730,38 @@ void brkcc_asm_print_unit(const char *path)
 			brkcc_fatal("cannot open '%s'", path);
 	}
 	print_declarations(fp, u);
-	fprintf(fp, "\t.text\n");
-	tmp = section_syms(u, BRKCC_SEC_TEXT, &ntext);
-	free(tmp);
-	print_text_section(fp, u);
-	tmp = section_syms(u, BRKCC_SEC_DATA, &ndata);
-	free(tmp);
-	tmp = section_syms(u, BRKCC_SEC_BSS, &nbss);
-	free(tmp);
-	if (ndata > 0) {
-		fprintf(fp, "\t.data\n");
-		print_data_section(fp, u);
+	if (section_count(u, BRKCC_SEC_TEXT) > 0 ||
+	    u->code_len > 0) {
+		fprintf(fp, "\t.text\n");
+		print_text_section(fp, u);
 	}
-	if (nbss > 0) {
+	if (section_count(u, BRKCC_SEC_RODATA) > 0) {
+		fprintf(fp, "\t.section .rodata,\"a\"\n");
+		print_progbits_section(fp, u, BRKCC_SEC_RODATA);
+	}
+	if (section_count(u, BRKCC_SEC_DATA) > 0) {
+		fprintf(fp, "\t.data\n");
+		print_progbits_section(fp, u, BRKCC_SEC_DATA);
+	}
+	if (section_count(u, BRKCC_SEC_INIT_ARRAY) > 0) {
+		fprintf(fp, "\t.section .init_array,\"aw\"\n");
+		print_progbits_section(fp, u, BRKCC_SEC_INIT_ARRAY);
+	}
+	if (section_count(u, BRKCC_SEC_FINI_ARRAY) > 0) {
+		fprintf(fp, "\t.section .fini_array,\"aw\"\n");
+		print_progbits_section(fp, u, BRKCC_SEC_FINI_ARRAY);
+	}
+	if (section_count(u, BRKCC_SEC_TDATA) > 0) {
+		fprintf(fp, "\t.section .tdata,\"awT\"\n");
+		print_progbits_section(fp, u, BRKCC_SEC_TDATA);
+	}
+	if (u->bss_len > 0) {
 		fprintf(fp, "\t.bss\n");
-		print_bss_section(fp, u);
+		print_nobits_section(fp, u, BRKCC_SEC_BSS);
+	}
+	if (u->tbss_len > 0) {
+		fprintf(fp, "\t.section .tbss,\"awT\"\n");
+		print_nobits_section(fp, u, BRKCC_SEC_TBSS);
 	}
 	if (fp != stdout)
 		fclose(fp);

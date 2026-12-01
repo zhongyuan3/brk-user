@@ -87,9 +87,39 @@ void brkcc_write_object(const char *path, struct brkcc_unit *u)
 	int ndrels = 0;
 	int nrelocs = 0;
 	int i = 0;
+	struct brkcc_buf flat;
+	unsigned long sec_base[BRKCC_SEC_COUNT];
+	unsigned long tbss_base;
+	unsigned long flat_bss;
 
 	if (!u || u->code_len < 0 || u->data_len < 0 || u->bss_len < 0)
 		brkcc_fatal("internal error: invalid unit");
+
+	/*
+	 * CCO2 predates the section table and only stores .text/.data/.bss.
+	 * Flatten the newer standard sections into those three for the
+	 * compatibility format; the ELF object is the canonical output.
+	 */
+	brkcc_buf_init(&flat);
+	for (i = 0; i < BRKCC_SEC_COUNT; i++)
+		sec_base[i] = 0;
+	for (i = 0; i < BRKCC_SEC_COUNT; i++) {
+		int len;
+		unsigned char *buf;
+
+		if (i == BRKCC_SEC_TEXT || i == BRKCC_SEC_BSS ||
+		    i == BRKCC_SEC_TBSS)
+			continue;
+		buf = brkcc_unit_section(u, i, &len);
+		brkcc_buf_align(&flat, 16);
+		sec_base[i] = (unsigned long)flat.len;
+		brkcc_buf_grow(&flat, len);
+		if (len)
+			memcpy(flat.data + flat.len, buf, (size_t)len);
+		flat.len += len;
+	}
+	tbss_base = (unsigned long)brkcc_align_to(u->bss_len, 16);
+	flat_bss = tbss_base + (unsigned long)u->tbss_len;
 
 	for (s = u->syms; s; s = s->next) {
 		if (nsyms == INT_MAX)
@@ -112,6 +142,7 @@ void brkcc_write_object(const char *path, struct brkcc_unit *u)
 	}
 
 	arr = brkcc_xcalloc((size_t)(nsyms > 0 ? nsyms : 1), sizeof(*arr));
+	i = 0;
 	for (s = u->syms; s; s = s->next)
 		arr[i++] = s;
 
@@ -122,22 +153,34 @@ void brkcc_write_object(const char *path, struct brkcc_unit *u)
 	brkcc_buf_byte(&b, '2');
 	brkcc_buf_u32(&b, 2); /* version */
 	brkcc_buf_u32(&b, obj_u32(u->code_len, "text length"));
-	brkcc_buf_u32(&b, obj_u32(u->data_len, "data length"));
-	brkcc_buf_u32(&b, obj_u32(u->bss_len, "bss length"));
+	brkcc_buf_u32(&b, obj_u32(flat.len, "data length"));
+	brkcc_buf_u32(&b, obj_u32(flat_bss, "bss length"));
 	brkcc_buf_u32(&b, (unsigned int)nsyms);
 	brkcc_buf_u32(&b, (unsigned int)ndrels);
 	brkcc_buf_u32(&b, (unsigned int)nrelocs);
 
 	obj_append(&b, u->code, u->code_len);
-	obj_append(&b, u->data, u->data_len);
+	obj_append(&b, flat.data, flat.len);
 
 	for (i = 0; i < nsyms; i++) {
 		struct brkcc_sym *sym = arr[i];
 		unsigned int n;
+		int outsec = sym->sec;
+		unsigned long outoff = (unsigned long)sym->offset;
 
-		if (sym->sec < BRKCC_SEC_TEXT || sym->sec > BRKCC_SEC_BSS)
+		if (sym->sec < BRKCC_SEC_TEXT || sym->sec >= BRKCC_SEC_COUNT)
 			brkcc_fatal("internal error: bad section for symbol '%s'",
 			      sym->name);
+		if (sym->defined) {
+			if (sym->sec == BRKCC_SEC_TBSS) {
+				outsec = BRKCC_SEC_BSS;
+				outoff = tbss_base + outoff;
+			} else if (sym->sec != BRKCC_SEC_TEXT &&
+				   sym->sec != BRKCC_SEC_BSS) {
+				outoff = sec_base[sym->sec] + outoff;
+				outsec = BRKCC_SEC_DATA;
+			}
+		}
 		if (sym->align <= 0 || sym->align > OBJ_MAX_ALIGN)
 			brkcc_fatal("internal error: bad alignment for symbol '%s'",
 			      sym->name);
@@ -147,8 +190,8 @@ void brkcc_write_object(const char *path, struct brkcc_unit *u)
 		n = obj_name_len(sym->name);
 		brkcc_buf_u32(&b, n);
 		obj_append(&b, sym->name, (int)n);
-		brkcc_buf_u32(&b, (unsigned int)sym->sec);
-		brkcc_buf_u32(&b, obj_u32(sym->offset, "symbol offset"));
+		brkcc_buf_u32(&b, (unsigned int)outsec);
+		brkcc_buf_u32(&b, obj_u32(outoff, "symbol offset"));
 		brkcc_buf_u32(&b, obj_u32(sym->size, "symbol size"));
 		brkcc_buf_u32(&b, (unsigned int)sym->align);
 		brkcc_buf_byte(&b, sym->defined ? 1 : 0);
@@ -179,6 +222,7 @@ void brkcc_write_object(const char *path, struct brkcc_unit *u)
 	}
 
 	write_file_bytes(path, b.data, b.len, 0644);
+	free(flat.data);
 	free(arr);
 }
 

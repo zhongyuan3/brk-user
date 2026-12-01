@@ -88,17 +88,64 @@ static void expect(const char *s)
 struct cc_attr {
 	bool packed;
 	bool weak;
+	bool constructor;
+	bool destructor;
 	int align;
+	char *section;
 };
 
 static struct brkcc_node *parse_expr(void);
 static long eval_const(struct brkcc_node *n);
+
+static int section_attr_kind(const char *name, bool is_tls, bool has_init)
+{
+	if (!name)
+		return is_tls ? (has_init ? BRKCC_SEC_TDATA : BRKCC_SEC_TBSS) :
+				(has_init ? BRKCC_SEC_DATA : BRKCC_SEC_BSS);
+	if (!strncmp(name, ".rodata", 7) || !strncmp(name, ".srodata", 8))
+		return BRKCC_SEC_RODATA;
+	if (!strncmp(name, ".init_array", 11))
+		return BRKCC_SEC_INIT_ARRAY;
+	if (!strncmp(name, ".fini_array", 11))
+		return BRKCC_SEC_FINI_ARRAY;
+	if (!strncmp(name, ".tdata", 6))
+		return BRKCC_SEC_TDATA;
+	if (!strncmp(name, ".tbss", 5))
+		return BRKCC_SEC_TBSS;
+	if (!strncmp(name, ".bss", 4))
+		return BRKCC_SEC_BSS;
+	if (!strncmp(name, ".data", 5))
+		return BRKCC_SEC_DATA;
+	brkcc_fatal("unsupported section '%s'", name);
+	return BRKCC_SEC_DATA;
+}
+
+static void add_array_entry(struct brkcc_sym *fn, int sec)
+{
+	static int array_id;
+	char name[32];
+	struct brkcc_sym *s;
+	struct brkcc_data_reloc *dr;
+
+	snprintf(name, sizeof(name), ".Larray%d", array_id++);
+	s = brkcc_new_sym(name, sec, 8, 8);
+	s->defined = true;
+	s->is_static = true;
+	s->init = brkcc_xcalloc(1, 8);
+	dr = brkcc_xcalloc(1, sizeof(*dr));
+	dr->sec = sec;
+	dr->offset = 0;
+	dr->size = 8;
+	dr->kind = BRKCC_DR_ABS;
+	dr->sym = fn;
+	s->drel = dr;
+}
 static void apply_type_attrs(struct brkcc_type *ty, bool packed, int align);
 
 
 static struct cc_attr parse_attributes(void)
 {
-	struct cc_attr a = { false, false, 0 };
+	struct cc_attr a = { false, false, false, false, 0, NULL };
 
 	while (is("__attribute__") || is("__attribute")) {
 		int depth = 1;
@@ -117,6 +164,27 @@ static struct cc_attr parse_attributes(void)
 			if (is("weak") || is("__weak__")) {
 				a.weak = true;
 				tok_pos++;
+				continue;
+			}
+			if (is("constructor") || is("__constructor__")) {
+				a.constructor = true;
+				tok_pos++;
+				continue;
+			}
+			if (is("destructor") || is("__destructor__")) {
+				a.destructor = true;
+				tok_pos++;
+				continue;
+			}
+			if (is("section") || is("__section__")) {
+				tok_pos++;
+				expect("(");
+				if (!is_kind(BRKCC_TK_STR))
+					brkcc_fatal("expected section name string");
+				free(a.section);
+				a.section = brkcc_xstrdup((const char *)cur_token()->str);
+				tok_pos++;
+				expect(")");
 				continue;
 			}
 			if (is("aligned") || is("__aligned__")) {
@@ -303,7 +371,36 @@ struct declarator {
 	bool is_weak;
 	bool is_inline;
 	bool is_extern;
+	bool is_tls;
+	char *section;
+	bool constructor;
+	bool destructor;
 };
+
+static void merge_leading_attrs(struct declarator *d, const struct cc_attr *a)
+{
+	if (a->weak)
+		d->is_weak = true;
+	if (a->constructor)
+		d->constructor = true;
+	if (a->destructor)
+		d->destructor = true;
+	if (a->section) {
+		free(d->section);
+		d->section = brkcc_xstrdup(a->section);
+	}
+	if (a->packed)
+		d->ty->is_packed = true;
+	if (a->align) {
+		struct brkcc_type *copy = brkcc_xmalloc(sizeof(*copy));
+
+		*copy = *d->ty;
+		copy->align = a->align;
+		if (copy->size > 0)
+			copy->size = brkcc_align_to(copy->size, a->align);
+		d->ty = copy;
+	}
+}
 
 static struct declarator parse_declarator(struct brkcc_type *base, bool abstract_ok);
 static struct brkcc_type *parse_type_name(void);
@@ -811,6 +908,7 @@ static bool declspec_static;
 static bool declspec_extern;
 static bool declspec_typedef;
 static bool declspec_inline;
+static bool declspec_thread;
 static struct brkcc_type *current_fn_ret;
 
 static struct brkcc_type *parse_declspec_inner(void)
@@ -836,6 +934,7 @@ static struct brkcc_type *parse_declspec_inner(void)
 	declspec_extern = false;
 	declspec_typedef = false;
 	declspec_inline = false;
+	declspec_thread = false;
 	for (;;) {
 		if (is("typeof") || is("__typeof__") || is("__typeof")) {
 			struct brkcc_type *ty;
@@ -899,6 +998,8 @@ static struct brkcc_type *parse_declspec_inner(void)
 			declspec_extern = true;
 		} else if (consume("inline") || consume("__inline__")) {
 			declspec_inline = true;
+		} else if (consume("__thread") || consume("_Thread_local")) {
+			declspec_thread = true;
 		} else if (consume("const") || consume("volatile") ||
 			   consume("restrict") || consume("register") ||
 			   consume("_Noreturn") || consume("__const__") ||
@@ -1131,6 +1232,7 @@ static struct declarator parse_declarator_inner(struct brkcc_type *base, bool ab
 	memset(&d, 0, sizeof(d));
 	d.is_inline = declspec_inline;
 	d.is_extern = declspec_extern;
+	d.is_tls = declspec_thread;
 	while (consume("*")) {
 		base = brkcc_ty_ptr(base);
 		while (consume("const") || consume("volatile") ||
@@ -1161,7 +1263,14 @@ static struct declarator parse_declarator_inner(struct brkcc_type *base, bool ab
 	{
 		struct cc_attr a = parse_attributes();
 
-		d.is_weak = a.weak;
+		d.is_weak = d.is_weak || a.weak;
+		d.constructor = d.constructor || a.constructor;
+		d.destructor = d.destructor || a.destructor;
+		if (a.section) {
+			free(d.section);
+			d.section = a.section;
+			a.section = NULL;
+		}
 		if (a.packed)
 			d.ty->is_packed = true;
 		if (a.align) {
@@ -1587,6 +1696,8 @@ static void declare_function(struct declarator d, bool is_static)
 		fn->sym->is_weak = true;
 	if (d.is_inline && !is_static && !d.is_extern)
 		fn->sym->is_weak = true;
+	if (d.section && strncmp(d.section, ".text", 5))
+		brkcc_fatal("unsupported function section '%s'", d.section);
 	patch_calls_for(fn);
 }
 
@@ -1608,6 +1719,12 @@ static void parse_function(struct declarator d, bool is_static)
 		fn->sym->is_weak = true;
 	if (d.is_inline && !is_static && !d.is_extern)
 		fn->sym->is_weak = true;
+	if (d.section && strncmp(d.section, ".text", 5))
+		brkcc_fatal("unsupported function section '%s'", d.section);
+	if (d.constructor)
+		add_array_entry(fn->sym, BRKCC_SEC_INIT_ARRAY);
+	if (d.destructor)
+		add_array_entry(fn->sym, BRKCC_SEC_FINI_ARRAY);
 	patch_calls_for(fn);
 	brkcc_locals_size = 24;
 	brkcc_enter_scope();
@@ -1927,7 +2044,7 @@ static struct brkcc_sym *new_string_sym(const unsigned char *bytes, int len,
 	struct brkcc_sym *s;
 
 	snprintf(name, sizeof(name), ".Lstr%d", str_id++);
-	s = brkcc_new_sym(name, BRKCC_SEC_DATA, len, align);
+	s = brkcc_new_sym(name, BRKCC_SEC_RODATA, len, align);
 	s->init = brkcc_xmalloc((size_t)(len > 0 ? len : 1));
 	memcpy(s->init, bytes, (size_t)len);
 	s->defined = true;
@@ -2068,25 +2185,28 @@ static void parse_global_var(struct declarator d, bool is_static,
 		s->is_weak = true;
 	s->size = d.ty->size;
 	s->align = d.ty->align;
+	s->is_tls = d.is_tls || (d.section &&
+		 (!strncmp(d.section, ".tdata", 6) ||
+		  !strncmp(d.section, ".tbss", 5)));
 	if (has_init) {
 		v->defined = true;
 		v->is_tentative = false;
 		s->defined = true;
-		s->sec = BRKCC_SEC_DATA;
+		s->sec = section_attr_kind(d.section, s->is_tls, true);
 		s->size = d.ty->size;
 		s->init = brkcc_xcalloc(1, (size_t)(s->size > 0 ? s->size : 1));
 		materialize_global_init(s, d.ty, init, 0);
 	} else if (is_extern) {
 		v->defined = false;
 		s->defined = false;
-		s->sec = BRKCC_SEC_BSS;
+		s->sec = section_attr_kind(d.section, s->is_tls, false);
 	} else {
 		if (d.ty->kind == BRKCC_TY_ARRAY && d.ty->array_len < 0)
 			brkcc_fatal("array size is missing for '%s'", d.name);
 		v->defined = true;
 		v->is_tentative = true;
 		s->defined = true;
-		s->sec = BRKCC_SEC_BSS;
+		s->sec = section_attr_kind(d.section, s->is_tls, false);
 		s->size = d.ty->size;
 	}
 	if (d.ty->size <= 0 &&
@@ -2727,6 +2847,7 @@ static void infer_local_array_size(struct brkcc_type *ty, struct init *in,
 
 static struct brkcc_node *parse_local_decl(void)
 {
+	struct cc_attr lead = parse_attributes();
 	struct brkcc_type *base = parse_declspec();
 	bool is_typedef = declspec_typedef;
 	bool is_static = declspec_static;
@@ -2743,6 +2864,7 @@ static struct brkcc_node *parse_local_decl(void)
 		for (;;) {
 			struct declarator d = parse_declarator(base, false);
 
+			merge_leading_attrs(&d, &lead);
 			if (!d.name)
 				brkcc_fatal("typedef name is missing");
 			add_typedef(d.name, d.ty);
@@ -2760,6 +2882,7 @@ static struct brkcc_node *parse_local_decl(void)
 		struct brkcc_obj *v;
 		struct brkcc_node *lv;
 
+		merge_leading_attrs(&d, &lead);
 		if (!d.name)
 			brkcc_fatal("variable name is missing");
 		if (d.ty->is_vla) {
@@ -2831,15 +2954,22 @@ static struct brkcc_node *parse_local_decl(void)
 					      d.name);
 				s = g->sym;
 			} else {
-				s = brkcc_new_sym(d.name, BRKCC_SEC_BSS, d.ty->size,
-					    d.ty->align);
+				s = brkcc_new_sym(d.name,
+					    section_attr_kind(d.section,
+							      d.is_tls, false),
+					    d.ty->size, d.ty->align);
 				s->defined = false;
+				s->is_tls = d.is_tls;
 			}
 			new_scoped_obj(d.name, d.ty, s);
 		} else if (is_static) {
 			struct brkcc_sym *s;
 			char *sname;
-			int sec = in ? BRKCC_SEC_DATA : BRKCC_SEC_BSS;
+			int sec = section_attr_kind(d.section,
+						    d.is_tls || (d.section &&
+						     (!strncmp(d.section, ".tdata", 6) ||
+						      !strncmp(d.section, ".tbss", 5))),
+						    in != NULL);
 
 			if (d.ty->kind == BRKCC_TY_VOID ||
 			    (brkcc_is_aggregate(d.ty) && !d.ty->is_complete) ||
@@ -2850,6 +2980,9 @@ static struct brkcc_node *parse_local_decl(void)
 			free(sname);
 			s->defined = true;
 			s->is_static = true;
+			s->is_tls = d.is_tls || (d.section &&
+				 (!strncmp(d.section, ".tdata", 6) ||
+				  !strncmp(d.section, ".tbss", 5)));
 			if (in) {
 				s->init = brkcc_xcalloc(1, (size_t)s->size);
 				materialize_global_init(s, d.ty, in, 0);
@@ -3886,49 +4019,56 @@ void brkcc_parse_translation_unit(void)
 			parse_static_assert();
 			continue;
 		}
-		base = parse_declspec();
-		is_typedef = declspec_typedef;
-		is_static = declspec_static;
-		is_extern = declspec_extern;
-		if (consume(";")) {
-			if (is_typedef)
-				brkcc_fatal("typedef requires a name");
-			continue;
-		}
-		if (is_typedef) {
-			for (;;) {
-				struct declarator d =
-					parse_declarator(base, false);
+		{
+			struct cc_attr lead = parse_attributes();
 
-				if (!d.name)
-					brkcc_fatal("typedef name is missing");
-				add_typedef(d.name, d.ty);
-				if (consume(","))
-					continue;
-				expect(";");
-				break;
+			base = parse_declspec();
+			is_typedef = declspec_typedef;
+			is_static = declspec_static;
+			is_extern = declspec_extern;
+			if (consume(";")) {
+				if (is_typedef)
+					brkcc_fatal("typedef requires a name");
+				continue;
 			}
-			continue;
-		}
-		for (;;) {
-			struct declarator d = parse_declarator(base, false);
+			if (is_typedef) {
+				for (;;) {
+					struct declarator d =
+						parse_declarator(base, false);
 
-			if (d.ty->kind == BRKCC_TY_FUNC) {
-				if (is("{")) {
-					parse_function(d, is_static);
+					merge_leading_attrs(&d, &lead);
+					if (!d.name)
+						brkcc_fatal("typedef name is missing");
+					add_typedef(d.name, d.ty);
+					if (consume(","))
+						continue;
+					expect(";");
 					break;
 				}
-				declare_function(d, is_static);
+				continue;
+			}
+			for (;;) {
+				struct declarator d = parse_declarator(base, false);
+
+				merge_leading_attrs(&d, &lead);
+				if (d.ty->kind == BRKCC_TY_FUNC) {
+					if (is("{")) {
+						parse_function(d, is_static);
+						break;
+					}
+					declare_function(d, is_static);
+					if (consume(","))
+						continue;
+					expect(";");
+					break;
+				}
+				parse_global_var(d, is_static, is_extern);
 				if (consume(","))
 					continue;
 				expect(";");
 				break;
 			}
-			parse_global_var(d, is_static, is_extern);
-			if (consume(","))
-				continue;
-			expect(";");
-			break;
+			continue;
 		}
 	}
 }

@@ -880,6 +880,8 @@ static void gen_addr(struct brkcc_node *n)
 			brkcc_i_ld(BRKCC_A0, BRKCC_S0, -n->var->offset);
 		} else if (n->var->is_local) {
 			brkcc_i_addi(BRKCC_A0, BRKCC_S0, -n->var->offset);
+		} else if (n->var->sym && n->var->sym->is_tls) {
+			brkcc_i_tls_la(BRKCC_A0, n->var->sym, 0);
 		} else {
 			brkcc_i_la(BRKCC_A0, n->var->sym, 0);
 		}
@@ -2400,6 +2402,27 @@ void brkcc_gen_runtime(void)
 	}
 }
 
+static void gen_array_calls(const char *start_name, const char *end_name)
+{
+	struct brkcc_sym *start = brkcc_new_sym(start_name, BRKCC_SEC_DATA, 0, 8);
+	struct brkcc_sym *end = brkcc_new_sym(end_name, BRKCC_SEC_DATA, 0, 8);
+	int loop = brkcc_new_label();
+	int done = brkcc_new_label();
+
+	start->defined = false;
+	end->defined = false;
+	brkcc_i_la(BRKCC_S0, start, 0);
+	brkcc_i_la(BRKCC_S1, end, 0);
+	brkcc_place_label(loop);
+	brkcc_i_r(0x20, 0, BRKCC_T2, BRKCC_S0, BRKCC_S1); /* sub t2,s0,s1 */
+	brkcc_jump_if_zero(BRKCC_T2, done);
+	brkcc_i_ld(BRKCC_T2, BRKCC_S0, 0);
+	brkcc_emit32(brkcc_enc_i(0x67, BRKCC_RA, 0, BRKCC_T2, 0));
+	brkcc_i_addi(BRKCC_S0, BRKCC_S0, 8);
+	brkcc_jump_to(loop);
+	brkcc_place_label(done);
+}
+
 void brkcc_gen_start(struct brkcc_sym *main_sym)
 {
 	static struct brkcc_sym *start_sym;
@@ -2407,10 +2430,13 @@ void brkcc_gen_start(struct brkcc_sym *main_sym)
 	start_sym = brkcc_new_sym("__cc_start", BRKCC_SEC_TEXT, 0, 4);
 	start_sym->defined = true;
 	start_sym->offset = brkcc_code.len;
+	gen_array_calls("__init_array_start", "__init_array_end");
 	brkcc_i_call_sym(main_sym);
+	gen_array_calls("__fini_array_start", "__fini_array_end");
 	brkcc_i_li(17, __NR_exit);
 	brkcc_i_ecall();
 	brkcc_emit32(brkcc_enc_j(0x6f, BRKCC_X0, 0));
+	brkcc_patch_fixups();
 }
 
 static struct brkcc_sym *new_runtime_ref(const char *name)

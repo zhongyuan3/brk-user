@@ -1470,6 +1470,8 @@ static long pp_primary(struct pp_parser *p, bool eval)
 				    !strcmp(arg, "aligned") ||
 				    !strcmp(arg, "weak") ||
 				    !strcmp(arg, "section") ||
+				    !strcmp(arg, "constructor") ||
+				    !strcmp(arg, "destructor") ||
 				    (!attribute &&
 				     (!strcmp(arg, "__builtin_offsetof") ||
 				      !strcmp(arg, "__builtin_constant_p") ||

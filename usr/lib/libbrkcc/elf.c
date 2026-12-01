@@ -56,6 +56,9 @@
 #define R_RISCV_HI20 26
 #define R_RISCV_LO12_I 27
 #define R_RISCV_LO12_S 28
+#define R_RISCV_TPREL_HI20 29
+#define R_RISCV_TPREL_LO12_I 30
+#define R_RISCV_TPREL_LO12_S 31
 #define R_RISCV_ADD8 33
 #define R_RISCV_ADD16 34
 #define R_RISCV_ADD32 35
@@ -153,20 +156,6 @@ static unsigned long elf_section_align(struct brkcc_unit *u, int sec)
 	return a;
 }
 
-static int elf_sym_section(struct brkcc_sym *s)
-{
-	switch (s->sec) {
-	case BRKCC_SEC_TEXT:
-		return SH_TEXT;
-	case BRKCC_SEC_DATA:
-		return SH_DATA;
-	case BRKCC_SEC_BSS:
-		return SH_BSS;
-	default:
-		brkcc_fatal("internal error: bad section for symbol '%s'", s->name);
-		return 0;
-	}
-}
 
 static void elf_append(struct brkcc_buf *b, const void *p, int n)
 {
@@ -209,11 +198,67 @@ static void write_elf_bytes(const char *path, const unsigned char *buf,
 	chmod(path, mode);
 }
 
+#define SHF_TLS 0x400
+#define STT_TLS 6
+#define MAX_OUT_SEC 64
+
+struct out_sec {
+	const char *name;
+	unsigned int type;
+	unsigned long flags;
+	unsigned long align;
+	unsigned long entsize;
+	unsigned int link;
+	unsigned int info;
+	unsigned long size;
+	unsigned char *data;
+	struct brkcc_buf owned;
+	int kind; /* BRKCC_SEC_* for allocatable sections, -1 otherwise */
+	unsigned long off;
+	unsigned int name_off;
+	unsigned int shndx;
+};
+
+static struct out_sec *add_out_sec(struct out_sec *secs, int *n,
+				   const char *name, unsigned int type,
+				   unsigned long flags, unsigned long align,
+				   unsigned long entsize, int kind)
+{
+	struct out_sec *s;
+
+	if (*n >= MAX_OUT_SEC)
+		brkcc_fatal("too many ELF sections");
+	s = &secs[(*n)++];
+	memset(s, 0, sizeof(*s));
+	s->name = name;
+	s->type = type;
+	s->flags = flags;
+	s->align = align ? align : 1;
+	s->entsize = entsize;
+	s->kind = kind;
+	brkcc_buf_init(&s->owned);
+	return s;
+}
+
+static void elf_sym_put(struct brkcc_buf *symtab, unsigned int name,
+			unsigned int info, unsigned int other,
+			unsigned int shndx, unsigned long value,
+			unsigned long size)
+{
+	brkcc_buf_u32(symtab, name);
+	brkcc_buf_byte(symtab, (int)(info & 0xff));
+	brkcc_buf_byte(symtab, (int)(other & 0xff));
+	brkcc_buf_byte(symtab, (int)(shndx & 0xff));
+	brkcc_buf_byte(symtab, (int)((shndx >> 8) & 0xff));
+	brkcc_buf_u64(symtab, value);
+	brkcc_buf_u64(symtab, size);
+}
+
 void brkcc_write_elf_object(const char *path, struct brkcc_unit *u)
 {
-	struct brkcc_buf out;
-	struct brkcc_buf rela_text;
-	struct brkcc_buf rela_data;
+	struct out_sec secs[MAX_OUT_SEC];
+	struct brkcc_buf rela[BRKCC_SEC_COUNT];
+	bool has_rela[BRKCC_SEC_COUNT];
 	struct brkcc_buf symtab;
 	struct brkcc_buf strtab;
 	struct brkcc_buf attr;
@@ -222,24 +267,29 @@ void brkcc_write_elf_object(const char *path, struct brkcc_unit *u)
 	int *symidx;
 	struct brkcc_sym *s;
 	struct brkcc_reloc *r;
-	unsigned long shoff[SH_COUNT] = { 0 };
-	unsigned long shsize[SH_COUNT] = { 0 };
-	unsigned long shalign[SH_COUNT] = { 0 };
-	unsigned int shname[SH_COUNT] = { 0 };
-	unsigned long text_align;
-	unsigned long data_align;
-	unsigned long bss_align;
+	struct brkcc_data_reloc *dr;
+	unsigned long shname[64];
 	unsigned long e_shoff;
+	unsigned int first_global;
+	int nsecs = 0;
 	int nsyms = 0;
 	int nlocal = 0;
-	int first_global;
+	int nrela_secs = 0;
 	int i;
+	int sec;
+	int strtab_idx;
+	int shstrtab_idx;
 
-	if (!u || u->code_len < 0 || u->data_len < 0 || u->bss_len < 0)
+	if (!u)
 		brkcc_fatal("internal error: invalid unit");
-	if ((unsigned long)u->code_len > ELF_MAX_BYTES ||
-	    (unsigned long)u->data_len > ELF_MAX_BYTES)
-		brkcc_fatal("ELF section too large");
+
+	for (sec = 0; sec < BRKCC_SEC_COUNT; sec++) {
+		int len;
+
+		brkcc_unit_section(u, sec, &len);
+		brkcc_buf_init(&rela[sec]);
+		has_rela[sec] = false;
+	}
 
 	for (s = u->syms; s; s = s->next) {
 		if (nsyms == INT_MAX)
@@ -248,86 +298,76 @@ void brkcc_write_elf_object(const char *path, struct brkcc_unit *u)
 			nlocal++;
 		nsyms++;
 	}
-	first_global = 1 + 3 + nlocal;
+	first_global = (unsigned int)(1 + BRKCC_SEC_COUNT + nlocal);
 
 	arr = brkcc_xcalloc((size_t)(nsyms > 0 ? nsyms : 1), sizeof(*arr));
 	symidx = brkcc_xcalloc((size_t)(nsyms > 0 ? nsyms : 1), sizeof(*symidx));
 	i = 0;
 	for (s = u->syms; s; s = s->next)
 		arr[i++] = s;
-
 	{
-		int li = 1 + 3;
-		int gi = first_global;
+		int li = 1 + BRKCC_SEC_COUNT;
+		unsigned int gi = first_global;
 
 		for (i = 0; i < nsyms; i++)
-			symidx[i] = arr[i]->is_static ? li++ : gi++;
+			symidx[i] = arr[i]->is_static ? li++ : (int)gi++;
 	}
 
 	brkcc_buf_init(&strtab);
 	brkcc_buf_byte(&strtab, 0);
 	brkcc_buf_init(&symtab);
-	brkcc_buf_pad(&symtab, 24); /* STN_UNDEF */
-
-	/* Section symbols. */
-	for (i = 0; i < 3; i++) {
-		unsigned int shndx = (unsigned int)(SH_TEXT + i);
-
-		brkcc_buf_u32(&symtab, 0);
-		brkcc_buf_byte(&symtab, (STB_LOCAL << 4) | STT_SECTION);
-		brkcc_buf_byte(&symtab, 0);
-		brkcc_buf_byte(&symtab, (int)(shndx & 0xff));
-		brkcc_buf_byte(&symtab, (int)((shndx >> 8) & 0xff));
-		brkcc_buf_u64(&symtab, 0);
-		brkcc_buf_u64(&symtab, 0);
-	}
+	brkcc_buf_pad(&symtab, 24);
+	for (i = 0; i < BRKCC_SEC_COUNT; i++)
+		elf_sym_put(&symtab, 0, (STB_LOCAL << 4) | STT_SECTION, 0,
+			    (unsigned int)(1 + i), 0, 0);
 
 	for (i = 0; i < nsyms; i++) {
-		if (!arr[i]->is_static)
-			continue;
-		s = arr[i];
-		brkcc_buf_u32(&symtab, elf_str_add(&strtab, s->name));
-		brkcc_buf_byte(&symtab, (STB_LOCAL << 4) |
-				   (s->sec == BRKCC_SEC_TEXT ? STT_FUNC : STT_OBJECT));
-		brkcc_buf_byte(&symtab, 0);
-		if (s->defined) {
-			unsigned int shndx = (unsigned int)elf_sym_section(s);
+		unsigned int info;
+		unsigned int shndx = 0;
+		unsigned long value = 0;
+		unsigned long size = 0;
 
-			brkcc_buf_byte(&symtab, (int)(shndx & 0xff));
-			brkcc_buf_byte(&symtab, (int)((shndx >> 8) & 0xff));
-			brkcc_buf_u64(&symtab, (unsigned long)s->offset);
-			brkcc_buf_u64(&symtab, (unsigned long)s->size);
-		} else {
-			brkcc_buf_byte(&symtab, 0);
-			brkcc_buf_byte(&symtab, 0);
-			brkcc_buf_u64(&symtab, 0);
-			brkcc_buf_u64(&symtab, 0);
+		s = arr[i];
+		if (!s->is_static)
+			continue;
+		info = (STB_LOCAL << 4) |
+		       (s->sec == BRKCC_SEC_TEXT ? STT_FUNC :
+			(brkcc_section_is_tls(s->sec) ? STT_TLS : STT_OBJECT));
+		if (s->defined) {
+			if (s->sec < 0 || s->sec >= BRKCC_SEC_COUNT)
+				brkcc_fatal("internal error: bad section for symbol '%s'",
+					    s->name);
+			shndx = (unsigned int)(1 + s->sec);
+			value = (unsigned long)s->offset;
+			size = (unsigned long)s->size;
 		}
+		elf_sym_put(&symtab, elf_str_add(&strtab, s->name), info, 0,
+			    shndx, value, size);
 	}
 	for (i = 0; i < nsyms; i++) {
-		if (arr[i]->is_static)
-			continue;
-		s = arr[i];
-		brkcc_buf_u32(&symtab, elf_str_add(&strtab, s->name));
-		brkcc_buf_byte(&symtab, ((s->is_weak ? STB_WEAK : STB_GLOBAL) << 4) |
-				   (s->sec == BRKCC_SEC_TEXT ? STT_FUNC : STT_OBJECT));
-		brkcc_buf_byte(&symtab, 0);
-		if (s->defined) {
-			unsigned int shndx = (unsigned int)elf_sym_section(s);
+		unsigned int info;
+		unsigned int shndx = 0;
+		unsigned long value = 0;
+		unsigned long size = 0;
 
-			brkcc_buf_byte(&symtab, (int)(shndx & 0xff));
-			brkcc_buf_byte(&symtab, (int)((shndx >> 8) & 0xff));
-			brkcc_buf_u64(&symtab, (unsigned long)s->offset);
-			brkcc_buf_u64(&symtab, (unsigned long)s->size);
-		} else {
-			brkcc_buf_byte(&symtab, 0);
-			brkcc_buf_byte(&symtab, 0);
-			brkcc_buf_u64(&symtab, 0);
-			brkcc_buf_u64(&symtab, 0);
+		s = arr[i];
+		if (s->is_static)
+			continue;
+		info = ((s->is_weak ? STB_WEAK : STB_GLOBAL) << 4) |
+		       (s->sec == BRKCC_SEC_TEXT ? STT_FUNC :
+			(brkcc_section_is_tls(s->sec) ? STT_TLS : STT_OBJECT));
+		if (s->defined) {
+			if (s->sec < 0 || s->sec >= BRKCC_SEC_COUNT)
+				brkcc_fatal("internal error: bad section for symbol '%s'",
+					    s->name);
+			shndx = (unsigned int)(1 + s->sec);
+			value = (unsigned long)s->offset;
+			size = (unsigned long)s->size;
 		}
+		elf_sym_put(&symtab, elf_str_add(&strtab, s->name), info, 0,
+			    shndx, value, size);
 	}
 
-	brkcc_buf_init(&rela_text);
 	for (r = u->relocs; r; r = r->next) {
 		unsigned int type;
 		int idx = -1;
@@ -348,6 +388,36 @@ void brkcc_write_elf_object(const char *path, struct brkcc_unit *u)
 		case BRKCC_R_LO12S:
 			type = R_RISCV_LO12_S;
 			break;
+		case BRKCC_R_CALL:
+			type = R_RISCV_CALL;
+			break;
+		case BRKCC_R_PCREL_HI20:
+			type = R_RISCV_PCREL_HI20;
+			break;
+		case BRKCC_R_PCREL_LO12I:
+			type = R_RISCV_PCREL_LO12_I;
+			break;
+		case BRKCC_R_PCREL_LO12S:
+			type = R_RISCV_PCREL_LO12_S;
+			break;
+		case BRKCC_R_GOT_HI20:
+			type = R_RISCV_GOT_HI20;
+			break;
+		case BRKCC_R_RVC_BRANCH:
+			type = R_RISCV_RVC_BRANCH;
+			break;
+		case BRKCC_R_RVC_JUMP:
+			type = R_RISCV_RVC_JUMP;
+			break;
+		case BRKCC_R_TPREL_HI20:
+			type = R_RISCV_TPREL_HI20;
+			break;
+		case BRKCC_R_TPREL_LO12I:
+			type = R_RISCV_TPREL_LO12_I;
+			break;
+		case BRKCC_R_TPREL_LO12S:
+			type = R_RISCV_TPREL_LO12_S;
+			break;
 		default:
 			brkcc_fatal("internal error: bad relocation kind");
 		}
@@ -359,30 +429,61 @@ void brkcc_write_elf_object(const char *path, struct brkcc_unit *u)
 		}
 		if (idx < 0)
 			brkcc_fatal("internal error: relocation target is not in the symbol table");
-		elf_rela(&rela_text, (unsigned long)r->pos, type,
+		elf_rela(&rela[BRKCC_SEC_TEXT], (unsigned long)r->pos, type,
 			 (unsigned int)idx, r->addend);
 	}
+	has_rela[BRKCC_SEC_TEXT] = rela[BRKCC_SEC_TEXT].len > 0;
 
-	brkcc_buf_init(&rela_data);
 	for (i = 0; i < nsyms; i++) {
-		struct brkcc_data_reloc *dr;
-
 		s = arr[i];
-		if (!s->defined || s->sec != BRKCC_SEC_DATA)
+		if (!s->defined)
 			continue;
+		if (s->sec < 0 || s->sec >= BRKCC_SEC_COUNT)
+			brkcc_fatal("internal error: bad section for symbol '%s'",
+				    s->name);
+		if (brkcc_section_is_nobits(s->sec)) {
+			if (s->drel)
+				brkcc_fatal("relocation in a NOBITS section for '%s'",
+					    s->name);
+			continue;
+		}
 		for (dr = s->drel; dr; dr = dr->next) {
-			unsigned long at = (unsigned long)s->offset +
-					   (unsigned long)dr->offset;
+			unsigned long at;
 			int idx = -1;
-			int j;
+			unsigned int type;
 
-			if (dr->offset < 0 || dr->kind != BRKCC_DR_ABS ||
-			    (dr->size != 4 && dr->size != 8) ||
+			if (dr->offset < 0 || dr->size <= 0 ||
+			    (dr->size != 1 && dr->size != 2 &&
+			     dr->size != 4 && dr->size != 8) ||
 			    s->size < dr->size ||
 			    dr->offset > s->size - dr->size)
 				brkcc_fatal("data relocation out of range for '%s'",
-				      s->name);
-			for (j = 0; j < nsyms; j++) {
+					    s->name);
+			switch (dr->kind) {
+			case BRKCC_DR_ABS:
+				type = dr->size == 4 ? R_RISCV_32 : R_RISCV_64;
+				break;
+			case BRKCC_DR_PCREL:
+				if (dr->size != 4)
+					brkcc_fatal("unsupported PC-relative data relocation size for '%s'",
+						    s->name);
+				type = R_RISCV_32_PCREL;
+				break;
+			case BRKCC_DR_ADD:
+				type = dr->size == 1 ? R_RISCV_ADD8 :
+				       dr->size == 2 ? R_RISCV_ADD16 :
+				       dr->size == 4 ? R_RISCV_ADD32 : R_RISCV_ADD64;
+				break;
+			case BRKCC_DR_SUB:
+				type = dr->size == 1 ? R_RISCV_SUB8 :
+				       dr->size == 2 ? R_RISCV_SUB16 :
+				       dr->size == 4 ? R_RISCV_SUB32 : R_RISCV_SUB64;
+				break;
+			default:
+				brkcc_fatal("internal error: bad data relocation kind");
+				type = 0;
+			}
+			for (int j = 0; j < nsyms; j++) {
 				if (arr[j] == dr->sym) {
 					idx = symidx[j];
 					break;
@@ -390,19 +491,59 @@ void brkcc_write_elf_object(const char *path, struct brkcc_unit *u)
 			}
 			if (idx < 0)
 				brkcc_fatal("internal error: data relocation target is not in the symbol table");
-			elf_rela(&rela_data, at,
-				 dr->size == 4 ? R_RISCV_32 : R_RISCV_64,
-				 (unsigned int)idx, dr->addend);
+			at = (unsigned long)s->offset + (unsigned long)dr->offset;
+			elf_rela(&rela[s->sec], at, type, (unsigned int)idx,
+				 dr->addend);
+			has_rela[s->sec] = true;
 		}
 	}
+	for (dr = u->data_relocs; dr; dr = dr->next) {
+		unsigned long at;
+		int idx = -1;
+		unsigned int type;
 
-	text_align = 4;
-	data_align = elf_section_align(u, BRKCC_SEC_DATA);
-	bss_align = elf_section_align(u, BRKCC_SEC_BSS);
+		if (dr->sec < 0 || dr->sec >= BRKCC_SEC_COUNT ||
+		    brkcc_section_is_nobits(dr->sec))
+			brkcc_fatal("internal error: bad data relocation section");
+		switch (dr->kind) {
+		case BRKCC_DR_ABS:
+			type = dr->size == 4 ? R_RISCV_32 : R_RISCV_64;
+			break;
+		case BRKCC_DR_PCREL:
+			type = R_RISCV_32_PCREL;
+			break;
+		case BRKCC_DR_ADD:
+			type = dr->size == 1 ? R_RISCV_ADD8 :
+			       dr->size == 2 ? R_RISCV_ADD16 :
+			       dr->size == 4 ? R_RISCV_ADD32 : R_RISCV_ADD64;
+			break;
+		case BRKCC_DR_SUB:
+			type = dr->size == 1 ? R_RISCV_SUB8 :
+			       dr->size == 2 ? R_RISCV_SUB16 :
+			       dr->size == 4 ? R_RISCV_SUB32 : R_RISCV_SUB64;
+			break;
+		default:
+			brkcc_fatal("internal error: bad data relocation kind");
+			type = 0;
+		}
+		for (i = 0; i < nsyms; i++) {
+			if (arr[i] == dr->sym) {
+				idx = symidx[i];
+				break;
+			}
+		}
+		if (idx < 0)
+			brkcc_fatal("internal error: data relocation target is not in the symbol table");
+		at = (unsigned long)dr->offset;
+		elf_rela(&rela[dr->sec], at, type, (unsigned int)idx, dr->addend);
+		has_rela[dr->sec] = true;
+	}
+	for (sec = 0; sec < BRKCC_SEC_COUNT; sec++)
+		if (has_rela[sec])
+			nrela_secs++;
 
 	{
 		static const char arch[] = "rv64i2p1_m2p0_f2p2_d2p2";
-		/* stack-align tag+value, arch tag, arch string including NUL */
 		unsigned int attrs_len = 3 + (unsigned int)sizeof(arch);
 		unsigned int sub_len = 4 + 1 + attrs_len;
 		unsigned int vendor_len = 4 + 6 + 1 + 4 + attrs_len;
@@ -411,192 +552,223 @@ void brkcc_write_elf_object(const char *path, struct brkcc_unit *u)
 		brkcc_buf_byte(&attr, 'A');
 		brkcc_buf_u32(&attr, vendor_len);
 		elf_append(&attr, "riscv", 6);
-		brkcc_buf_byte(&attr, 1); /* Tag_File */
+		brkcc_buf_byte(&attr, 1);
 		brkcc_buf_u32(&attr, sub_len);
-		brkcc_buf_byte(&attr, 4);  /* Tag_RISCV_stack_align */
+		brkcc_buf_byte(&attr, 4);
 		brkcc_buf_byte(&attr, 16);
-		brkcc_buf_byte(&attr, 5);  /* Tag_RISCV_arch */
+		brkcc_buf_byte(&attr, 5);
 		elf_append(&attr, arch, (int)sizeof(arch));
+	}
+
+	/* Null section. */
+	add_out_sec(secs, &nsecs, "", SHT_NULL, 0, 1, 0, -1);
+
+	for (sec = 0; sec < BRKCC_SEC_COUNT; sec++) {
+		static const char *const names[BRKCC_SEC_COUNT] = {
+			".text", ".rodata", ".data", ".bss",
+			".init_array", ".fini_array", ".tdata", ".tbss",
+		};
+		unsigned long flags = SHF_ALLOC;
+		unsigned int type = SHT_PROGBITS;
+		unsigned long align;
+		unsigned long size;
+		unsigned char *data;
+		struct out_sec *os;
+		int len;
+
+		data = brkcc_unit_section(u, sec, &len);
+		size = (unsigned long)len;
+		if (brkcc_section_is_nobits(sec)) {
+			type = SHT_NOBITS;
+			data = NULL;
+		}
+		if (sec == BRKCC_SEC_DATA ||
+		    sec == BRKCC_SEC_INIT_ARRAY ||
+		    sec == BRKCC_SEC_FINI_ARRAY)
+			flags |= SHF_WRITE;
+		if (brkcc_section_is_tls(sec))
+			flags |= SHF_WRITE | SHF_TLS;
+		if (brkcc_section_is_nobits(sec))
+			flags &= ~SHF_EXECINSTR;
+		if (sec == BRKCC_SEC_TEXT)
+			flags |= SHF_EXECINSTR;
+		align = elf_section_align(u, sec);
+		os = add_out_sec(secs, &nsecs, names[sec], type, flags, align,
+				 sec == BRKCC_SEC_INIT_ARRAY ||
+				 sec == BRKCC_SEC_FINI_ARRAY ? 8 : 0,
+				 sec);
+		os->size = size;
+		os->data = data;
+	}
+
+	for (sec = 0; sec < BRKCC_SEC_COUNT; sec++) {
+		char *name;
+		struct out_sec *os;
+		unsigned int info;
+
+		if (!has_rela[sec])
+			continue;
+		name = brkcc_xmalloc(strlen(brkcc_section_name(sec)) + 8);
+		sprintf(name, ".rela%s", brkcc_section_name(sec));
+		os = add_out_sec(secs, &nsecs, name, SHT_RELA, SHF_INFO_LINK,
+				 8, 24, -1);
+		os->owned = rela[sec];
+		os->size = (unsigned long)rela[sec].len;
+		os->data = rela[sec].data;
+		os->entsize = 24;
+		/* filled after symtab/strtab section indexes are known */
+		(void)info;
+	}
+
+	{
+		struct out_sec *os = add_out_sec(secs, &nsecs, ".symtab",
+						 SHT_SYMTAB, 0, 8, 24, -1);
+
+		os->size = (unsigned long)symtab.len;
+		os->data = symtab.data;
+	}
+	strtab_idx = nsecs;
+	{
+		struct out_sec *os = add_out_sec(secs, &nsecs, ".strtab",
+						 SHT_STRTAB, 0, 1, 0, -1);
+
+		os->size = (unsigned long)strtab.len;
+		os->data = strtab.data;
+	}
+	{
+		struct out_sec *os = add_out_sec(secs, &nsecs,
+						 ".riscv.attributes",
+						 SHT_RISCV_ATTRIBUTES, 0, 1,
+						 0, -1);
+
+		os->size = (unsigned long)attr.len;
+		os->data = attr.data;
+	}
+	add_out_sec(secs, &nsecs, ".note.GNU-stack", SHT_PROGBITS, 0, 1, 0,
+		    -1);
+	shstrtab_idx = nsecs;
+	add_out_sec(secs, &nsecs, ".shstrtab", SHT_STRTAB, 0, 1, 0, -1);
+
+	for (i = 0; i < nsecs; i++)
+		secs[i].shndx = (unsigned int)i;
+	for (i = 0; i < nsecs; i++) {
+		if (secs[i].kind < 0)
+			continue;
+		if (secs[i].type == SHT_RELA) {
+			/* handled by name parsing below */
+		}
+	}
+	{
+		int symtab_idx = -1;
+
+		for (i = 0; i < nsecs; i++) {
+			if (!strcmp(secs[i].name, ".symtab"))
+				symtab_idx = i;
+		}
+		for (i = 0; i < nsecs; i++) {
+			struct out_sec *os = &secs[i];
+
+			if (os->type == SHT_RELA) {
+				const char *n = os->name + 5;
+				int t = -1;
+
+				for (sec = 0; sec < BRKCC_SEC_COUNT; sec++) {
+					if (!strcmp(n, brkcc_section_name(sec))) {
+						t = sec;
+						break;
+					}
+				}
+				if (t < 0)
+					brkcc_fatal("internal error: bad rela section");
+				os->link = (unsigned int)symtab_idx;
+				os->info = (unsigned int)(1 + t);
+			}
+		}
+		secs[symtab_idx].link = (unsigned int)strtab_idx;
+		secs[symtab_idx].info = first_global;
 	}
 
 	brkcc_buf_init(&shstrtab);
 	brkcc_buf_byte(&shstrtab, 0);
+	for (i = 0; i < nsecs; i++)
+		shname[i] = 0;
+	for (i = 1; i < nsecs; i++)
+		shname[i] = elf_str_add(&shstrtab, secs[i].name);
+	secs[shstrtab_idx].size = (unsigned long)shstrtab.len;
+	secs[shstrtab_idx].data = shstrtab.data;
+
 	{
-		static const char *const names[SH_COUNT] = {
-			"", ".text", ".data", ".bss", ".rela.text",
-			".rela.data", ".symtab", ".strtab",
-			".riscv.attributes", ".note.GNU-stack", ".shstrtab",
-		};
+		struct brkcc_buf out;
 
-		for (i = 1; i < SH_COUNT; i++)
-			shname[i] = elf_str_add(&shstrtab, names[i]);
-	}
-	shname[SH_NULL] = 0;
+		brkcc_buf_init(&out);
+		brkcc_buf_pad(&out, 64);
+		for (i = 1; i < nsecs; i++) {
+			struct out_sec *os = &secs[i];
 
-	/* Lay out the file. */
-	brkcc_buf_init(&out);
-	brkcc_buf_pad(&out, 64);
-	brkcc_buf_align(&out, (int)text_align);
-	shoff[SH_TEXT] = (unsigned long)out.len;
-	shsize[SH_TEXT] = (unsigned long)u->code_len;
-	shalign[SH_TEXT] = text_align;
-	elf_append(&out, u->code, u->code_len);
-
-	brkcc_buf_align(&out, (int)data_align);
-	shoff[SH_DATA] = (unsigned long)out.len;
-	shsize[SH_DATA] = (unsigned long)u->data_len;
-	shalign[SH_DATA] = data_align;
-	elf_append(&out, u->data, u->data_len);
-
-	brkcc_buf_align(&out, (int)bss_align);
-	shoff[SH_BSS] = (unsigned long)out.len;
-	shsize[SH_BSS] = (unsigned long)u->bss_len;
-	shalign[SH_BSS] = bss_align;
-
-	brkcc_buf_align(&out, 8);
-	shoff[SH_RELA_TEXT] = (unsigned long)out.len;
-	shsize[SH_RELA_TEXT] = (unsigned long)rela_text.len;
-	shalign[SH_RELA_TEXT] = 8;
-	elf_append(&out, rela_text.data, rela_text.len);
-
-	brkcc_buf_align(&out, 8);
-	shoff[SH_RELA_DATA] = (unsigned long)out.len;
-	shsize[SH_RELA_DATA] = (unsigned long)rela_data.len;
-	shalign[SH_RELA_DATA] = 8;
-	elf_append(&out, rela_data.data, rela_data.len);
-
-	brkcc_buf_align(&out, 8);
-	shoff[SH_SYMTAB] = (unsigned long)out.len;
-	shsize[SH_SYMTAB] = (unsigned long)symtab.len;
-	shalign[SH_SYMTAB] = 8;
-	elf_append(&out, symtab.data, symtab.len);
-
-	shoff[SH_STRTAB] = (unsigned long)out.len;
-	shsize[SH_STRTAB] = (unsigned long)strtab.len;
-	shalign[SH_STRTAB] = 1;
-	elf_append(&out, strtab.data, strtab.len);
-
-	shoff[SH_ATTR] = (unsigned long)out.len;
-	shsize[SH_ATTR] = (unsigned long)attr.len;
-	shalign[SH_ATTR] = 1;
-	elf_append(&out, attr.data, attr.len);
-
-	shoff[SH_NOTE] = (unsigned long)out.len;
-	shsize[SH_NOTE] = 0;
-	shalign[SH_NOTE] = 1;
-	shoff[SH_SHSTRTAB] = (unsigned long)out.len;
-	shsize[SH_SHSTRTAB] = (unsigned long)shstrtab.len;
-	shalign[SH_SHSTRTAB] = 1;
-	elf_append(&out, shstrtab.data, shstrtab.len);
-
-	brkcc_buf_align(&out, 8);
-	e_shoff = (unsigned long)out.len;
-
-	/* e_ident and the ELF header. */
-	out.data[0] = 0x7f;
-	out.data[1] = 'E';
-	out.data[2] = 'L';
-	out.data[3] = 'F';
-	out.data[4] = 2; /* ELFCLASS64 */
-	out.data[5] = 1; /* ELFDATA2LSB */
-	out.data[6] = 1; /* EV_CURRENT */
-	out.data[7] = 0; /* ELFOSABI_NONE */
-	for (i = 8; i < EI_NIDENT; i++)
-		out.data[i] = 0;
-	elf_put16(out.data + 16, ET_REL);
-	elf_put16(out.data + 18, EM_RISCV);
-	elf_put32(out.data + 20, 1); /* EV_CURRENT */
-	elf_put64(out.data + 24, 0); /* e_entry */
-	elf_put64(out.data + 32, 0); /* e_phoff */
-	elf_put64(out.data + 40, e_shoff);
-	elf_put32(out.data + 48, EF_RISCV_FLOAT_ABI_DOUBLE);
-	elf_put16(out.data + 52, 64); /* e_ehsize */
-	elf_put16(out.data + 54, 0); /* e_phentsize */
-	elf_put16(out.data + 56, 0); /* e_phnum */
-	elf_put16(out.data + 58, 64); /* e_shentsize */
-	elf_put16(out.data + 60, SH_COUNT);
-	elf_put16(out.data + 62, SH_SHSTRTAB);
-
-	/* Section header table. */
-	for (i = 0; i < SH_COUNT; i++) {
-		unsigned int type = SHT_NULL;
-		unsigned long flags = 0;
-		unsigned int link = 0;
-		unsigned int info = 0;
-		unsigned long entsize = 0;
-
-		switch (i) {
-		case SH_TEXT:
-			type = SHT_PROGBITS;
-			flags = SHF_ALLOC | SHF_EXECINSTR;
-			break;
-		case SH_DATA:
-			type = SHT_PROGBITS;
-			flags = SHF_ALLOC | SHF_WRITE;
-			break;
-		case SH_BSS:
-			type = SHT_NOBITS;
-			flags = SHF_ALLOC | SHF_WRITE;
-			break;
-		case SH_RELA_TEXT:
-			type = SHT_RELA;
-			flags = SHF_INFO_LINK;
-			link = SH_SYMTAB;
-			info = SH_TEXT;
-			entsize = 24;
-			break;
-		case SH_RELA_DATA:
-			type = SHT_RELA;
-			flags = SHF_INFO_LINK;
-			link = SH_SYMTAB;
-			info = SH_DATA;
-			entsize = 24;
-			break;
-		case SH_SYMTAB:
-			type = SHT_SYMTAB;
-			link = SH_STRTAB;
-			info = (unsigned int)first_global;
-			entsize = 24;
-			break;
-		case SH_STRTAB:
-		case SH_SHSTRTAB:
-			type = SHT_STRTAB;
-			break;
-		case SH_ATTR:
-			type = SHT_RISCV_ATTRIBUTES;
-			break;
-		case SH_NOTE:
-			type = SHT_PROGBITS;
-			break;
-		default:
-			break;
+			if (os->type == SHT_NOBITS) {
+				os->off = (unsigned long)out.len;
+				continue;
+			}
+			brkcc_buf_align(&out, (int)os->align);
+			os->off = (unsigned long)out.len;
+			if (os->size > (unsigned long)ELF_MAX_BYTES ||
+			    os->size > (unsigned long)(INT_MAX - out.len))
+				brkcc_fatal("ELF section too large");
+			elf_append(&out, os->data, (int)os->size);
 		}
+		brkcc_buf_align(&out, 8);
+		e_shoff = (unsigned long)out.len;
 
-		brkcc_buf_u32(&out, shname[i]);
-		brkcc_buf_u32(&out, type);
-		brkcc_buf_u64(&out, flags);
-		brkcc_buf_u64(&out, 0); /* sh_addr */
-		brkcc_buf_u64(&out, shoff[i]);
-		brkcc_buf_u64(&out, shsize[i]);
-		brkcc_buf_u32(&out, link);
-		brkcc_buf_u32(&out, info);
-		brkcc_buf_u64(&out, shalign[i]);
-		brkcc_buf_u64(&out, entsize);
+		out.data[0] = 0x7f;
+		out.data[1] = 'E';
+		out.data[2] = 'L';
+		out.data[3] = 'F';
+		out.data[4] = 2;
+		out.data[5] = 1;
+		out.data[6] = 1;
+		out.data[7] = 0;
+		elf_put16(out.data + 16, ET_REL);
+		elf_put16(out.data + 18, EM_RISCV);
+		elf_put32(out.data + 20, 1);
+		elf_put64(out.data + 24, 0);
+		elf_put64(out.data + 32, 0);
+		elf_put64(out.data + 40, e_shoff);
+		elf_put32(out.data + 48, EF_RISCV_FLOAT_ABI_DOUBLE);
+		elf_put16(out.data + 52, 64);
+		elf_put16(out.data + 54, 0);
+		elf_put16(out.data + 56, 0);
+		elf_put16(out.data + 58, 64);
+		elf_put16(out.data + 60, (unsigned int)nsecs);
+		elf_put16(out.data + 62, (unsigned int)shstrtab_idx);
+
+		for (i = 0; i < nsecs; i++) {
+			struct out_sec *os = &secs[i];
+
+			brkcc_buf_u32(&out, shname[i]);
+			brkcc_buf_u32(&out, os->type);
+			brkcc_buf_u64(&out, os->flags);
+			brkcc_buf_u64(&out, 0);
+			brkcc_buf_u64(&out, os->off);
+			brkcc_buf_u64(&out, os->size);
+			brkcc_buf_u32(&out, os->link);
+			brkcc_buf_u32(&out, os->info);
+			brkcc_buf_u64(&out, os->align);
+			brkcc_buf_u64(&out, os->entsize);
+		}
+		if (out.len > ELF_MAX_BYTES)
+			brkcc_fatal("ELF object too large");
+		write_elf_bytes(path, out.data, out.len, 0644);
+		free(out.data);
 	}
-
-	if (out.len > ELF_MAX_BYTES)
-		brkcc_fatal("ELF object too large");
-	write_elf_bytes(path, out.data, out.len, 0644);
 
 	free(arr);
 	free(symidx);
-	free(out.data);
-	free(rela_text.data);
-	free(rela_data.data);
 	free(symtab.data);
 	free(strtab.data);
 	free(attr.data);
 	free(shstrtab.data);
+	for (sec = 0; sec < BRKCC_SEC_COUNT; sec++)
+		free(rela[sec].data);
 }
 
 /* ------------------------------------------------------------------ */
@@ -612,8 +784,13 @@ struct elf_file {
 enum {
 	ESEC_IGNORE = 0,
 	ESEC_TEXT,
+	ESEC_RODATA,
 	ESEC_DATA,
 	ESEC_BSS,
+	ESEC_INIT_ARRAY,
+	ESEC_FINI_ARRAY,
+	ESEC_TDATA,
+	ESEC_TBSS,
 };
 
 struct elf_section {
@@ -708,10 +885,19 @@ static int er_sec_kind(const struct elf_section *s, const char *name)
 	    !strcmp(name, ".gcc_except_table") ||
 	    !strncmp(name, ".gcc_except_table.", 18))
 		return ESEC_IGNORE;
+	if (!strncmp(name, ".init_array", 11))
+		return ESEC_INIT_ARRAY;
+	if (!strncmp(name, ".fini_array", 11))
+		return ESEC_FINI_ARRAY;
+	if (s->flags & SHF_TLS)
+		return s->type == SHT_NOBITS ? ESEC_TBSS : ESEC_TDATA;
 	if (s->flags & SHF_EXECINSTR)
 		return ESEC_TEXT;
 	if (s->type == SHT_NOBITS)
 		return ESEC_BSS;
+	if (!strncmp(name, ".rodata", 7) ||
+	    !strncmp(name, ".srodata", 8))
+		return ESEC_RODATA;
 	return ESEC_DATA;
 }
 
@@ -720,10 +906,20 @@ static int er_kind_sec(int kind)
 	switch (kind) {
 	case ESEC_TEXT:
 		return BRKCC_SEC_TEXT;
+	case ESEC_RODATA:
+		return BRKCC_SEC_RODATA;
 	case ESEC_DATA:
 		return BRKCC_SEC_DATA;
 	case ESEC_BSS:
 		return BRKCC_SEC_BSS;
+	case ESEC_INIT_ARRAY:
+		return BRKCC_SEC_INIT_ARRAY;
+	case ESEC_FINI_ARRAY:
+		return BRKCC_SEC_FINI_ARRAY;
+	case ESEC_TDATA:
+		return BRKCC_SEC_TDATA;
+	case ESEC_TBSS:
+		return BRKCC_SEC_TBSS;
 	default:
 		brkcc_fatal("internal error: bad ELF section kind");
 		return 0;
@@ -740,9 +936,14 @@ struct brkcc_unit *brkcc_read_elf_object(const char *path, const unsigned char *
 	struct brkcc_sym **byidx;
 	struct brkcc_sym **secsym;
 	struct brkcc_buf textbuf;
+	struct brkcc_buf rodata_buf;
 	struct brkcc_buf databuf;
+	struct brkcc_buf init_buf;
+	struct brkcc_buf fini_buf;
+	struct brkcc_buf tdata_buf;
 	unsigned long shoff;
 	unsigned long bss_len = 0;
+	unsigned long tbss_len = 0;
 	unsigned int nsecs;
 	unsigned int shentsize;
 	unsigned int shstrndx;
@@ -842,7 +1043,11 @@ struct brkcc_unit *brkcc_read_elf_object(const char *path, const unsigned char *
 		brkcc_fatal("symbol table does not reference .strtab in '%s'", path);
 
 	brkcc_buf_init(&textbuf);
+	brkcc_buf_init(&rodata_buf);
 	brkcc_buf_init(&databuf);
+	brkcc_buf_init(&init_buf);
+	brkcc_buf_init(&fini_buf);
+	brkcc_buf_init(&tdata_buf);
 	u = brkcc_xcalloc(1, sizeof(*u));
 	secsym = brkcc_xcalloc(nsecs, sizeof(*secsym));
 	for (i = 1; i < nsecs; i++) {
@@ -865,10 +1070,30 @@ struct brkcc_unit *brkcc_read_elf_object(const char *path, const unsigned char *
 			s->base = (unsigned long)textbuf.len;
 			er_append(&textbuf, buf + s->offset, s->size, path);
 			break;
+		case ESEC_RODATA:
+			brkcc_buf_align(&rodata_buf, (int)align);
+			s->base = (unsigned long)rodata_buf.len;
+			er_append(&rodata_buf, buf + s->offset, s->size, path);
+			break;
 		case ESEC_DATA:
 			brkcc_buf_align(&databuf, (int)align);
 			s->base = (unsigned long)databuf.len;
 			er_append(&databuf, buf + s->offset, s->size, path);
+			break;
+		case ESEC_INIT_ARRAY:
+			brkcc_buf_align(&init_buf, (int)align);
+			s->base = (unsigned long)init_buf.len;
+			er_append(&init_buf, buf + s->offset, s->size, path);
+			break;
+		case ESEC_FINI_ARRAY:
+			brkcc_buf_align(&fini_buf, (int)align);
+			s->base = (unsigned long)fini_buf.len;
+			er_append(&fini_buf, buf + s->offset, s->size, path);
+			break;
+		case ESEC_TDATA:
+			brkcc_buf_align(&tdata_buf, (int)align);
+			s->base = (unsigned long)tdata_buf.len;
+			er_append(&tdata_buf, buf + s->offset, s->size, path);
 			break;
 		case ESEC_BSS:
 			bss_len = er_align(bss_len, align, path);
@@ -877,6 +1102,14 @@ struct brkcc_unit *brkcc_read_elf_object(const char *path, const unsigned char *
 				      path);
 			s->base = bss_len;
 			bss_len += s->size;
+			break;
+		case ESEC_TBSS:
+			tbss_len = er_align(tbss_len, align, path);
+			if (s->size > (unsigned long)INT_MAX - tbss_len)
+				brkcc_fatal("section too large in ELF object '%s'",
+				      path);
+			s->base = tbss_len;
+			tbss_len += s->size;
 			break;
 		default:
 			break;
@@ -891,6 +1124,7 @@ struct brkcc_unit *brkcc_read_elf_object(const char *path, const unsigned char *
 			ssym->offset = (int)s->base;
 			ssym->size = (int)s->size;
 			ssym->align = (int)align;
+			ssym->is_tls = brkcc_section_is_tls(ssym->sec);
 			if (ssym->align < 1 || ssym->align > 4096 ||
 			    (ssym->align & (ssym->align - 1)))
 				ssym->align = 1;
@@ -910,9 +1144,18 @@ struct brkcc_unit *brkcc_read_elf_object(const char *path, const unsigned char *
 
 	u->code = textbuf.data;
 	u->code_len = textbuf.len;
+	u->rodata = rodata_buf.data;
+	u->rodata_len = rodata_buf.len;
 	u->data = databuf.data;
 	u->data_len = databuf.len;
 	u->bss_len = (int)bss_len;
+	u->init_array = init_buf.data;
+	u->init_array_len = init_buf.len;
+	u->fini_array = fini_buf.data;
+	u->fini_array_len = fini_buf.len;
+	u->tdata = tdata_buf.data;
+	u->tdata_len = tdata_buf.len;
+	u->tbss_len = (int)tbss_len;
 	u->uses_rvc = (eflags & 1) != 0;
 
 	{
@@ -998,6 +1241,7 @@ struct brkcc_unit *brkcc_read_elf_object(const char *path, const unsigned char *
 					      path);
 				s->defined = true;
 				s->sec = er_kind_sec(ss->kind);
+				s->is_tls = brkcc_section_is_tls(s->sec);
 				s->offset = (int)(ss->base + value);
 				s->size = (int)size;
 				s->align = (int)(ss->align ?
@@ -1102,6 +1346,15 @@ struct brkcc_unit *brkcc_read_elf_object(const char *path, const unsigned char *
 				case R_RISCV_RVC_JUMP:
 					kind = BRKCC_R_RVC_JUMP;
 					break;
+				case R_RISCV_TPREL_HI20:
+					kind = BRKCC_R_TPREL_HI20;
+					break;
+				case R_RISCV_TPREL_LO12_I:
+					kind = BRKCC_R_TPREL_LO12I;
+					break;
+				case R_RISCV_TPREL_LO12_S:
+					kind = BRKCC_R_TPREL_LO12S;
+					break;
 				default:
 					brkcc_fatal("unsupported RISC-V text relocation %u in ELF object '%s'",
 					      type, path);
@@ -1113,10 +1366,14 @@ struct brkcc_unit *brkcc_read_elf_object(const char *path, const unsigned char *
 				r->addend = addend;
 				r->next = u->relocs;
 				u->relocs = r;
-			} else if (secs[tgt].kind == ESEC_DATA) {
+			} else {
 				int size;
 				int kind;
+				int dsec = er_kind_sec(secs[tgt].kind);
 
+				if (brkcc_section_is_nobits(dsec))
+					brkcc_fatal("relocation in a NOBITS section in ELF object '%s'",
+						    path);
 				switch (type) {
 				case R_RISCV_32:
 					size = 4;
@@ -1164,46 +1421,25 @@ struct brkcc_unit *brkcc_read_elf_object(const char *path, const unsigned char *
 					break;
 				default:
 					brkcc_fatal("unsupported RISC-V data relocation %u in ELF object '%s'",
-					      type, path);
+						    type, path);
 				}
 				if (off > secs[tgt].size ||
 				    secs[tgt].size - off <
 					    (unsigned long)size)
 					brkcc_fatal("data relocation out of range in ELF object '%s'",
-					      path);
+						    path);
 				{
-					unsigned long at = secs[tgt].base + off;
-					struct brkcc_sym *owner = NULL;
-					struct brkcc_sym *sym2;
-					struct brkcc_data_reloc *dr;
+					struct brkcc_data_reloc *d =
+						brkcc_xcalloc(1, sizeof(*d));
 
-					for (sym2 = u->syms; sym2;
-					     sym2 = sym2->next) {
-						if (!sym2->defined ||
-						    sym2->sec != BRKCC_SEC_DATA ||
-						    sym2->size < size)
-							continue;
-						if (at >=
-							    (unsigned long)sym2->offset &&
-						    at + (unsigned long)size <=
-							    (unsigned long)sym2->offset +
-								    (unsigned long)sym2->size) {
-							owner = sym2;
-							break;
-						}
-					}
-					if (!owner)
-						brkcc_fatal("data relocation is not inside a data symbol in ELF object '%s'",
-						      path);
-					dr = brkcc_xcalloc(1, sizeof(*dr));
-					dr->offset = (int)(at -
-							   (unsigned long)owner->offset);
-					dr->size = size;
-					dr->kind = kind;
-					dr->sym = byidx[target];
-					dr->addend = addend;
-					dr->next = owner->drel;
-					owner->drel = dr;
+					d->sec = dsec;
+					d->offset = (int)(secs[tgt].base + off);
+					d->size = size;
+					d->kind = kind;
+					d->sym = byidx[target];
+					d->addend = addend;
+					d->next = u->data_relocs;
+					u->data_relocs = d;
 				}
 			}
 		}

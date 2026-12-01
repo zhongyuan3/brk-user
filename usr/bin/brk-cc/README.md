@@ -124,9 +124,11 @@ Declarations:
 - Global variables, local variables, function definitions, function prototypes
 - `extern` declarations at file scope and block scope
 - `static` file-scope symbols and `static` local variables with persistent storage
+- `__thread` and `_Thread_local` storage with TP-relative addressing
 - Multiple declarators in one declaration, e.g. `int a, *p, b[4];`
 - C99 tentative definitions and `_Bool` conversions
 - GNU `typeof`/`__typeof__` and `__extension__`
+- GNU `__attribute__((section("...")))`, `constructor` and `destructor`
 - Declarations in `for (int i = 0; ...)`
 - Calls to functions defined later (the compiler creates implicit function symbols;
   when the later definition has a non-integer return type, a visible prototype is required)
@@ -240,10 +242,11 @@ cc a.o b.o -o prog
 cc a.c b.o -o prog
 ```
 
-`cc -c` writes standard ELF64 `ET_REL` RISC-V objects with `.text`, `.data`,
-`.bss`, `.rela.text`, `.rela.data`, `.symtab`, `.strtab` and
-`.riscv.attributes`, using `R_RISCV_HI20`, `R_RISCV_LO12_I`, `R_RISCV_JAL`,
-`R_RISCV_64` and related relocations.  GNU `readelf`, `objdump` and `ld -r`
+`cc -c` writes standard ELF64 `ET_REL` RISC-V objects with `.text`, `.rodata`,
+`.data`, `.bss`, `.init_array`, `.fini_array`, `.tdata`, `.tbss`, per-section
+relocation tables, `.symtab`, `.strtab` and `.riscv.attributes`, using
+`R_RISCV_HI20`, `R_RISCV_LO12_I`, `R_RISCV_JAL`, `R_RISCV_64`, `R_RISCV_TPREL_*`
+and related relocations.  GNU `readelf`, `objdump` and `ld -r`
 accept them.  For compatibility, `--cco2-object` still writes the old private
 CCO2 format, and the linker continues to read CCO2 and CCO1 objects.
 
@@ -252,7 +255,8 @@ It supports the relocation forms used by the in-tree libc and libgcc:
 `R_RISCV_BRANCH`, `R_RISCV_CALL(_PLT)`, `R_RISCV_PCREL_HI20/LO12_I/LO12_S`,
 `R_RISCV_LO12_S`, `R_RISCV_RVC_BRANCH`, `R_RISCV_RVC_JUMP`, 32/64-bit absolute
 data, and ADD/SUB data relocations.  This is what lets default hosted links
-use libc and libgcc.
+use libc and libgcc.  Executables place read-only data in a separate `R` segment
+and emit `PT_TLS` for thread-local storage.
 
 Linking rules:
 

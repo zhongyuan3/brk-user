@@ -319,6 +319,16 @@ void brkcc_i_la(int rd, struct brkcc_sym *sym, long addend)
 	brkcc_emit32(brkcc_enc_i(0x13, rd, 0, rd, 0));
 }
 
+void brkcc_i_tls_la(int rd, struct brkcc_sym *sym, long addend)
+{
+	brkcc_add_reloc(BRKCC_R_TPREL_HI20, sym, addend);
+	brkcc_emit32(brkcc_enc_u(0x37, rd, 0));
+	/* RISC-V local-exec TLS: lui %tprel_hi; add tp; addi %tprel_lo. */
+	brkcc_emit32(brkcc_enc_r(0, 4, rd, 0, rd, 0x33));
+	brkcc_add_reloc(BRKCC_R_TPREL_LO12I, sym, addend);
+	brkcc_emit32(brkcc_enc_i(0x13, rd, 0, rd, 0));
+}
+
 void brkcc_i_call_sym(struct brkcc_sym *sym)
 {
 	brkcc_add_reloc(BRKCC_R_JAL, sym, 0);

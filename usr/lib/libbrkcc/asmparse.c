@@ -46,6 +46,7 @@ struct as_vis {
 };
 
 struct as_drel {
+	int sec;
 	int off;
 	int size;
 	int kind;
@@ -57,9 +58,46 @@ struct as_drel {
 static struct as_vis *vis_head;
 
 static struct as_drel *pending_drels;
+static struct brkcc_buf rodata_buf;
 static struct brkcc_buf data_buf;
+static struct brkcc_buf init_buf;
+static struct brkcc_buf fini_buf;
+static struct brkcc_buf tdata_buf;
 static int bss_len;
+static int tbss_len;
 static int cur_sec;
+
+static struct brkcc_buf *sec_buf(int sec)
+{
+	switch (sec) {
+	case BRKCC_SEC_TEXT:
+		return &brkcc_code;
+	case BRKCC_SEC_RODATA:
+		return &rodata_buf;
+	case BRKCC_SEC_DATA:
+		return &data_buf;
+	case BRKCC_SEC_INIT_ARRAY:
+		return &init_buf;
+	case BRKCC_SEC_FINI_ARRAY:
+		return &fini_buf;
+	case BRKCC_SEC_TDATA:
+		return &tdata_buf;
+	default:
+		return NULL;
+	}
+}
+
+static int *sec_len_ptr(int sec)
+{
+	switch (sec) {
+	case BRKCC_SEC_BSS:
+		return &bss_len;
+	case BRKCC_SEC_TBSS:
+		return &tbss_len;
+	default:
+		return NULL;
+	}
+}
 static int cur_align;
 static const char *asm_path;
 static int asm_line;
@@ -196,7 +234,7 @@ static int lex_line(const char *line, struct atok *toks, int max)
 			continue;
 		}
 		if ((c >= '0' && c <= '9') ||
-		    (c == '%' && (p[1] == 'h' || p[1] == 'l'))) {
+		    (c == '%' && (p[1] == 'h' || p[1] == 'l' || p[1] == 't'))) {
 			if (c == '%') {
 				const char *start = p++;
 
@@ -349,6 +387,8 @@ static void sym_use(struct brkcc_sym *s, int sec)
 		s->sec = sec;
 }
 
+static int cur_pos(void);
+
 static void define_label(const char *name)
 {
 	struct brkcc_sym *s = sym_get(name, cur_sec);
@@ -358,12 +398,8 @@ static void define_label(const char *name)
 		brkcc_fatal("%s:%d: duplicate label '%s'", asm_path, asm_line, name);
 	s->defined = true;
 	s->sec = cur_sec;
-	if (cur_sec == BRKCC_SEC_TEXT)
-		s->offset = brkcc_code.len;
-	else if (cur_sec == BRKCC_SEC_DATA)
-		s->offset = data_buf.len;
-	else
-		s->offset = bss_len;
+	s->is_tls = brkcc_section_is_tls(cur_sec);
+	s->offset = cur_pos();
 	s->align = cur_align > 0 ? cur_align : 1;
 	s->is_static = vis != ASV_GLOBAL && vis != ASV_WEAK;
 	s->is_weak = vis == ASV_WEAK;
@@ -375,38 +411,44 @@ static void define_label(const char *name)
 
 static int cur_pos(void)
 {
-	if (cur_sec == BRKCC_SEC_TEXT)
-		return brkcc_code.len;
-	if (cur_sec == BRKCC_SEC_DATA)
-		return data_buf.len;
-	return bss_len;
+	struct brkcc_buf *b = sec_buf(cur_sec);
+	int *len = sec_len_ptr(cur_sec);
+
+	if (b)
+		return b->len;
+	if (len)
+		return *len;
+	brkcc_fatal("%s:%d: bad current section", asm_path, asm_line);
+	return 0;
 }
 
 static void out_byte(int c)
 {
-	if (cur_sec == BRKCC_SEC_TEXT)
-		brkcc_buf_byte(&brkcc_code, c);
-	else if (cur_sec == BRKCC_SEC_DATA)
-		brkcc_buf_byte(&data_buf, c);
-	else
+	struct brkcc_buf *b = sec_buf(cur_sec);
+
+	if (!b)
 		brkcc_fatal("%s:%d: data directive in bss", asm_path, asm_line);
+	brkcc_buf_byte(b, c);
 }
 
 static void out_zero(int n)
 {
+	struct brkcc_buf *b;
+	int *len;
 	int i;
 
 	if (n < 0)
 		brkcc_fatal("%s:%d: negative size", asm_path, asm_line);
-	if (cur_sec == BRKCC_SEC_TEXT) {
+	b = sec_buf(cur_sec);
+	if (b) {
 		for (i = 0; i < n; i++)
-			brkcc_buf_byte(&brkcc_code, 0);
-	} else if (cur_sec == BRKCC_SEC_DATA) {
-		for (i = 0; i < n; i++)
-			brkcc_buf_byte(&data_buf, 0);
-	} else {
-		bss_len += n;
+			brkcc_buf_byte(b, 0);
+		return;
 	}
+	len = sec_len_ptr(cur_sec);
+	if (!len)
+		brkcc_fatal("%s:%d: bad current section", asm_path, asm_line);
+	*len += n;
 }
 
 static void out_le(long v, int size)
@@ -429,22 +471,32 @@ static void as_align(int n)
 	if (n <= 0 || n > 4096 || (n & (n - 1)))
 		brkcc_fatal("%s:%d: bad alignment %d", asm_path, asm_line, n);
 	cur_align = n;
-	if (cur_sec == BRKCC_SEC_TEXT)
-		brkcc_buf_align(&brkcc_code, n);
-	else if (cur_sec == BRKCC_SEC_DATA)
-		brkcc_buf_align(&data_buf, n);
-	else
-		bss_len = brkcc_align_to(bss_len, n);
+	{
+		struct brkcc_buf *b = sec_buf(cur_sec);
+
+		if (b) {
+			brkcc_buf_align(b, n);
+		} else {
+			int *len = sec_len_ptr(cur_sec);
+
+			if (!len)
+				brkcc_fatal("%s:%d: bad current section",
+					    asm_path, asm_line);
+			*len = brkcc_align_to(*len, n);
+		}
+	}
 }
 
 static void add_data_reloc_pending(int size, struct brkcc_sym *sym, long addend)
 {
 	struct as_drel *dr;
 
-	if (cur_sec != BRKCC_SEC_DATA)
-		brkcc_fatal("%s:%d: relocation outside .data", asm_path, asm_line);
+	if (!sec_buf(cur_sec) || brkcc_section_is_nobits(cur_sec))
+		brkcc_fatal("%s:%d: relocation outside an initialised section",
+			    asm_path, asm_line);
 	dr = brkcc_xcalloc(1, sizeof(*dr));
-	dr->off = data_buf.len;
+	dr->sec = cur_sec;
+	dr->off = cur_pos();
 	dr->size = size;
 	dr->kind = BRKCC_DR_ABS;
 	dr->sym = sym;
@@ -842,6 +894,22 @@ static void do_lui(int rd, struct atok *t, int *i, int n)
 	long v;
 
 	if (*i < n && t[*i].kind == AT_IDENT &&
+	    !strcmp(t[*i].text, "%tprel_hi")) {
+		(*i)++;
+		expect_punct(t, i, n, '(');
+		expr_parse(t, i, n, &e);
+		expect_punct(t, i, n, ')');
+		if (!e.has_sym)
+			brkcc_fatal("%s:%d: %%tprel_hi requires a symbol",
+				    asm_path, asm_line);
+		e.sym->is_tls = true;
+		sym_use(e.sym, BRKCC_SEC_TDATA);
+		brkcc_add_reloc(BRKCC_R_TPREL_HI20, e.sym,
+				expr_reloc_addend(&e, pos));
+		out_insn(brkcc_enc_u(0x37, rd, 0));
+		return;
+	}
+	if (*i < n && t[*i].kind == AT_IDENT &&
 	    (!strcmp(t[*i].text, "%hi") || !strcmp(t[*i].text, "%lo"))) {
 		parse_hi_lo(t, i, n, &is_hi, &e);
 		if (e.has_sym) {
@@ -890,6 +958,22 @@ static void do_addi(int op, int f3, int rd, struct atok *t, int *i, int n)
 	long v;
 
 	expect_comma(t, i, n);
+	if (*i < n && t[*i].kind == AT_IDENT &&
+	    !strcmp(t[*i].text, "%tprel_lo")) {
+		(*i)++;
+		expect_punct(t, i, n, '(');
+		expr_parse(t, i, n, &e);
+		expect_punct(t, i, n, ')');
+		if (!e.has_sym)
+			brkcc_fatal("%s:%d: %%tprel_lo requires a symbol",
+				    asm_path, asm_line);
+		e.sym->is_tls = true;
+		sym_use(e.sym, BRKCC_SEC_TDATA);
+		brkcc_add_reloc(BRKCC_R_TPREL_LO12I, e.sym,
+				expr_reloc_addend(&e, cur_pos()));
+		out_insn(brkcc_enc_i(op, rd, f3, rs1, 0));
+		return;
+	}
 	if (*i < n && t[*i].kind == AT_IDENT &&
 	    (!strcmp(t[*i].text, "%hi") || !strcmp(t[*i].text, "%lo"))) {
 		bool is_hi;
@@ -1356,6 +1440,31 @@ static void directive(struct atok *t, int ti, int n)
 		cur_align = 1;
 		return;
 	}
+	if (!strcmp(d, ".rodata")) {
+		cur_sec = BRKCC_SEC_RODATA;
+		cur_align = 1;
+		return;
+	}
+	if (!strcmp(d, ".tdata")) {
+		cur_sec = BRKCC_SEC_TDATA;
+		cur_align = 1;
+		return;
+	}
+	if (!strcmp(d, ".tbss")) {
+		cur_sec = BRKCC_SEC_TBSS;
+		cur_align = 1;
+		return;
+	}
+	if (!strcmp(d, ".init_array")) {
+		cur_sec = BRKCC_SEC_INIT_ARRAY;
+		cur_align = 8;
+		return;
+	}
+	if (!strcmp(d, ".fini_array")) {
+		cur_sec = BRKCC_SEC_FINI_ARRAY;
+		cur_align = 8;
+		return;
+	}
 	if (!strcmp(d, ".section")) {
 		const char *name = "";
 
@@ -1363,12 +1472,27 @@ static void directive(struct atok *t, int ti, int n)
 			name = t[ti].text;
 		else if (ti < n && t[ti].kind == AT_STR)
 			name = (const char *)t[ti].str;
-		if (strstr(name, "text"))
+		if (!strncmp(name, ".text", 5))
 			cur_sec = BRKCC_SEC_TEXT;
-		else if (strstr(name, "bss"))
+		else if (!strncmp(name, ".rodata", 7) ||
+			 !strncmp(name, ".srodata", 8) ||
+			 !strncmp(name, ".data.rel.ro", 12))
+			cur_sec = BRKCC_SEC_RODATA;
+		else if (!strncmp(name, ".init_array", 11))
+			cur_sec = BRKCC_SEC_INIT_ARRAY;
+		else if (!strncmp(name, ".fini_array", 11))
+			cur_sec = BRKCC_SEC_FINI_ARRAY;
+		else if (!strncmp(name, ".tdata", 6))
+			cur_sec = BRKCC_SEC_TDATA;
+		else if (!strncmp(name, ".tbss", 5))
+			cur_sec = BRKCC_SEC_TBSS;
+		else if (!strncmp(name, ".bss", 4))
 			cur_sec = BRKCC_SEC_BSS;
-		else
+		else if (!strncmp(name, ".data", 5))
 			cur_sec = BRKCC_SEC_DATA;
+		else
+			brkcc_fatal("%s:%d: unsupported section '%s'",
+				    asm_path, asm_line, name);
 		cur_align = cur_sec == BRKCC_SEC_TEXT ? 4 : 1;
 		return;
 	}
@@ -1511,10 +1635,11 @@ static void directive(struct atok *t, int ti, int n)
 			}
 			expr_parse(t, &ti, n, &e);
 			if (e.has_sym) {
-				if (cur_sec != BRKCC_SEC_DATA)
-					brkcc_fatal("%s:%d: symbolic .word outside .data",
+				if (!sec_buf(cur_sec) ||
+				    brkcc_section_is_nobits(cur_sec))
+					brkcc_fatal("%s:%d: symbolic .word outside an initialised section",
 					      asm_path, asm_line);
-				sym_use(e.sym, BRKCC_SEC_DATA);
+				sym_use(e.sym, cur_sec);
 				add_data_reloc_pending(
 					4, e.sym,
 					expr_reloc_addend(&e, cur_pos()));
@@ -1537,10 +1662,11 @@ static void directive(struct atok *t, int ti, int n)
 			}
 			expr_parse(t, &ti, n, &e);
 			if (e.has_sym) {
-				if (cur_sec != BRKCC_SEC_DATA)
-					brkcc_fatal("%s:%d: symbolic .quad outside .data",
+				if (!sec_buf(cur_sec) ||
+				    brkcc_section_is_nobits(cur_sec))
+					brkcc_fatal("%s:%d: symbolic .quad outside an initialised section",
 					      asm_path, asm_line);
-				sym_use(e.sym, BRKCC_SEC_DATA);
+				sym_use(e.sym, cur_sec);
 				add_data_reloc_pending(
 					8, e.sym,
 					expr_reloc_addend(&e, cur_pos()));
@@ -1622,7 +1748,7 @@ static void attach_data_relocs(void)
 		bool found = false;
 
 		for (s = brkcc_syms; s; s = s->next) {
-			if (!s->defined || s->sec != BRKCC_SEC_DATA || s->size <= 0)
+			if (!s->defined || s->sec != dr->sec || s->size <= 0)
 				continue;
 			if (dr->off < s->offset ||
 			    dr->off + dr->size > s->offset + s->size)
@@ -1630,6 +1756,7 @@ static void attach_data_relocs(void)
 			{
 				struct brkcc_data_reloc *d = brkcc_xcalloc(1, sizeof(*d));
 
+				d->sec = dr->sec;
 				d->offset = dr->off - s->offset;
 				d->size = dr->size;
 				d->kind = dr->kind;
@@ -1642,8 +1769,8 @@ static void attach_data_relocs(void)
 			break;
 		}
 		if (!found)
-			brkcc_fatal("data relocation at offset %d is not inside a data symbol",
-			      dr->off);
+			brkcc_fatal("data relocation at offset %d is not inside a symbol",
+				    dr->off);
 	}
 }
 
@@ -1660,10 +1787,15 @@ void brkcc_assemble_file(const char *in_path, const char *out_path, bool cco2)
 		brkcc_fatal("cannot open '%s'", in_path);
 	brkcc_reset_emit_state();
 	brkcc_buf_init(&brkcc_code);
+	brkcc_buf_init(&rodata_buf);
 	brkcc_buf_init(&data_buf);
+	brkcc_buf_init(&init_buf);
+	brkcc_buf_init(&fini_buf);
+	brkcc_buf_init(&tdata_buf);
 	vis_head = NULL;
 	pending_drels = NULL;
 	bss_len = 0;
+	tbss_len = 0;
 	cur_sec = BRKCC_SEC_TEXT;
 	cur_align = 4;
 	asm_path = in_path;
@@ -1696,9 +1828,18 @@ void brkcc_assemble_file(const char *in_path, const char *out_path, bool cco2)
 	u = brkcc_xcalloc(1, sizeof(*u));
 	u->code = brkcc_code.data;
 	u->code_len = brkcc_code.len;
+	u->rodata = rodata_buf.data;
+	u->rodata_len = rodata_buf.len;
 	u->data = data_buf.data;
 	u->data_len = data_buf.len;
 	u->bss_len = bss_len;
+	u->init_array = init_buf.data;
+	u->init_array_len = init_buf.len;
+	u->fini_array = fini_buf.data;
+	u->fini_array_len = fini_buf.len;
+	u->tdata = tdata_buf.data;
+	u->tdata_len = tdata_buf.len;
+	u->tbss_len = tbss_len;
 	u->syms = brkcc_syms;
 	u->relocs = brkcc_relocs;
 	if (cco2)
