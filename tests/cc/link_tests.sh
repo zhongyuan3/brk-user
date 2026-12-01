@@ -642,6 +642,26 @@ patch 'XXXX' 0 "$TMP/badelfmagic.o"
 expect_fail "bad ELF magic" "is not a cc object file" \
 	run_cc "$TMP/badelfmagic.o" -o "$TMP/out.bin"
 
+# In dynamic musl builds the math and pthread libraries are stubs; their
+# symbols live in libc.so.  -lm/-lpthread must still be accepted.
+musl_shared=$root/build/musl-shared
+if [ -f "$musl_shared/lib/crt1.o" ] && [ -f "$musl_shared/lib/libc.so" ]; then
+	cat >"$TMP/math_link.c" <<'MATH_LINK_EOF'
+extern double cos(double);
+int main(void) { return cos(0.0) != 1.0; }
+MATH_LINK_EOF
+	if "$CC" -fpic -I"$root/build/musl/include" \
+		-dynamic-linker /lib/ld-musl-riscv64.so.1 \
+		-crt1 "$musl_shared/lib/crt1.o" -L"$musl_shared/lib" \
+		"$TMP/math_link.c" -lm -lpthread -lc -o "$TMP/math_link" \
+		2>"$TMP/err"; then
+		note "dynamic -lm/-lpthread musl stubs"
+	else
+		sed 's/^/    /' "$TMP/err" >&2
+		fail "dynamic -lm/-lpthread musl stubs"
+	fi
+fi
+
 # -isystem and -idirafter include search paths.
 mkdir -p "$TMP/incfirst" "$TMP/incafter"
 printf '#define PICK 1\n' >"$TMP/incfirst/pick.h"

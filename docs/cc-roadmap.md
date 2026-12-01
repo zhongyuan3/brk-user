@@ -120,6 +120,9 @@ compiler with common GNU extensions and standard ELF support.
 44. GNU `__attribute__((mode(...)))` for `QI`/`HI`/`SI`/`DI`/`word`/
     `pointer` integer typedefs, `SF`/`DF` floating types, and struct
     members.
+45. Dynamic musl links accept the usual stub libraries (`-lm`, `-ldl`,
+    `-lpthread`, `-lrt`, `-lutil`, `-lresolv`, `-lcrypt`) whose symbols
+    live in `libc.so`.
 
 ## Remaining C99 work
 

@@ -2911,7 +2911,22 @@ void brkcc_ld_resolve_libraries(void)
 			const char *base;
 
 			if (!path) {
-				if (!strcmp(lib_names[i], "gcc"))
+				static const char *const musl_stubs[] = {
+					"gcc", "m", "dl", "pthread", "rt",
+					"util", "xnet", "crypt", "resolv",
+				};
+				unsigned int k;
+				bool stub = false;
+
+				for (k = 0;
+				     k < sizeof(musl_stubs) / sizeof(musl_stubs[0]);
+				     k++) {
+					if (!strcmp(lib_names[i], musl_stubs[k])) {
+						stub = true;
+						break;
+					}
+				}
+				if (stub)
 					continue;
 				brkcc_fatal("cannot find shared -l%s", lib_names[i]);
 			}
