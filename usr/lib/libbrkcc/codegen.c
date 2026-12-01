@@ -2238,6 +2238,32 @@ static void gen_expr(struct brkcc_node *n)
 	case BRKCC_ND_FLOAT:
 		gen_float_const(n);
 		return;
+	case BRKCC_ND_FFS: {
+		int loop = brkcc_new_label();
+		int done = brkcc_new_label();
+
+		gen_expr(n->lhs);
+		brkcc_i_mv(BRKCC_T0, BRKCC_A0);
+		brkcc_i_li(BRKCC_A0, 0);
+		brkcc_jump_if_zero(BRKCC_T0, done);
+		brkcc_i_li(BRKCC_A0, 1);
+		brkcc_place_label(loop);
+		i_slli(BRKCC_T1, BRKCC_T0, 63);
+		i_srli(BRKCC_T1, BRKCC_T1, 63);
+		brkcc_jump_if_nonzero(BRKCC_T1, done);
+		i_srli(BRKCC_T0, BRKCC_T0, 1);
+		brkcc_i_addi(BRKCC_A0, BRKCC_A0, 1);
+		brkcc_jump_to(loop);
+		brkcc_place_label(done);
+		return;
+	}
+	case BRKCC_ND_PARITY:
+		gen_popcount(n);
+		brkcc_emit32(brkcc_enc_i(0x13, BRKCC_A0, 7, BRKCC_A0, 1));
+		return;
+	case BRKCC_ND_TRAP:
+		brkcc_emit32(0x00100073); /* ebreak */
+		return;
 	case BRKCC_ND_COMPLEX_CONST:
 		gen_complex_const(n);
 		return;

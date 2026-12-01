@@ -83,6 +83,8 @@ compiler with common GNU extensions and standard ELF support.
     literals, and dynamic relocations for function pointers to imports.
 31. Forward-declared enums that keep one type object across the later
     definition, and attributes inside declarators.
+32. GNU `__builtin_ffs`/`parity` variants, `prefetch`, `assume_aligned`,
+    `expect_with_probability`, `launder` and `trap`.
 
 ## Remaining C99 work
 

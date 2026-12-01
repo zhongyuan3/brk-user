@@ -185,6 +185,8 @@ cc -std=gnu99 -ffreestanding /home/tests/cc/c99_forward_enum.c -o /tmp/c99_forwa
 /tmp/c99_forward_enum
 cc -std=gnu99 -ffreestanding /home/tests/cc/gnu_attr_decl.c -o /tmp/gnu_attr_decl
 /tmp/gnu_attr_decl
+cc -std=gnu99 -ffreestanding /home/tests/cc/gnu_builtin_more.c -o /tmp/gnu_builtin_more
+/tmp/gnu_builtin_more
 cc -fpic -std=gnu99 -ffreestanding /home/tests/cc/gnu_pic.c -o /tmp/gnu_pic
 /tmp/gnu_pic
 cc -fpic -pie -std=gnu99 -ffreestanding /home/tests/cc/gnu_pic.c -o /tmp/gnu_pie

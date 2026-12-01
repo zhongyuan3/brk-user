@@ -4334,6 +4334,64 @@ static struct brkcc_node *parse_builtin_call(struct brkcc_node *n)
 		expect(")");
 		return brkcc_new_num(0);
 	}
+	if (!strcmp(name, "__builtin_trap")) {
+		struct brkcc_node *n;
+
+		expect(")");
+		n = brkcc_new_node(BRKCC_ND_TRAP);
+		n->ty = brkcc_ty_void;
+		return n;
+	}
+	if (!strcmp(name, "__builtin_prefetch")) {
+		struct brkcc_node *n = brkcc_new_node(BRKCC_ND_NULL);
+
+		(void)parse_assign();
+		while (consume(","))
+			(void)parse_assign();
+		expect(")");
+		n->ty = brkcc_ty_void;
+		return n;
+	}
+	if (!strcmp(name, "__builtin_assume_aligned") ||
+	    !strcmp(name, "__builtin_expect_with_probability") ||
+	    !strcmp(name, "__builtin_launder")) {
+		struct brkcc_node *e = parse_assign();
+
+		while (consume(","))
+			(void)parse_assign();
+		expect(")");
+		return e;
+	}
+	{
+		struct {
+			const char *name;
+			int kind;
+			int width;
+			struct brkcc_type *ty;
+		} const ffsops[] = {
+			{ "__builtin_ffs", BRKCC_ND_FFS, 32, brkcc_ty_uint },
+			{ "__builtin_ffsl", BRKCC_ND_FFS, 64, brkcc_ty_ulong },
+			{ "__builtin_ffsll", BRKCC_ND_FFS, 64, brkcc_ty_ulong },
+			{ "__builtin_parity", BRKCC_ND_PARITY, 32, brkcc_ty_uint },
+			{ "__builtin_parityl", BRKCC_ND_PARITY, 64, brkcc_ty_ulong },
+			{ "__builtin_parityll", BRKCC_ND_PARITY, 64, brkcc_ty_ulong },
+		};
+		unsigned int i;
+
+		for (i = 0; i < sizeof(ffsops) / sizeof(ffsops[0]); i++) {
+			if (!strcmp(name, ffsops[i].name)) {
+				struct brkcc_node *n =
+					brkcc_new_node(ffsops[i].kind);
+				struct brkcc_node *e = parse_assign();
+
+				expect(")");
+				n->lhs = cast_node(e, ffsops[i].ty);
+				n->val = ffsops[i].width;
+				n->ty = brkcc_ty_int;
+				return n;
+			}
+		}
+	}
 	if (!strcmp(name, "__builtin_complex")) {
 		struct brkcc_node *lhs;
 		struct brkcc_node *rhs;

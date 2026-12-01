@@ -165,7 +165,9 @@ Expressions:
   comparisons, casts, `i`/`j` imaginary literals, `__builtin_complex`
   and LP64D function passing/return
 - GNU bit builtins: `__builtin_bswap16/32/64`, `__builtin_clz`,
-  `__builtin_ctz`, `__builtin_popcount` and their `l`/`ll` variants
+  `__builtin_ctz`, `__builtin_popcount`, `__builtin_ffs` and
+  `__builtin_parity` with their `l`/`ll` variants; also `prefetch`,
+  `assume_aligned`, `expect_with_probability`, `launder` and `trap`
 - GNU `__builtin_types_compatible_p`, `__builtin_choose_expr`,
   `__builtin_object_size` and `__builtin_dynamic_object_size`
 - GNU `__auto_type`, `__has_include`/`__has_include_next` and `_Pragma`
