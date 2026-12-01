@@ -192,14 +192,19 @@ Initializers:
 - Global multidimensional arrays, arrays of structs
 - Global pointers: string literals, `0`, `&global`, array/function addresses
 - Global function pointers: function addresses
-- C99 compound literals at block scope
+- C99 compound literals at file and block scope, including file-scope
+  aggregate copies from constant compound literals
 - C99 chained designators such as `.a.b` and `.p[i].x`
+- GNU range designators, e.g. `[1 ... 4] = value`
+- GNU empty structs/unions, zero-length arrays, and initialization of
+  flexible array members
 - Local arrays/structs/unions:
   - `{ ... }` positional initialization
   - Nested `{ ... }`
   - `char[]` string initialization
   - Remaining parts not explicitly initialized are automatically zeroed
-- Designated initializers: `.field = ...`, `[index] = ...` (single level)
+- Designated initializers: `.field = ...`, `[index] = ...`, including
+  designators through anonymous struct/union members
 - C99 `__func__`, plus `__FUNCTION__` and `__PRETTY_FUNCTION__`
 - C11 `_Generic` with lvalue conversion, array/function decay and
   qualifier-aware association matching
@@ -212,8 +217,7 @@ Not supported:
   double representation, so they must not cross an ABI boundary that
   expects 128-bit long double
 - All edge cases of mixing designated initializers with complex brace elision
-- Global aggregate copy initialization (e.g. file-scope `struct P p = other;`)
-- GNU empty structs and GNU initialization of flexible array members
+- File-scope aggregate copy initialization from non-constant objects
 - `__int128`, `__builtin_alloca`, overflow builtins and
   `__attribute__((cleanup))`
 

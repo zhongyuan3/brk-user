@@ -93,12 +93,14 @@ compiler with common GNU extensions and standard ELF support.
     aliases.
 36. C11 `_Generic`, with `const`/`volatile`/`restrict` tracked in type
     identity and plain `char`/`long long` kept distinct.
+37. GNU empty structs/unions, zero-length arrays, range designators,
+    aggregate copies from constant compound literals, designators
+    through anonymous members, and flexible-array initialization.
 
 ## Remaining C99 work
 
 - `_Imaginary` (an optional C99 feature; rejected explicitly).
 - Remaining initializer edge cases and constraint diagnostics.
-- GNU empty structs and GNU initialization of flexible array members.
 - Remaining integer conversion rules.
 
 ## Remaining GNU work
@@ -118,10 +120,9 @@ compiler with common GNU extensions and standard ELF support.
 ## Verification gates
 
 - `c-testsuite`, selected GCC C99 tests and TCC `tests/tests2`.
-  Current `c-testsuite` single-exec result: 219 of 220 fixtures
-  compile and all 219 run with status 0 on target.  The only compile
-  exclusion is GNU empty-struct/flexible-array initialization; the
-  known output mismatch is the 128-bit `long double` ABI fixture.
+  Current `c-testsuite` single-exec result: all 220 fixtures compile
+  and exit successfully; 219 match their expected output exactly.  The
+  only output mismatch is the 128-bit `long double` ABI fixture.
 - Existing `tests/cc` fixtures, including the new C99 cases.
 - `readelf`, `objdump`, `nm`, `ar` and `ld -r` format checks.
 - On-target `brk-cc` compile/run and, eventually, self-hosting.

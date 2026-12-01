@@ -195,6 +195,8 @@ cc -std=gnu99 -ffreestanding /home/tests/cc/c99_func_name.c -o /tmp/c99_func_nam
 /tmp/c99_func_name
 cc -std=gnu11 -ffreestanding /home/tests/cc/c11_generic.c -o /tmp/c11_generic
 /tmp/c11_generic
+cc -std=gnu99 -ffreestanding /home/tests/cc/gnu_init_ext.c -o /tmp/gnu_init_ext
+/tmp/gnu_init_ext
 cc -fpic -std=gnu99 -ffreestanding /home/tests/cc/gnu_pic.c -o /tmp/gnu_pic
 /tmp/gnu_pic
 cc -fpic -pie -std=gnu99 -ffreestanding /home/tests/cc/gnu_pic.c -o /tmp/gnu_pie

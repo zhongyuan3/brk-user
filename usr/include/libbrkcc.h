@@ -369,6 +369,7 @@ struct brkcc_sym {
 	bool is_weak;
 	bool is_tls;
 	bool is_label;
+	bool is_compound_literal;
 	char *alias_name;
 	int visibility;
 	unsigned long addr;

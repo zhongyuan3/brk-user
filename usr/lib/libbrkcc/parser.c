@@ -600,6 +600,8 @@ static struct brkcc_node *new_cast(struct brkcc_node *e, struct brkcc_type *ty)
 		    (!brkcc_is_arith(e->ty) || !brkcc_is_arith(ty)))
 			brkcc_fatal("invalid complex cast");
 	} else if (brkcc_is_aggregate(e->ty) || brkcc_is_aggregate(ty)) {
+		if (brkcc_unqualify(e->ty) == brkcc_unqualify(ty))
+			return e;
 		brkcc_fatal("cannot cast a struct/union value");
 	}
 	if (ty->kind == BRKCC_TY_ARRAY || ty->kind == BRKCC_TY_FUNC)
@@ -1868,7 +1870,6 @@ static struct brkcc_type *parse_struct_spec(int kind)
 		int bit_unit_offset = -1;
 		int bit_unit_bits = 0;
 		int bit_cursor = 0;
-		bool saw_field = false;
 		bool saw_flexible = false;
 
 		if (tag)
@@ -1946,7 +1947,8 @@ static struct brkcc_type *parse_struct_spec(int kind)
 					    ((brkcc_is_aggregate(d.ty) &&
 					      !d.ty->is_complete) ||
 					     (d.ty->size <= 0 &&
-					      !brkcc_is_aggregate(d.ty))))
+					      !brkcc_is_aggregate(d.ty) &&
+					      d.ty->kind != BRKCC_TY_ARRAY)))
 						brkcc_fatal("incomplete member type for '%s'",
 						      d.name);
 					if (flexible)
@@ -1954,7 +1956,6 @@ static struct brkcc_type *parse_struct_spec(int kind)
 				}
 				if (!is_bitfield || width > 0) {
 					add_member(ty, d.name, d.ty);
-					saw_field = true;
 					idx = ty->nmembers - 1;
 					if (is_bitfield) {
 						ty->members[idx].bit_width =
@@ -2009,9 +2010,6 @@ static struct brkcc_type *parse_struct_spec(int kind)
 				break;
 			}
 		}
-		if (!saw_field)
-			brkcc_fatal("empty %s is not supported",
-			      kind == BRKCC_TY_STRUCT ? "struct" : "union");
 		(void)offset;
 		(void)max_size;
 		ty->is_packed = attrs.packed;
@@ -2567,9 +2565,12 @@ static void store_float(unsigned char *p, double val, struct brkcc_type *ty)
 	}
 }
 
+static void clear_data_reloc_range(struct brkcc_sym *s, int offset, int size);
+
 static void materialize_scalar_global(struct brkcc_sym *s, struct brkcc_type *ty,
 				      struct brkcc_node *expr, int offset)
 {
+	clear_data_reloc_range(s, offset, ty->size);
 	if (brkcc_is_float(ty)) {
 		store_float(s->init + offset, eval_const_double(expr), ty);
 		return;
@@ -2647,6 +2648,8 @@ struct init {
 static struct init *parse_initializer(struct brkcc_type *ty);
 static void add_data_reloc(struct brkcc_sym *s, int offset, struct brkcc_sym *target,
 			   long addend);
+static void clear_data_reloc_range(struct brkcc_sym *s, int offset, int size);
+static int init_extent(struct brkcc_type *ty, struct init *in, int offset);
 static void materialize_global_init(struct brkcc_sym *s, struct brkcc_type *ty,
 				    struct init *in, int offset);
 
@@ -2786,6 +2789,12 @@ static void parse_global_var(struct declarator d, bool is_static,
 		s->defined = true;
 		s->sec = section_attr_kind(d.section, s->is_tls, true);
 		s->size = d.ty->size;
+		{
+			int need = init_extent(d.ty, init, 0);
+
+			if (need > s->size)
+				s->size = need;
+		}
 		s->init = brkcc_xcalloc(1, (size_t)(s->size > 0 ? s->size : 1));
 		materialize_global_init(s, d.ty, init, 0);
 	} else if (is_extern) {
@@ -2802,7 +2811,9 @@ static void parse_global_var(struct declarator d, bool is_static,
 		s->size = d.ty->size;
 	}
 	if (d.ty->size <= 0 &&
-	    !(is_extern && !has_init && d.ty->kind == BRKCC_TY_ARRAY))
+	    !(is_extern && !has_init && d.ty->kind == BRKCC_TY_ARRAY) &&
+	    !(brkcc_is_aggregate(d.ty) && d.ty->is_complete) &&
+	    !(d.ty->kind == BRKCC_TY_ARRAY && d.ty->array_len >= 0))
 		brkcc_fatal("incomplete type for '%s'", d.name);
 }
 
@@ -2829,6 +2840,9 @@ static void init_add(struct init *in, struct init *item, int index)
 		in->max_index = index + 1;
 }
 
+static struct brkcc_member *find_member_at(struct brkcc_type *ty,
+					   const char *name, int base);
+
 static int member_index(struct brkcc_type *ty, const char *name)
 {
 	int i;
@@ -2838,7 +2852,20 @@ static int member_index(struct brkcc_type *ty, const char *name)
 		    !strcmp(ty->members[i].name, name))
 			return i;
 	}
-	brkcc_fatal("no member named '%s'", name);
+	return -1;
+}
+
+static int anonymous_member_index(struct brkcc_type *ty, const char *name)
+{
+	int i;
+
+	for (i = 0; i < ty->nmembers; i++) {
+		struct brkcc_member *m = &ty->members[i];
+
+		if (!m->name && brkcc_is_aggregate(m->ty) &&
+		    find_member_at(m->ty, name, 0))
+			return i;
+	}
 	return -1;
 }
 
@@ -2880,7 +2907,8 @@ static struct init *parse_designated_value(struct brkcc_type *elem)
 	return parse_initializer(elem);
 }
 
-static struct init *parse_designated_chain(struct brkcc_type *ty, int *idx_out)
+static struct init *parse_designated_chain(struct brkcc_type *ty, int *idx_out,
+					   int *hi_out)
 {
 	int idx = -1;
 	struct brkcc_type *elem;
@@ -2896,27 +2924,63 @@ static struct init *parse_designated_chain(struct brkcc_type *ty, int *idx_out)
 		mname = brkcc_xstrdup(cur_token()->text);
 		tok_pos++;
 		idx = member_index(ty, mname);
+		if (idx < 0) {
+			int anon = anonymous_member_index(ty, mname);
+			int child_idx;
+			int child_hi;
+			struct init *child;
+			int j;
+
+			if (anon < 0)
+				brkcc_fatal("no member named '%s'", mname);
+			free(mname);
+			tok_pos -= 2;
+			child = parse_designated_chain(ty->members[anon].ty,
+						       &child_idx, &child_hi);
+			in = new_init(INIT_LIST);
+			for (j = child_idx; j <= child_hi; j++)
+				init_add(in, child, j);
+			*idx_out = anon;
+			*hi_out = anon;
+			return in;
+		}
 		free(mname);
+		*hi_out = idx;
 	} else if (consume("[")) {
 		long v;
+		long w;
 
 		if (ty->kind != BRKCC_TY_ARRAY)
 			brkcc_fatal("array designator on a non-array type");
 		v = eval_const(parse_expr());
+		if (consume("...")) {
+			w = eval_const(parse_expr());
+			if (w < v)
+				brkcc_fatal("decreasing array designator range");
+		} else {
+			w = v;
+		}
 		expect("]");
 		if (v < 0)
 			brkcc_fatal("negative array designator");
+		if (ty->array_len >= 0 && w >= ty->array_len)
+			brkcc_fatal("array designator range out of bounds");
 		idx = (int)v;
+		*hi_out = (int)w;
 	} else {
 		brkcc_fatal("expected a designator");
 	}
 	elem = designator_elem(ty, idx);
 	if (is(".") || is("[")) {
 		int child_idx;
-		struct init *child = parse_designated_chain(elem, &child_idx);
+		int child_hi;
+		struct init *child =
+			parse_designated_chain(elem, &child_idx, &child_hi);
+		int j;
 
 		in = new_init(INIT_LIST);
-		init_add(in, child, child_idx);
+		for (j = child_idx; j <= child_hi; j++)
+			init_add(in, child, j);
 	} else {
 		expect("=");
 		in = parse_designated_value(elem);
@@ -3014,9 +3078,11 @@ static struct init *parse_initializer(struct brkcc_type *ty)
 				struct brkcc_type *elem;
 				struct init *item;
 				int idx;
+				int hi;
 
 				if (is(".") || is("[")) {
-					item = parse_designated_chain(ty, &idx);
+					item = parse_designated_chain(ty, &idx,
+								      &hi);
 					elem = designator_elem(ty, idx);
 				} else {
 					idx = next_index;
@@ -3025,12 +3091,22 @@ static struct init *parse_initializer(struct brkcc_type *ty)
 						idx = next_named_member(ty, idx);
 					elem = designator_elem(ty, idx);
 					item = parse_designated_value(elem);
+					hi = idx;
 				}
-				if (ty->kind == BRKCC_TY_UNION && in->n >= 1)
-					brkcc_fatal("too many union initialisers");
-				init_add(in, item, idx);
+				if (ty->kind == BRKCC_TY_UNION) {
+					int k;
 
-				next_index = idx + 1;
+					for (k = 0; k < in->n; k++) {
+						if (in->indices[k] != idx)
+							brkcc_fatal("too many union initialisers");
+					}
+				}
+				while (idx <= hi) {
+					init_add(in, item, idx);
+					idx++;
+				}
+
+				next_index = idx;
 				if (consume(",")) {
 					if (is("}")) {
 						tok_pos++;
@@ -3063,6 +3139,18 @@ static struct init *parse_flat(struct brkcc_type *ty)
 		return parse_initializer(ty);
 	if (!brkcc_is_aggregate(ty) && ty->kind != BRKCC_TY_ARRAY)
 		return parse_initializer(ty);
+	if (!is("{") && !is("}") && !is("[") && !is(".")) {
+		int save = tok_pos;
+		struct brkcc_node *e = parse_assign();
+
+		if (types_compatible(e->ty, ty)) {
+			struct init *one = new_init(INIT_EXPR);
+
+			one->expr = e;
+			return one;
+		}
+		tok_pos = save;
+	}
 
 	in = new_init(INIT_LIST);
 	if (ty->kind == BRKCC_TY_ARRAY) {
@@ -3210,17 +3298,17 @@ static void build_local_init(struct brkcc_node *lv, struct brkcc_type *ty, struc
 			return;
 		}
 		if (ty->kind == BRKCC_TY_UNION) {
-			if (in->n > 1)
-				brkcc_fatal("too many union initialisers");
-			if (in->n == 1) {
-				int idx = in->indices[0];
+			int k;
+
+			for (k = 0; k < in->n; k++) {
+				int idx = in->indices[k];
 				struct brkcc_node *mem;
 
 				if (idx < 0 || idx >= ty->nmembers)
 					brkcc_fatal("union initialiser index out of range");
 				mem = new_member_node(lv, &ty->members[idx]);
 				build_local_init(mem, ty->members[idx].ty,
-						 in->items[0], tail);
+						 in->items[k], tail);
 			}
 			return;
 		}
@@ -3228,11 +3316,30 @@ static void build_local_init(struct brkcc_node *lv, struct brkcc_type *ty, struc
 	}
 }
 
+static void clear_data_reloc_range(struct brkcc_sym *s, int offset, int size)
+{
+	struct brkcc_data_reloc **pp = &s->drel;
+
+	if (size <= 0)
+		size = 1;
+	while (*pp) {
+		struct brkcc_data_reloc *dr = *pp;
+
+		if (dr->offset >= offset && dr->offset < offset + size) {
+			*pp = dr->next;
+			continue;
+		}
+		pp = &dr->next;
+	}
+}
+
 static void add_data_reloc(struct brkcc_sym *s, int offset, struct brkcc_sym *target,
 			   long addend)
 {
-	struct brkcc_data_reloc *dr = brkcc_xcalloc(1, sizeof(*dr));
+	struct brkcc_data_reloc *dr;
 
+	clear_data_reloc_range(s, offset, 1);
+	dr = brkcc_xcalloc(1, sizeof(*dr));
 	dr->offset = offset;
 	dr->size = 8;
 	dr->kind = BRKCC_DR_ABS;
@@ -3478,8 +3585,27 @@ static void materialize_global_init(struct brkcc_sym *s, struct brkcc_type *ty,
 			}
 			return;
 		}
-		if (brkcc_is_aggregate(ty))
-			brkcc_fatal("aggregate copy initialiser is not a constant expression");
+		if (brkcc_is_aggregate(ty)) {
+			struct brkcc_sym *src;
+			struct brkcc_data_reloc *dr;
+			int copy;
+
+			if (in->expr->kind != BRKCC_ND_VAR ||
+			    !in->expr->var->sym ||
+			    !in->expr->var->sym->is_compound_literal ||
+			    !in->expr->var->sym->init)
+				brkcc_fatal("aggregate copy initialiser is not a constant expression");
+			src = in->expr->var->sym;
+			copy = ty->size;
+			if (src->size > copy)
+				copy = src->size;
+			clear_data_reloc_range(s, offset, copy);
+			memcpy(s->init + offset, src->init, (size_t)copy);
+			for (dr = src->drel; dr; dr = dr->next)
+				add_data_reloc(s, offset + dr->offset,
+					       dr->sym, dr->addend);
+			return;
+		}
 		if (ty->kind == BRKCC_TY_PTR) {
 			struct brkcc_sym *target;
 			long addend;
@@ -3538,10 +3664,10 @@ static void materialize_global_init(struct brkcc_sym *s, struct brkcc_type *ty,
 			return;
 		}
 		if (ty->kind == BRKCC_TY_UNION) {
-			if (in->n > 1)
-				brkcc_fatal("too many union initialisers");
-			if (in->n == 1) {
-				int idx = in->indices[0];
+			int k;
+
+			for (k = 0; k < in->n; k++) {
+				int idx = in->indices[k];
 				struct brkcc_member *m;
 
 				if (idx < 0 || idx >= ty->nmembers)
@@ -3549,17 +3675,75 @@ static void materialize_global_init(struct brkcc_sym *s, struct brkcc_type *ty,
 				m = &ty->members[idx];
 				if (m->bit_width > 0)
 					materialize_global_bitfield(
-						s, m, in->items[0],
+						s, m, in->items[k],
 						offset + m->offset);
 				else
 					materialize_global_init(
-						s, m->ty, in->items[0],
+						s, m->ty, in->items[k],
 						offset + m->offset);
 			}
 			return;
 		}
 		brkcc_fatal("braced initialiser for a scalar");
 	}
+}
+
+static int init_extent(struct brkcc_type *ty, struct init *in, int offset)
+{
+	int end = offset + (ty->size > 0 ? ty->size : 0);
+	int i;
+
+	if (!in)
+		return end;
+	if (in->kind == INIT_EXPR) {
+		if (brkcc_is_aggregate(ty) && in->expr &&
+		    in->expr->kind == BRKCC_ND_VAR && in->expr->var->sym &&
+		    in->expr->var->sym->is_compound_literal &&
+		    in->expr->var->sym->init &&
+		    in->expr->var->sym->size > ty->size)
+			return offset + in->expr->var->sym->size;
+		return end;
+	}
+	if (in->kind == INIT_STRING) {
+		int copy = in->str_len;
+
+		if (ty->kind == BRKCC_TY_ARRAY && ty->array_len >= 0 &&
+		    copy > ty->array_len * in->str_width)
+			copy = ty->array_len * in->str_width;
+		if (offset + copy > end)
+			end = offset + copy;
+		return end;
+	}
+	if (ty->kind == BRKCC_TY_ARRAY) {
+		for (i = 0; i < in->n; i++) {
+			int idx = in->indices[i];
+			int ext;
+
+			if (idx < 0 || (ty->array_len >= 0 &&
+					idx >= ty->array_len))
+				continue;
+			ext = init_extent(ty->base, in->items[i],
+					  offset + idx * ty->base->size);
+			if (ext > end)
+				end = ext;
+		}
+	} else if (ty->kind == BRKCC_TY_STRUCT ||
+		   ty->kind == BRKCC_TY_UNION) {
+		for (i = 0; i < in->n; i++) {
+			int idx = in->indices[i];
+			struct brkcc_member *m;
+			int ext;
+
+			if (idx < 0 || idx >= ty->nmembers)
+				continue;
+			m = &ty->members[idx];
+			ext = init_extent(m->ty, in->items[i],
+					  offset + m->offset);
+			if (ext > end)
+				end = ext;
+		}
+	}
+	return end;
 }
 
 /* ------------------------------------------------------------------ */
@@ -3726,7 +3910,8 @@ static struct brkcc_node *parse_local_decl(void)
 
 			if (d.ty->kind == BRKCC_TY_VOID ||
 			    (brkcc_is_aggregate(d.ty) && !d.ty->is_complete) ||
-			    (d.ty->kind != BRKCC_TY_ARRAY && d.ty->size <= 0))
+			    (d.ty->kind != BRKCC_TY_ARRAY && d.ty->size <= 0 &&
+			     !brkcc_is_aggregate(d.ty)))
 				brkcc_fatal("incomplete type for extern '%s'", d.name);
 			if (g && g->sym) {
 				if (g->is_function)
@@ -3756,7 +3941,9 @@ static struct brkcc_node *parse_local_decl(void)
 
 			if (d.ty->kind == BRKCC_TY_VOID ||
 			    (brkcc_is_aggregate(d.ty) && !d.ty->is_complete) ||
-			    d.ty->size <= 0)
+			    (d.ty->size <= 0 && !brkcc_is_aggregate(d.ty) &&
+			     !(d.ty->kind == BRKCC_TY_ARRAY &&
+			       d.ty->array_len >= 0)))
 				brkcc_fatal("incomplete type for static '%s'", d.name);
 			sname = new_local_sym_name(d.name);
 			s = brkcc_new_sym(sname, sec, d.ty->size, d.ty->align);
@@ -3768,7 +3955,13 @@ static struct brkcc_node *parse_local_decl(void)
 				 (!strncmp(d.section, ".tdata", 6) ||
 				  !strncmp(d.section, ".tbss", 5)));
 			if (in) {
-				s->init = brkcc_xcalloc(1, (size_t)s->size);
+				int need = init_extent(d.ty, in, 0);
+
+				if (need > s->size)
+					s->size = need;
+				s->init = brkcc_xcalloc(1,
+							(size_t)(s->size > 0 ?
+								 s->size : 1));
 				materialize_global_init(s, d.ty, in, 0);
 			}
 			new_scoped_obj(d.name, d.ty, s);
@@ -4330,7 +4523,9 @@ static long sizeof_type(struct brkcc_type *ty)
 		brkcc_fatal("sizeof on an incomplete struct/union");
 	if (ty->kind == BRKCC_TY_ARRAY && ty->array_len < 0)
 		brkcc_fatal("sizeof on an incomplete array");
-	if (ty->size <= 0)
+	if (ty->size <= 0 &&
+	    !(brkcc_is_aggregate(ty) && ty->is_complete) &&
+	    !(ty->kind == BRKCC_TY_ARRAY && ty->array_len >= 0))
 		brkcc_fatal("sizeof on an incomplete type");
 	return ty->size;
 }
@@ -4802,7 +4997,9 @@ static struct brkcc_node *parse_compound_literal(struct brkcc_type *ty)
 	in = parse_initializer(ty);
 	infer_local_array_size(ty, in, "<compound literal>");
 	if (ty->kind == BRKCC_TY_VOID || ty->kind == BRKCC_TY_FUNC ||
-	    (brkcc_is_aggregate(ty) && !ty->is_complete) || ty->size <= 0)
+	    (brkcc_is_aggregate(ty) && !ty->is_complete) ||
+	    (ty->size <= 0 && !brkcc_is_aggregate(ty) &&
+	     !(ty->kind == BRKCC_TY_ARRAY && ty->array_len >= 0)))
 		brkcc_fatal("compound literal has an incomplete type");
 	if (!current_fn_ret) {
 		struct brkcc_sym *sym;
@@ -4812,7 +5009,16 @@ static struct brkcc_node *parse_compound_literal(struct brkcc_type *ty)
 		sym = brkcc_new_sym(name, BRKCC_SEC_DATA, ty->size, ty->align);
 		sym->defined = true;
 		sym->is_static = true;
-		sym->init = brkcc_xcalloc(1, (size_t)ty->size);
+		sym->is_compound_literal = true;
+		{
+			int need = init_extent(ty, in, 0);
+
+			if (need > sym->size)
+				sym->size = need;
+		}
+		sym->init = brkcc_xcalloc(1,
+					  (size_t)(sym->size > 0 ?
+						   sym->size : 1));
 		materialize_global_init(sym, ty, in, 0);
 		g = brkcc_new_global(name, ty);
 		g->defined = true;
