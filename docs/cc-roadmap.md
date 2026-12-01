@@ -100,6 +100,9 @@ compiler with common GNU extensions and standard ELF support.
     subtract/multiply, `_p`, and explicitly typed variants).
 39. `__attribute__((cleanup))` at block, return, break, continue,
     `for`-scope and `goto` exits, including backward gotos.
+40. External GNU RISC-V object relocations: `TPREL_ADD`, the correct
+    `R_RISCV_32_PCREL` number, and `SET8`/`SET16`/`SET32`.  GCC
+    local-exec and global-dynamic TLS objects link and run.
 
 ## Remaining C99 work
 
@@ -117,7 +120,8 @@ compiler with common GNU extensions and standard ELF support.
 
 - COMDAT groups and `.comment` handling.
 - Weak/common merging and absolute symbols.
-- Remaining PIC/TLS relocations: TLSDESC, `SET*` and `PLT32`.
+- Remaining relocations: `PLT32`, TLSDESC, `SET6`/`SUB6` and
+  `SET_ULEB128`/`SUB_ULEB128`.
 - Symbol versioning.
 - TLSDESC for dynamic `dlopen` modules.
 
@@ -128,5 +132,6 @@ compiler with common GNU extensions and standard ELF support.
   and exit successfully; 219 match their expected output exactly.  The
   only output mismatch is the 128-bit `long double` ABI fixture.
 - Existing `tests/cc` fixtures, including the new C99 cases.
-- `readelf`, `objdump`, `nm`, `ar` and `ld -r` format checks.
+- `readelf`, `objdump`, `nm`, `ar` and `ld -r` format checks, plus
+  optional linking of GNU RISC-V TLS objects.
 - On-target `brk-cc` compile/run and, eventually, self-hosting.

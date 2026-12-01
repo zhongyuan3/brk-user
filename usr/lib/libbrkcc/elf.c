@@ -44,7 +44,11 @@
 
 #define R_RISCV_32 1
 #define R_RISCV_64 2
-#define R_RISCV_32_PCREL 7
+#define R_RISCV_32_PCREL 57
+#define R_RISCV_TPREL_ADD 32
+#define R_RISCV_SET8 54
+#define R_RISCV_SET16 55
+#define R_RISCV_SET32 56
 #define R_RISCV_BRANCH 16
 #define R_RISCV_JAL 17
 #define R_RISCV_CALL 18
@@ -494,6 +498,10 @@ void brkcc_write_elf_object(const char *path, struct brkcc_unit *u)
 				       dr->size == 2 ? R_RISCV_SUB16 :
 				       dr->size == 4 ? R_RISCV_SUB32 : R_RISCV_SUB64;
 				break;
+			case BRKCC_DR_SET:
+				type = dr->size == 1 ? R_RISCV_SET8 :
+				       dr->size == 2 ? R_RISCV_SET16 : R_RISCV_SET32;
+				break;
 			default:
 				brkcc_fatal("internal error: bad data relocation kind");
 				type = 0;
@@ -536,6 +544,10 @@ void brkcc_write_elf_object(const char *path, struct brkcc_unit *u)
 			type = dr->size == 1 ? R_RISCV_SUB8 :
 			       dr->size == 2 ? R_RISCV_SUB16 :
 			       dr->size == 4 ? R_RISCV_SUB32 : R_RISCV_SUB64;
+			break;
+		case BRKCC_DR_SET:
+			type = dr->size == 1 ? R_RISCV_SET8 :
+			       dr->size == 2 ? R_RISCV_SET16 : R_RISCV_SET32;
 			break;
 		default:
 			brkcc_fatal("internal error: bad data relocation kind");
@@ -1380,6 +1392,9 @@ struct brkcc_unit *brkcc_read_elf_object(const char *path, const unsigned char *
 				case R_RISCV_TPREL_LO12_S:
 					kind = BRKCC_R_TPREL_LO12S;
 					break;
+				case R_RISCV_TPREL_ADD:
+					kind = BRKCC_R_TPREL_ADD;
+					break;
 				default:
 					brkcc_fatal("unsupported RISC-V text relocation %u in ELF object '%s'",
 					      type, path);
@@ -1443,6 +1458,18 @@ struct brkcc_unit *brkcc_read_elf_object(const char *path, const unsigned char *
 				case R_RISCV_SUB64:
 					size = 8;
 					kind = BRKCC_DR_SUB;
+					break;
+				case R_RISCV_SET8:
+					size = 1;
+					kind = BRKCC_DR_SET;
+					break;
+				case R_RISCV_SET16:
+					size = 2;
+					kind = BRKCC_DR_SET;
+					break;
+				case R_RISCV_SET32:
+					size = 4;
+					kind = BRKCC_DR_SET;
 					break;
 				default:
 					brkcc_fatal("unsupported RISC-V data relocation %u in ELF object '%s'",

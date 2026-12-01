@@ -642,6 +642,31 @@ patch 'XXXX' 0 "$TMP/badelfmagic.o"
 expect_fail "bad ELF magic" "is not a cc object file" \
 	run_cc "$TMP/badelfmagic.o" -o "$TMP/out.bin"
 
+# GNU RISC-V objects: local-exec TLS uses R_RISCV_TPREL_ADD and a
+# PC-relative 32-bit relocation, both absent from brk-cc output.
+if command -v riscv64-unknown-elf-gcc >/dev/null 2>&1; then
+	cat >"$TMP/gcc_tls.c" <<'GCC_TLS_EOF'
+__thread int gcc_tls_var = 3;
+int gcc_tls_get(void) { return gcc_tls_var; }
+GCC_TLS_EOF
+	if riscv64-unknown-elf-gcc -c -O2 -fno-pic -march=rv64gc -mabi=lp64d \
+		"$TMP/gcc_tls.c" -o "$TMP/gcc_tls.o" 2>/dev/null; then
+		cat >"$TMP/gcc_tls_main.c" <<'GCC_TLS_MAIN_EOF'
+int gcc_tls_get(void);
+int main(void) { return gcc_tls_get() != 3; }
+GCC_TLS_MAIN_EOF
+		if run_cc "$TMP/gcc_tls_main.c" "$TMP/gcc_tls.o" \
+			-o "$TMP/gcc_tls" 2>"$TMP/err" &&
+			readelf -lW "$TMP/gcc_tls" 2>/dev/null |
+				grep -q 'TLS'; then
+			note "GNU local-exec TLS object with TPREL_ADD"
+		else
+			sed 's/^/    /' "$TMP/err" >&2
+			fail "GNU local-exec TLS object"
+		fi
+	fi
+fi
+
 if [ "$failures" -ne 0 ]; then
 	printf '%d linker test(s) failed\n' "$failures" >&2
 	exit 1

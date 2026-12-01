@@ -672,6 +672,9 @@ static void patch_one_text_reloc(struct brkcc_unit *u, struct brkcc_reloc *r,
 	old = get_u32(u->code + r->pos);
 
 	switch (r->kind) {
+	case BRKCC_R_TPREL_ADD:
+		/* The add of tp is already encoded; this is a marker. */
+		return;
 	case BRKCC_R_GOT_HI20:
 	case BRKCC_R_TLS_IE_HI20:
 		target = got_base + (unsigned long)r->got_index * 8;
@@ -974,6 +977,9 @@ static void patch_one_data_reloc(struct brkcc_unit *u, int sec, int offset,
 	case BRKCC_DR_SUB:
 		value = get_bytes(buf + offset, dr->size) - target;
 		put_bytes(buf + offset, value, dr->size);
+		break;
+	case BRKCC_DR_SET:
+		put_bytes(buf + offset, target, dr->size);
 		break;
 	default:
 		brkcc_fatal("bad data relocation kind for '%s'", owner);

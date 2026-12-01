@@ -343,13 +343,6 @@ enum {
 	BRKCC_SEC_COUNT,
 };
 
-enum {
-	BRKCC_DR_ABS = 0,
-	BRKCC_DR_PCREL,
-	BRKCC_DR_ADD,
-	BRKCC_DR_SUB,
-};
-
 struct brkcc_data_reloc {
 	int sec;    /* target section when attached to a unit */
 	int offset;
@@ -521,6 +514,15 @@ enum {
 	BRKCC_R_CALL_PLT,
 	BRKCC_R_TLS_GD_HI20,
 	BRKCC_R_TLS_IE_HI20,
+	BRKCC_R_TPREL_ADD,
+};
+
+enum {
+	BRKCC_DR_ABS = 0,
+	BRKCC_DR_PCREL,
+	BRKCC_DR_ADD,
+	BRKCC_DR_SUB,
+	BRKCC_DR_SET,
 };
 
 struct brkcc_unit {
