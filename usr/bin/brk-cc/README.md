@@ -206,9 +206,10 @@ Not supported:
   expects 128-bit long double
 - All edge cases of mixing designated initializers with complex brace elision
 - Global aggregate copy initialization (e.g. file-scope `struct P p = other;`)
-- By-value `struct`/`union` arguments through `...` (`va_arg` of an aggregate)
-- GCC-identical bit-field packing for unusual mixed base types; the private
-  layout is documented in `docs/cc-internal-abi.md`
+- C11 `_Generic`, GNU empty structs and GNU initialization of flexible
+  array members
+- `__int128`, `__builtin_alloca`, overflow builtins and
+  `__attribute__((cleanup))`
 
 Built-in functions (freestanding `-ffreestanding` mode; normal hosted links
 call libc instead, so stdio buffering and errno are preserved):
