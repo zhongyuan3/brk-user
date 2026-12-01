@@ -168,6 +168,9 @@ Expressions:
   (the latter uses the 8-byte double representation): arithmetic,
   comparisons, casts, `i`/`j` imaginary literals, `__builtin_complex`
   and LP64D function passing/return
+- GNU overflow builtins: `__builtin_add_overflow`,
+  `__builtin_sub_overflow`, `__builtin_mul_overflow`, their `_p`
+  forms, and the explicitly typed `s`/`u` `l`/`ll` variants
 - GNU bit builtins: `__builtin_bswap16/32/64`, `__builtin_clz`,
   `__builtin_ctz`, `__builtin_popcount`, `__builtin_ffs` and
   `__builtin_parity` with their `l`/`ll` variants; also `prefetch`,
@@ -218,8 +221,7 @@ Not supported:
   expects 128-bit long double
 - All edge cases of mixing designated initializers with complex brace elision
 - File-scope aggregate copy initialization from non-constant objects
-- `__int128`, `__builtin_alloca`, overflow builtins and
-  `__attribute__((cleanup))`
+- `__int128`, `__builtin_alloca` and `__attribute__((cleanup))`
 
 Built-in functions (freestanding `-ffreestanding` mode; normal hosted links
 call libc instead, so stdio buffering and errno are preserved):

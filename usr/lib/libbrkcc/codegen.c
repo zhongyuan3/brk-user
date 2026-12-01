@@ -1989,6 +1989,72 @@ static void gen_popcount(struct brkcc_node *n)
 	brkcc_place_label(done);
 }
 
+static void gen_ovf(struct brkcc_node *n)
+{
+	struct brkcc_type *rt = n->aux_ty;
+	bool uns = rt->is_unsigned;
+	int bits = rt->size * 8;
+	int op = (int)n->val;
+
+	gen_expr(n->lhs);
+	push_reg(BRKCC_A0);
+	gen_expr(n->rhs);
+	brkcc_i_mv(BRKCC_A1, BRKCC_A0);
+	pop_reg(BRKCC_A0);
+
+	if (op == 0) {
+		brkcc_i_r(0, 0, BRKCC_T0, BRKCC_A0, BRKCC_A1); /* add */
+		if (uns) {
+			brkcc_i_r(0, 3, BRKCC_T1, BRKCC_T0, BRKCC_A0);
+		} else {
+			brkcc_i_r(0, 4, BRKCC_T2, BRKCC_A0, BRKCC_T0);
+			brkcc_i_r(0, 4, BRKCC_T3, BRKCC_A1, BRKCC_T0);
+			brkcc_i_r(0, 7, BRKCC_T2, BRKCC_T2, BRKCC_T3);
+			i_srli(BRKCC_T1, BRKCC_T2, 63);
+		}
+	} else if (op == 1) {
+		brkcc_i_r(0x20, 0, BRKCC_T0, BRKCC_A0, BRKCC_A1); /* sub */
+		if (uns) {
+			brkcc_i_r(0, 3, BRKCC_T1, BRKCC_A0, BRKCC_A1);
+		} else {
+			brkcc_i_r(0, 4, BRKCC_T2, BRKCC_A0, BRKCC_A1);
+			brkcc_i_r(0, 4, BRKCC_T3, BRKCC_A0, BRKCC_T0);
+			brkcc_i_r(0, 7, BRKCC_T2, BRKCC_T2, BRKCC_T3);
+			i_srli(BRKCC_T1, BRKCC_T2, 63);
+		}
+	} else {
+		brkcc_i_r(0x01, 0, BRKCC_T0, BRKCC_A0, BRKCC_A1); /* mul */
+		if (uns) {
+			brkcc_i_r(0x01, 3, BRKCC_T1, BRKCC_A0, BRKCC_A1);
+			brkcc_i_snez(BRKCC_T1, BRKCC_T1);
+		} else {
+			brkcc_i_r(0x01, 1, BRKCC_T1, BRKCC_A0, BRKCC_A1);
+			i_srai(BRKCC_T2, BRKCC_T0, 63);
+			brkcc_i_r(0, 4, BRKCC_T1, BRKCC_T1, BRKCC_T2);
+			brkcc_i_snez(BRKCC_T1, BRKCC_T1);
+		}
+	}
+	if (bits < 64) {
+		i_slli(BRKCC_T2, BRKCC_T0, 64 - bits);
+		if (uns)
+			i_srli(BRKCC_T2, BRKCC_T2, 64 - bits);
+		else
+			i_srai(BRKCC_T2, BRKCC_T2, 64 - bits);
+		brkcc_i_r(0, 4, BRKCC_T2, BRKCC_T2, BRKCC_T0);
+		brkcc_i_snez(BRKCC_T2, BRKCC_T2);
+		brkcc_i_r(0, 6, BRKCC_T1, BRKCC_T1, BRKCC_T2);
+	}
+	if (n->cond) {
+		push_reg(BRKCC_T0);
+		push_reg(BRKCC_T1);
+		gen_expr(n->cond);
+		pop_reg(BRKCC_T1);
+		pop_reg(BRKCC_T0);
+		store_word_size(BRKCC_T0, BRKCC_A0, 0, rt->size);
+	}
+	brkcc_i_mv(BRKCC_A0, BRKCC_T1);
+}
+
 static bool complex_double(struct brkcc_type *ty)
 {
 	return ty->base->kind == BRKCC_TY_DOUBLE;
@@ -2270,6 +2336,9 @@ static void gen_expr(struct brkcc_node *n)
 		return;
 	case BRKCC_ND_TRAP:
 		brkcc_emit32(0x00100073); /* ebreak */
+		return;
+	case BRKCC_ND_OVF:
+		gen_ovf(n);
 		return;
 	case BRKCC_ND_COMPLEX_CONST:
 		gen_complex_const(n);

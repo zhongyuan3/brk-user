@@ -273,6 +273,7 @@ enum {
 	BRKCC_ND_COMPLEX_MAKE,
 	BRKCC_ND_FFS,
 	BRKCC_ND_PARITY,
+	BRKCC_ND_OVF,
 	BRKCC_ND_TRAP,
 	BRKCC_ND_ABS,
 };
@@ -283,6 +284,7 @@ struct brkcc_case_entry;
 struct brkcc_node {
 	int kind;
 	struct brkcc_type *ty;
+	struct brkcc_type *aux_ty;
 	struct brkcc_node *lhs;
 	struct brkcc_node *rhs;
 	struct brkcc_node *cond;

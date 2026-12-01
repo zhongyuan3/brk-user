@@ -96,6 +96,8 @@ compiler with common GNU extensions and standard ELF support.
 37. GNU empty structs/unions, zero-length arrays, range designators,
     aggregate copies from constant compound literals, designators
     through anonymous members, and flexible-array initialization.
+38. GNU overflow-checking builtins (`__builtin_add_overflow` and the
+    subtract/multiply, `_p`, and explicitly typed variants).
 
 ## Remaining C99 work
 
@@ -107,7 +109,8 @@ compiler with common GNU extensions and standard ELF support.
 
 - Remaining `__attribute__` semantics (`cleanup`).
 - Extended inline asm and `__int128`.
-- Remaining builtins (overflow arithmetic and `alloca`).
+- `__builtin_alloca` (needs a separate allocation area because
+  expression codegen keeps temporaries at SP-relative offsets).
 
 ## Remaining ELF/linker work
 

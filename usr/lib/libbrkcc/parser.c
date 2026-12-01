@@ -4758,6 +4758,104 @@ static struct brkcc_node *parse_builtin_call(struct brkcc_node *n)
 			n->ret_tmp = new_temp_local(n->ty);
 		return n;
 	}
+	{
+		size_t nlen = strlen(name);
+		const char *stem;
+		const char *ops;
+		bool is_p = false;
+		int op;
+		struct brkcc_type *ety = NULL;
+
+		if (nlen > 20 && !strcmp(name + nlen - 11, "_overflow_p")) {
+			is_p = true;
+			nlen -= 11;
+		} else if (nlen > 18 && !strcmp(name + nlen - 9, "_overflow")) {
+			nlen -= 9;
+		} else {
+			nlen = 0;
+		}
+		if (nlen > 10) {
+			char stembuf[64];
+			size_t slen = nlen - 10;
+
+			if (slen >= sizeof(stembuf))
+				slen = sizeof(stembuf) - 1;
+			memcpy(stembuf, name + 10, slen);
+			stembuf[slen] = 0;
+			stem = stembuf;
+			if (!strncmp(stem, "add", 3) || !strncmp(stem, "sub", 3) ||
+			    !strncmp(stem, "mul", 3)) {
+				ops = stem;
+			} else if ((stem[0] == 's' || stem[0] == 'u') &&
+				   (!strncmp(stem + 1, "add", 3) ||
+				    !strncmp(stem + 1, "sub", 3) ||
+				    !strncmp(stem + 1, "mul", 3))) {
+				const char *lenpart = stem + 4;
+				bool uns = stem[0] == 'u';
+
+				ops = stem + 1;
+				if (!strcmp(lenpart, ""))
+					ety = uns ? brkcc_ty_uint : brkcc_ty_int;
+				else if (!strcmp(lenpart, "l"))
+					ety = uns ? brkcc_ty_ulong : brkcc_ty_long;
+				else if (!strcmp(lenpart, "ll"))
+					ety = uns ? brkcc_ty_ullong :
+						    brkcc_ty_llong;
+				else
+					ops = NULL;
+			} else {
+				ops = NULL;
+			}
+			if (ops) {
+				op = !strncmp(ops, "add", 3) ? 0 :
+				     !strncmp(ops, "sub", 3) ? 1 : 2;
+				{
+					struct brkcc_node *n;
+					struct brkcc_node *a = parse_assign();
+					struct brkcc_node *b;
+					struct brkcc_node *c;
+					struct brkcc_type *cty;
+
+					expect(",");
+					b = parse_assign();
+					expect(",");
+					c = parse_assign();
+					expect(")");
+					a = decay_node(a);
+					b = decay_node(b);
+					if (!ety) {
+						if (is_p) {
+							if (!brkcc_is_integer(c->ty))
+								brkcc_fatal("overflow builtin needs an integer type");
+							ety = brkcc_unqualify(c->ty);
+						} else {
+							if (c->ty->kind != BRKCC_TY_PTR ||
+							    !c->ty->base ||
+							    !brkcc_is_integer(c->ty->base))
+								brkcc_fatal("overflow builtin needs a pointer to an integer");
+							ety = brkcc_unqualify(c->ty->base);
+						}
+					}
+					if (!brkcc_is_integer(a->ty) ||
+					    !brkcc_is_integer(b->ty))
+						brkcc_fatal("overflow builtin operands must be integers");
+					if (ety->size != 1 && ety->size != 2 &&
+					    ety->size != 4 && ety->size != 8)
+						brkcc_fatal("unsupported overflow result type");
+					cty = ety->is_unsigned ? brkcc_ty_ulong :
+								 brkcc_ty_long;
+					n = brkcc_new_node(BRKCC_ND_OVF);
+					n->lhs = cast_node(a, cty);
+					n->rhs = cast_node(b, cty);
+					n->cond = is_p ? NULL : c;
+					n->aux_ty = ety;
+					n->val = op;
+					n->ty = brkcc_ty_int;
+					return n;
+				}
+			}
+		}
+	}
 	if (!strcmp(name, "__builtin_types_compatible_p")) {
 		struct brkcc_type *a;
 		struct brkcc_type *b;
