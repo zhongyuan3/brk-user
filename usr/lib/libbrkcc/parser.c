@@ -1511,6 +1511,51 @@ static struct brkcc_type *replace_placeholder(struct brkcc_type *t, struct brkcc
 	return t;
 }
 
+static bool addr_const(struct brkcc_node *n, long *v);
+
+static bool lvalue_const(struct brkcc_node *n, long *v)
+{
+	if (n->kind == BRKCC_ND_DEREF)
+		return addr_const(n->lhs, v);
+	if (n->kind == BRKCC_ND_MEMBER) {
+		long base;
+
+		if (!lvalue_const(n->lhs, &base))
+			return false;
+		*v = base + n->member_offset;
+		return true;
+	}
+	return false;
+}
+
+static bool addr_const(struct brkcc_node *n, long *v)
+{
+	long a;
+	long b;
+
+	switch (n->kind) {
+	case BRKCC_ND_NUM:
+		*v = n->val;
+		return true;
+	case BRKCC_ND_CAST:
+		return addr_const(n->lhs, v);
+	case BRKCC_ND_ADDR:
+		return lvalue_const(n->lhs, v);
+	case BRKCC_ND_ADD:
+		if (!addr_const(n->lhs, &a) || !addr_const(n->rhs, &b))
+			return false;
+		*v = a + b;
+		return true;
+	case BRKCC_ND_SUB:
+		if (!addr_const(n->lhs, &a) || !addr_const(n->rhs, &b))
+			return false;
+		*v = a - b;
+		return true;
+	default:
+		return false;
+	}
+}
+
 static bool const_expr_p(struct brkcc_node *n)
 {
 	if (!n)
@@ -1523,6 +1568,11 @@ static bool const_expr_p(struct brkcc_node *n)
 	case BRKCC_ND_NOT:
 	case BRKCC_ND_BITNOT:
 		return const_expr_p(n->lhs);
+	case BRKCC_ND_ADDR: {
+		long v;
+
+		return addr_const(n, &v);
+	}
 	case BRKCC_ND_ADD:
 	case BRKCC_ND_SUB:
 	case BRKCC_ND_MUL:
@@ -1972,7 +2022,9 @@ static struct brkcc_type *parse_struct_spec(int kind)
 							d.ty->array_len < 0;
 
 					if (flexible && kind == BRKCC_TY_UNION)
-						brkcc_fatal("flexible array member in a union");
+						brkcc_fatal("%d:%d: flexible array member in a union",
+							    cur_token()->line,
+							    cur_token()->col);
 					if (!flexible &&
 					    ((brkcc_is_aggregate(d.ty) &&
 					      !d.ty->is_complete) ||
@@ -2598,6 +2650,15 @@ static long eval_const(struct brkcc_node *n)
 	case BRKCC_ND_COND:
 		return eval_const(n->cond) ? eval_const(n->then) :
 					     eval_const(n->els);
+	case BRKCC_ND_ADDR:
+	case BRKCC_ND_DEREF:
+	case BRKCC_ND_MEMBER: {
+		long v;
+
+		if (!addr_const(n, &v) && !lvalue_const(n, &v))
+			brkcc_fatal("not a constant expression");
+		return v;
+	}
 	default:
 		brkcc_fatal("not a constant expression");
 		return 0;

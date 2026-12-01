@@ -1829,7 +1829,25 @@ static long pp_primary(struct pp_parser *p, bool eval)
 				v = 201112L;
 			else if (!strcmp(name, "__COUNTER__"))
 				v = (long)pp_counter++;
-			else if (m && eval)
+			else if (m && eval && m->is_func) {
+				int j = p->pos;
+
+				while (p->src[j] &&
+				       is_space_ch((unsigned char)p->src[j]))
+					j++;
+				if (p->src[j] == '(') {
+					struct brkcc_buf eb;
+
+					brkcc_buf_init(&eb);
+					expand_func_macro(&eb, m, p->src, &j,
+							  NULL, p->depth + 1);
+					brkcc_buf_byte(&eb, 0);
+					p->pos = j;
+					v = pp_eval_text((char *)eb.data,
+							 p->depth + 1);
+					free(eb.data);
+				}
+			} else if (m && eval)
 				v = pp_eval_text(m->body, p->depth + 1);
 			free(name);
 			pp_next(p);

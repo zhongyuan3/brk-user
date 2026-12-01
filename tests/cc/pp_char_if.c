@@ -1,7 +1,7 @@
 /*
  * Character constants in #if: hex/octal escapes, narrow unsigned char,
  * and wide character prefixes.
- * Expected output: 10111
+ * Expected output: 101111
  */
 int putchar(int c);
 
@@ -35,6 +35,15 @@ int putchar(int c);
 #define NL 0
 #endif
 
+#define PPBITS(b) ((0x7fffffffUL >> (b)) >= 1)
+#define PPLEN (4 + 4 + 1)
+
+#if PPBITS(PPLEN)
+#define MACROOK 1
+#else
+#define MACROOK 0
+#endif
+
 int main(void)
 {
 	putchar('0' + NARROW);
@@ -42,6 +51,7 @@ int main(void)
 	putchar('0' + HEXOK);
 	putchar('0' + OCTOK);
 	putchar('0' + NL);
+	putchar('0' + MACROOK);
 	putchar('\n');
 	return 0;
 }

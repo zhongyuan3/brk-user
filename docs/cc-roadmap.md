@@ -113,12 +113,17 @@ compiler with common GNU extensions and standard ELF support.
     aggregate-to-`void` casts.  All five tools (driver, preprocessor,
     compiler, assembler and linker) now compile with brk-cc and the
     self-built toolchain runs on target.
+43. Function-like macros in `#if` with nested macro arguments, and
+    `offsetof`-style address constants in array sizes.  Lua 5.5.1
+    builds as a dynamic musl program and runs a script exercising
+    tables, closures and formatted output.
 
 ## Remaining C99 work
 
 - `_Imaginary` (an optional C99 feature; rejected explicitly).
 - Remaining initializer edge cases and constraint diagnostics.
 - Remaining integer conversion rules.
+- Signedness and unsigned arithmetic in `#if` expressions.
 
 ## Remaining GNU work
 
@@ -144,5 +149,5 @@ compiler with common GNU extensions and standard ELF support.
 - Existing `tests/cc` fixtures, including the new C99 cases.
 - `readelf`, `objdump`, `nm`, `ar` and `ld -r` format checks, plus
   optional linking of GNU RISC-V TLS objects.
-- On-target `brk-cc` compile/run, the self-built toolchain, and
-  eventually a full on-target rebuild of the compiler.
+- On-target `brk-cc` compile/run, the self-built toolchain, Lua 5.5.1,
+  and eventually a full on-target rebuild of the compiler.
