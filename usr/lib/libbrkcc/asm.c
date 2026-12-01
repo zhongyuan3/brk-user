@@ -372,10 +372,10 @@ static void print_insn(FILE *fp, unsigned int ins)
 		return;
 	case 0x63: {
 		static const char *const br[8] = {
-			"beq", "bne", "blt", "bge", "bltu", "bgeu", "?6", "?7",
+			"beq", "bne", "?2", "?3", "blt", "bge", "bltu", "bgeu",
 		};
 
-		if (f3 < 6) {
+		if (f3 == 0 || f3 == 1 || f3 >= 4) {
 			fprintf(fp, "\t%s %s, %s, ", br[f3], r_name(rs1),
 				r_name(rs2));
 			print_pcrel(fp, imm_b(ins));
