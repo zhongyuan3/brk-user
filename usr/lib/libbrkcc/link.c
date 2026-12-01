@@ -1160,7 +1160,8 @@ static int dynamic_symbol_add(const char *name, struct brkcc_sym *def,
 	for (i = 1; i < ndynamic_symbols; i++) {
 		if (strcmp(dynamic_symbols[i].name, name))
 			continue;
-		if (def && !dynamic_symbols[i].def) {
+		if (def && (!dynamic_symbols[i].def ||
+			    (dynamic_symbols[i].weak && !def->is_weak))) {
 			dynamic_symbols[i].def = def;
 			dynamic_symbols[i].weak = def->is_weak;
 		}
