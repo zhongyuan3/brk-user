@@ -95,6 +95,8 @@ Supported:
 - `#if` supports integer constants, `defined(NAME)`, `!`, arithmetic/comparison/bitwise operations/`&&`/`||`
 - `#error`, `#warning`
 - `#` stringification, `##` token pasting
+- `#include_next`, `_Pragma`-free GNU `__COUNTER__`
+- `__has_attribute` and `__has_builtin` in `#if`
 - Macro-named `#include`, macro invocations spanning physical lines
 - `#pragma once`, `#line`
 - Built-in `__FILE__`, `__LINE__`, `__STDC__`, `__STDC_VERSION__`, `__DATE__`, `__TIME__`

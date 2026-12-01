@@ -57,6 +57,7 @@ static int pp_include_depth;
 
 static const char *pp_std_version = "201112L";
 static bool pp_strict_ansi;
+static unsigned long pp_counter;
 
 static struct macro *find_macro(const char *name)
 {
@@ -403,6 +404,7 @@ void brkcc_apply_cli_macros(void)
 	struct cli_macro *m;
 
 	macros = NULL;
+	pp_counter = 0;
 	define_predefs();
 	define_macro("__STDC_HOSTED__", "1");
 	define_macro("__STDC_VERSION__", pp_std_version);
@@ -621,7 +623,8 @@ static bool predefined_name(const char *name)
 	return !strcmp(name, "__FILE__") || !strcmp(name, "__LINE__") ||
 	       !strcmp(name, "__STDC__") ||
 	       !strcmp(name, "__STDC_VERSION__") ||
-	       !strcmp(name, "__DATE__") || !strcmp(name, "__TIME__");
+	       !strcmp(name, "__DATE__") || !strcmp(name, "__TIME__") ||
+	       !strcmp(name, "__COUNTER__");
 }
 
 static char *trim_right(char *s)
@@ -741,6 +744,17 @@ static void expand_into(struct brkcc_buf *out, const char *text, struct hide *hi
 			}
 			if (!strcmp(name, "__STDC__")) {
 				brkcc_buf_byte(out, '1');
+				free(name);
+				continue;
+			}
+			if (!strcmp(name, "__COUNTER__")) {
+				char tmp[32];
+				int n = snprintf(tmp, sizeof(tmp), "%lu",
+						 pp_counter++);
+
+				brkcc_buf_grow(out, n);
+				memcpy(out->data + out->len, tmp, (size_t)n);
+				out->len += n;
 				free(name);
 				continue;
 			}
@@ -1439,15 +1453,44 @@ static long pp_primary(struct pp_parser *p, bool eval)
 		}
 		{
 			char *name = brkcc_xstrndup(p->tok.s, (size_t)p->tok.len);
-			struct macro *m = find_macro(name);
+			struct macro *m;
 			long v = 0;
 
+			if (!strcmp(name, "__has_attribute") ||
+			    !strcmp(name, "__has_builtin")) {
+				bool attribute = !strcmp(name, "__has_attribute");
+				char *arg;
+
+				pp_next(p);
+				pp_expect(p, "(");
+				if (p->tok.kind != PP_IDENT)
+					brkcc_fatal("expected identifier in __has_*");
+				arg = brkcc_xstrndup(p->tok.s, (size_t)p->tok.len);
+				v = !strcmp(arg, "packed") ||
+				    !strcmp(arg, "aligned") ||
+				    !strcmp(arg, "weak") ||
+				    !strcmp(arg, "section") ||
+				    (!attribute &&
+				     (!strcmp(arg, "__builtin_offsetof") ||
+				      !strcmp(arg, "__builtin_constant_p") ||
+				      !strcmp(arg, "__builtin_expect") ||
+				      !strcmp(arg, "__builtin_unreachable") ||
+				      !strcmp(arg, "__builtin_va_arg")));
+				free(arg);
+				pp_next(p);
+				pp_expect(p, ")");
+				free(name);
+				return eval ? v : 0;
+			}
+			m = find_macro(name);
 			if (!strcmp(name, "__LINE__"))
 				v = pp_cur_line;
 			else if (!strcmp(name, "__STDC__"))
 				v = 1;
 			else if (!strcmp(name, "__STDC_VERSION__"))
 				v = 201112L;
+			else if (!strcmp(name, "__COUNTER__"))
+				v = (long)pp_counter++;
 			else if (m && eval)
 				v = pp_eval_text(m->body, p->depth + 1);
 			free(name);
@@ -1713,33 +1756,44 @@ static void push_cond(bool parent_active, bool active)
 }
 
 static int load_include(const char *name, bool quoted, const char *cur_dir,
-			char **text, int *len, char **resolved)
+			const char *after_dir, char **text, int *len,
+			char **resolved)
 {
+	bool skip = after_dir && *after_dir;
+	char *skip_dir = skip ? path_dirname(after_dir) : NULL;
 	if (name[0] == '/') {
 		if (brkcc_try_read_file(name, text, len) == 0) {
 			*resolved = brkcc_xstrdup(name);
+			free(skip_dir);
 			return 0;
 		}
 		return -1;
 	}
-	if (quoted) {
+	if (quoted && !skip) {
 		char *p = join_path(cur_dir, name);
 
 		if (brkcc_try_read_file(p, text, len) == 0) {
 			*resolved = p;
+			free(skip_dir);
 			return 0;
 		}
 		free(p);
 	}
 	for (struct inc_path *ip = inc_paths; ip; ip = ip->next) {
-		char *p = join_path(ip->path, name);
+		char *p;
+
+		if (skip_dir && !strcmp(ip->path, skip_dir))
+			continue;
+		p = join_path(ip->path, name);
 
 		if (brkcc_try_read_file(p, text, len) == 0) {
 			*resolved = p;
+			free(skip_dir);
 			return 0;
 		}
 		free(p);
 	}
+	free(skip_dir);
 	return -1;
 }
 
@@ -1808,7 +1862,7 @@ static void pp_line_directive(const char *path, int line_no, char *arg)
 }
 
 static void pp_include(const char *path, int line_no, char *arg,
-		       struct brkcc_buf *out)
+		       struct brkcc_buf *out, bool next)
 {
 	char *p = arg;
 	bool quoted;
@@ -1845,7 +1899,8 @@ static void pp_include(const char *path, int line_no, char *arg,
 		brkcc_fatal("%s:%d: malformed #include", path, line_no);
 	*p = '\0';
 	cur_dir = path_dirname(path);
-	err = load_include(name, quoted, cur_dir, &text, &tlen, &resolved);
+	err = load_include(name, quoted, cur_dir,
+			   next ? path : NULL, &text, &tlen, &resolved);
 	free(cur_dir);
 	if (err < 0)
 		brkcc_fatal("%s:%d: cannot find include '%s'", path, line_no, name);
@@ -1930,7 +1985,11 @@ static void pp_process(const char *path, const char *src, int len,
 
 			if (name_len == 7 && !strncmp(name, "include", 7)) {
 				if (pp_active())
-					pp_include(path, line_no, arg, out);
+					pp_include(path, line_no, arg, out, false);
+			} else if (name_len == 12 &&
+				   !strncmp(name, "include_next", 12)) {
+				if (pp_active())
+					pp_include(path, line_no, arg, out, true);
 			} else if (name_len == 6 &&
 				   !strncmp(name, "define", 6)) {
 				if (pp_active()) {

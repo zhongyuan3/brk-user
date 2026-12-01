@@ -124,6 +124,8 @@ cc -std=gnu99 -ffreestanding /home/tests/cc/gnu_attr.c -o /tmp/gnu_attr
 /tmp/gnu_attr
 cc -std=gnu99 -ffreestanding /home/tests/cc/gnu_weak_a.c /home/tests/cc/gnu_weak_b.c -o /tmp/gnu_weak
 /tmp/gnu_weak
+cc -std=gnu99 -ffreestanding /home/tests/cc/pp_gnu.c -o /tmp/pp_gnu
+/tmp/pp_gnu
 
 # Front-end feature fixtures
 cc -ffreestanding /home/tests/cc/front_float.c -o /tmp/front_float
