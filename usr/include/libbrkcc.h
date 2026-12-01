@@ -279,6 +279,7 @@ struct brkcc_node {
 struct brkcc_case_entry {
 	struct brkcc_node *node;
 	long val;
+	long val_hi;
 	bool is_default;
 	struct brkcc_case_entry *next;
 };

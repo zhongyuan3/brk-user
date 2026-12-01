@@ -2187,12 +2187,22 @@ static void gen_stmt(struct brkcc_node *n)
 		gen_expr(n->cond);
 		brkcc_i_mv(BRKCC_A1, BRKCC_A0);
 		for (e = n->cases; e; e = e->next) {
+			int lt = brkcc_decay(n->cond->ty)->is_unsigned ? 6 : 4;
+
 			if (e->is_default) {
 				def = e;
 				continue;
 			}
 			brkcc_i_li(BRKCC_T0, e->val);
-			brkcc_i_bf(1, BRKCC_A1, BRKCC_T0, 8); /* bne a1, t0, +8 */
+			if (e->val_hi != e->val) {
+				brkcc_i_li(BRKCC_T1, e->val_hi);
+				/* if (v < lo || hi < v) skip the jump */
+				brkcc_i_bf(lt, BRKCC_A1, BRKCC_T0, 12);
+				brkcc_i_bf(lt, BRKCC_T1, BRKCC_A1, 8);
+			} else {
+				brkcc_i_bf(1, BRKCC_A1, BRKCC_T0,
+					   8); /* bne a1, t0, +8 */
+			}
 			brkcc_add_fixup(e->node->case_label);
 		}
 		if (def)

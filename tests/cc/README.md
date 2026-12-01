@@ -138,6 +138,8 @@ cc -std=gnu99 -ffreestanding /home/tests/cc/gnu_ctor.c -o /tmp/gnu_ctor
 /tmp/gnu_ctor
 cc -std=gnu99 -ffreestanding /home/tests/cc/gnu_alias.c -o /tmp/gnu_alias
 /tmp/gnu_alias
+cc -std=gnu99 -ffreestanding /home/tests/cc/gnu_case_range.c -o /tmp/gnu_case_range
+/tmp/gnu_case_range
 cc -fpic -std=gnu99 -ffreestanding /home/tests/cc/gnu_pic.c -o /tmp/gnu_pic
 /tmp/gnu_pic
 cc -fpic -pie -std=gnu99 -ffreestanding /home/tests/cc/gnu_pic.c -o /tmp/gnu_pie

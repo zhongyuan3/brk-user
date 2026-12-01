@@ -3183,14 +3183,22 @@ static struct brkcc_node *parse_stmt(void)
 		struct brkcc_node *n;
 		struct brkcc_case_entry *e;
 		long val;
+		long val_hi;
 
 		if (!switches)
 			brkcc_fatal("case outside switch");
 		val = eval_const(parse_expr());
+		val_hi = val;
+		if (consume("..."))
+			val_hi = eval_const(parse_expr());
+		if (val_hi < val)
+			brkcc_fatal("empty case range");
 		expect(":");
 		for (e = switches->cases; e; e = e->next) {
-			if (!e->is_default && e->val == val)
-				brkcc_fatal("duplicate case value");
+			if (e->is_default)
+				continue;
+			if (val <= e->val_hi && e->val <= val_hi)
+				brkcc_fatal("duplicate or overlapping case value");
 		}
 		n = brkcc_new_node(BRKCC_ND_CASE);
 		n->val = val;
@@ -3198,6 +3206,7 @@ static struct brkcc_node *parse_stmt(void)
 		e = brkcc_xcalloc(1, sizeof(*e));
 		e->node = n;
 		e->val = val;
+		e->val_hi = val_hi;
 		e->next = switches->cases;
 		switches->cases = e;
 		n->body = parse_stmt();

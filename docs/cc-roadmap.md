@@ -51,6 +51,7 @@ compiler with common GNU extensions and standard ELF support.
 16. ELF symbol visibility (`default`/`protected`/`hidden`/`internal`),
     GNU aliases, default-visible preemption through PLT/GOT, and
     `-Bsymbolic`.
+17. GNU case ranges with signed and unsigned switch conditions.
 
 ## Remaining C99 work
 
@@ -65,7 +66,7 @@ compiler with common GNU extensions and standard ELF support.
 ## Remaining GNU work
 
 - Remaining `__attribute__` semantics (`cleanup`).
-- Statement expressions, local labels, case ranges and computed goto.
+- Statement expressions, local labels and computed goto.
 - Extended inline asm, `__int128`, `__auto_type`.
 - Remaining builtins (`bswap`, `clz`, `ctz`, `popcount`, overflow,
   `types_compatible_p`, `choose_expr`, `object_size`, `alloca`).
