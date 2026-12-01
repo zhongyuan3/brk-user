@@ -431,7 +431,7 @@ static bool is_typename_at(int pos)
 		"extern", "register", "inline", "struct", "union",   "enum",
 		"typedef", "__builtin_va_list", "typeof", "__typeof__", "__typeof",
 		"__inline__", "__restrict__", "__const__", "__volatile__",
-		"_Noreturn", "_Complex", "__complex__",
+		"_Noreturn", "_Complex", "__complex__", "__auto_type",
 	};
 
 	if (pos < 0 || pos >= brkcc_ntokens || brkcc_tokens[pos].kind != BRKCC_TK_IDENT)
@@ -1151,6 +1151,8 @@ static bool declspec_extern;
 static bool declspec_typedef;
 static bool declspec_inline;
 static bool declspec_thread;
+static bool declspec_auto;
+static struct brkcc_type *auto_placeholder;
 static struct brkcc_type *current_fn_ret;
 
 static struct brkcc_type *parse_declspec_inner(void)
@@ -1178,6 +1180,7 @@ static struct brkcc_type *parse_declspec_inner(void)
 	declspec_typedef = false;
 	declspec_inline = false;
 	declspec_thread = false;
+	declspec_auto = false;
 	for (;;) {
 		if (is("typeof") || is("__typeof__") || is("__typeof")) {
 			struct brkcc_type *ty;
@@ -1229,6 +1232,12 @@ static struct brkcc_type *parse_declspec_inner(void)
 			seen = true;
 		} else if (consume("_Complex") || consume("__complex__")) {
 			complex_seen = true;
+			seen = true;
+		} else if (consume("__auto_type")) {
+			if (base != BS_NONE || uns || has_sign || complex_seen)
+				brkcc_fatal("%d:%d: __auto_type cannot be combined with other type specifiers",
+				      line, col);
+			declspec_auto = true;
 			seen = true;
 		} else if (consume("unsigned")) {
 			uns = true;
@@ -1287,6 +1296,14 @@ static struct brkcc_type *parse_declspec_inner(void)
 	if (!seen)
 		brkcc_fatal("%d:%d: expected a type specifier", line, col);
 
+	if (declspec_auto) {
+		if (complex_seen || base != BS_NONE || uns || has_sign)
+			brkcc_fatal("%d:%d: invalid use of __auto_type", line, col);
+		if (!auto_placeholder)
+			auto_placeholder = brkcc_new_type(BRKCC_TY_INT, 4, 4,
+							 false);
+		return auto_placeholder;
+	}
 	if (complex_seen) {
 		if (has_sign)
 			brkcc_fatal("%d:%d: complex type cannot be signed or unsigned",
@@ -2542,6 +2559,17 @@ static void parse_global_var(struct declarator d, bool is_static,
 		tok_pos++;
 		init = parse_initializer(d.ty);
 	}
+	if (declspec_auto) {
+		if (!init || init->kind != INIT_EXPR || !init->expr)
+			brkcc_fatal("__auto_type requires an initializer");
+		if (d.ty != auto_placeholder)
+			brkcc_fatal("__auto_type requires a plain identifier declarator");
+		if (is_extern)
+			brkcc_fatal("__auto_type cannot be extern");
+		d.ty = brkcc_decay(init->expr->ty);
+		if (d.ty->kind == BRKCC_TY_VOID)
+			brkcc_fatal("__auto_type cannot infer void");
+	}
 	if (d.ty->kind == BRKCC_TY_ARRAY && d.ty->array_len < 0) {
 		int len;
 
@@ -3426,6 +3454,7 @@ static struct brkcc_node *parse_local_decl(void)
 {
 	struct cc_attr lead = parse_attributes();
 	struct brkcc_type *base = parse_declspec();
+	bool is_auto = declspec_auto;
 	bool is_typedef = declspec_typedef;
 	bool is_static = declspec_static;
 	bool is_extern = declspec_extern;
@@ -3504,6 +3533,17 @@ static struct brkcc_node *parse_local_decl(void)
 				brkcc_fatal("'extern' local '%s' cannot have an initialiser",
 				      d.name);
 			in = parse_initializer(d.ty);
+		}
+		if (is_auto) {
+			if (!in || in->kind != INIT_EXPR || !in->expr)
+				brkcc_fatal("__auto_type requires an initializer");
+			if (d.ty != auto_placeholder)
+				brkcc_fatal("__auto_type requires a plain identifier declarator");
+			if (is_extern)
+				brkcc_fatal("__auto_type cannot be extern");
+			d.ty = brkcc_decay(in->expr->ty);
+			if (d.ty->kind == BRKCC_TY_VOID)
+				brkcc_fatal("__auto_type cannot infer void");
 		}
 		if (!is_extern)
 			infer_local_array_size(d.ty, in, d.name);
@@ -3589,8 +3629,11 @@ static struct brkcc_node *parse_local_decl(void)
 				}
 			}
 		}
-		if (consume(","))
+		if (consume(",")) {
+			if (is_auto)
+				brkcc_fatal("__auto_type may only be used with a single declarator");
 			continue;
+		}
 		expect(";");
 		break;
 	}

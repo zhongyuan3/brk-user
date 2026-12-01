@@ -68,28 +68,28 @@ compiler with common GNU extensions and standard ELF support.
     the variadic integer convention.
 24. GCC/RISC-V psABI bit-field layout: mixed base types, zero-width
     fields, packed structs and packed fields crossing allocation units.
+25. GNU `__auto_type`, `__has_include`/`__has_include_next` and
+    `_Pragma` (accepted and ignored; packing pragmas do not change
+    layout).
 
 ## Remaining C99 work
 
-- Wide/prefixed character and string literals, universal character names.
+- Universal character names (`\u`/`\U`) in identifiers and literals.
 - `_Imaginary` (an optional C99 feature; rejected explicitly).
-- File-scope compound literals and remaining initializer edge cases.
-- Complete C99 integer literal typing and integer conversion rules.
-- C99 `inline` linkage semantics and remaining constraint diagnostics.
+- Remaining initializer edge cases and constraint diagnostics.
+- Remaining integer conversion rules.
 
 ## Remaining GNU work
 
 - Remaining `__attribute__` semantics (`cleanup`).
-- Extended inline asm, `__int128`, `__auto_type`.
+- Extended inline asm and `__int128`.
 - Remaining builtins (overflow arithmetic and `alloca`).
-- `#include_next`, `_Pragma`, `__has_include`, `__COUNTER__`.
 
 ## Remaining ELF/linker work
 
 - COMDAT groups and `.comment` handling.
-- Symbol visibility, aliases, weak/common merging and absolute symbols.
+- Weak/common merging and absolute symbols.
 - Remaining PIC/TLS relocations: TLSDESC, `SET*` and `PLT32`.
-- Section-aware executable layout and read-only segments.
 - Symbol versioning.
 - TLSDESC for dynamic `dlopen` modules.
 

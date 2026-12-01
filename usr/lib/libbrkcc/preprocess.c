@@ -1423,6 +1423,25 @@ static void pp_expect(struct pp_parser *p, const char *op)
 }
 
 static long pp_eval_text(const char *text, int depth);
+static int load_include(const char *name, bool quoted, const char *cur_dir,
+			const char *after_dir, char **text, int *len,
+			char **resolved);
+
+static bool include_exists(const char *name, bool quoted, bool next)
+{
+	char *cur_dir = path_dirname(pp_cur_path);
+	char *text = NULL;
+	char *resolved = NULL;
+	int len = 0;
+	int err;
+
+	err = load_include(name, quoted, cur_dir,
+			   next ? pp_cur_path : NULL, &text, &len, &resolved);
+	free(text);
+	free(resolved);
+	free(cur_dir);
+	return err == 0;
+}
 
 static long pp_primary(struct pp_parser *p, bool eval)
 {
@@ -1456,6 +1475,52 @@ static long pp_primary(struct pp_parser *p, bool eval)
 			struct macro *m;
 			long v = 0;
 
+			if (!strcmp(name, "__has_include") ||
+			    !strcmp(name, "__has_include_next")) {
+				bool next = !strcmp(name, "__has_include_next");
+				const char *src = p->src;
+				int i = p->pos;
+				int start;
+				char close;
+				char *hdr;
+				bool quoted;
+
+				while (src[i] && is_space_ch((unsigned char)src[i]))
+					i++;
+				if (src[i] != '(')
+					brkcc_fatal("expected '(' after __has_include");
+				i++;
+				while (src[i] && is_space_ch((unsigned char)src[i]))
+					i++;
+				if (src[i] == '<') {
+					quoted = false;
+					close = '>';
+				} else if (src[i] == '"') {
+					quoted = true;
+					close = '"';
+				} else {
+					brkcc_fatal("expected header name in __has_include");
+				}
+				i++;
+				start = i;
+				while (src[i] && src[i] != close)
+					i++;
+				if (!src[i])
+					brkcc_fatal("unterminated header name in __has_include");
+				hdr = brkcc_xstrndup(src + start,
+						     (size_t)(i - start));
+				i++;
+				while (src[i] && is_space_ch((unsigned char)src[i]))
+					i++;
+				if (src[i] != ')')
+					brkcc_fatal("expected ')' after __has_include");
+				p->pos = i + 1;
+				pp_next(p);
+				v = eval && include_exists(hdr, quoted, next);
+				free(hdr);
+				free(name);
+				return v ? 1 : 0;
+			}
 			if (!strcmp(name, "__has_attribute") ||
 			    !strcmp(name, "__has_builtin")) {
 				bool attribute = !strcmp(name, "__has_attribute");

@@ -167,6 +167,8 @@ Expressions:
   `__builtin_ctz`, `__builtin_popcount` and their `l`/`ll` variants
 - GNU `__builtin_types_compatible_p`, `__builtin_choose_expr`,
   `__builtin_object_size` and `__builtin_dynamic_object_size`
+- GNU `__auto_type`, `__has_include`/`__has_include_next` and `_Pragma`
+  (pragmas are accepted; packing pragmas do not alter layout)
 - Address-of `&`, dereference `*`, array subscripting
 - Member access `.` and `->` (including bit-fields and aggregate rvalues)
 - Direct calls and indirect calls through function pointers (any argument count)

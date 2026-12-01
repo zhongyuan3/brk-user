@@ -159,6 +159,12 @@ cc -std=gnu99 -ffreestanding /home/tests/cc/c99_va_aggregate.c -o /tmp/c99_va_ag
 /tmp/c99_va_aggregate
 cc -std=gnu99 -ffreestanding /home/tests/cc/c99_bitfield_layout.c -o /tmp/c99_bitfield_layout
 /tmp/c99_bitfield_layout
+cc -std=gnu99 -ffreestanding /home/tests/cc/gnu_auto.c -o /tmp/gnu_auto
+/tmp/gnu_auto
+cc -std=gnu99 -ffreestanding /home/tests/cc/gnu_has_include.c -o /tmp/gnu_has_include
+/tmp/gnu_has_include
+cc -std=gnu99 -ffreestanding /home/tests/cc/gnu_pragma.c -o /tmp/gnu_pragma
+/tmp/gnu_pragma
 cc -fpic -std=gnu99 -ffreestanding /home/tests/cc/gnu_pic.c -o /tmp/gnu_pic
 /tmp/gnu_pic
 cc -fpic -pie -std=gnu99 -ffreestanding /home/tests/cc/gnu_pic.c -o /tmp/gnu_pie

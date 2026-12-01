@@ -580,6 +580,51 @@ void brkcc_lex_all(const char *src, int len)
 		if (c == '#')
 			brkcc_fatal("%d:%d: preprocessor directives are not supported",
 			      lex_line, lex_col);
+		if (c == '_' && lex_len - lex_pos >= 7 &&
+		    !strncmp(lex_src + lex_pos, "_Pragma", 7) &&
+		    !brkcc_is_ident_char(lex_src[lex_pos + 7])) {
+			int j = lex_pos + 7;
+
+			while (j < lex_len &&
+			       (lex_src[j] == ' ' || lex_src[j] == '\t' ||
+				lex_src[j] == '\n' || lex_src[j] == '\r'))
+				j++;
+			if (j < lex_len && lex_src[j] == '(') {
+				int depth = 0;
+
+				while (lex_pos <= j)
+					advancec();
+				depth = 1;
+				while (depth > 0) {
+					int q = advancec();
+
+					if (q < 0)
+						brkcc_fatal("%d:%d: unterminated _Pragma",
+						      lex_line, lex_col);
+					if (q == '"' || q == '\'') {
+						int quote = q;
+
+						for (;;) {
+							q = advancec();
+							if (q < 0)
+								brkcc_fatal("%d:%d: unterminated string in _Pragma",
+								      lex_line, lex_col);
+							if (q == '\\') {
+								advancec();
+								continue;
+							}
+							if (q == quote)
+								break;
+						}
+					} else if (q == '(') {
+						depth++;
+					} else if (q == ')') {
+						depth--;
+					}
+				}
+				continue;
+			}
+		}
 		if (c == 'L' && (peekc2() == '"' || peekc2() == '\'')) {
 			advancec();
 			if (peekc() == '"')
