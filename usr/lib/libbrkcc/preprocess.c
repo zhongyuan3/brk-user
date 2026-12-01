@@ -140,6 +140,73 @@ static void undef_macro(const char *name)
 	}
 }
 
+struct saved_macro {
+	char *name;
+	char *body;
+	char **params;
+	int nparams;
+	bool is_func;
+	bool variadic;
+	bool existed;
+	struct saved_macro *next;
+};
+
+static struct saved_macro *saved_macros;
+
+static void push_macro_save(const char *name)
+{
+	struct saved_macro *s = brkcc_xcalloc(1, sizeof(*s));
+	struct macro *m = find_macro(name);
+	int i;
+
+	s->name = brkcc_xstrdup(name);
+	s->existed = m != NULL;
+	if (m) {
+		s->is_func = m->is_func;
+		s->variadic = m->variadic;
+		s->body = brkcc_xstrdup(m->body);
+		s->nparams = m->nparams;
+		if (m->nparams > 0) {
+			s->params = brkcc_xcalloc((size_t)m->nparams,
+						  sizeof(*s->params));
+			for (i = 0; i < m->nparams; i++)
+				s->params[i] = brkcc_xstrdup(m->params[i]);
+		}
+	}
+	s->next = saved_macros;
+	saved_macros = s;
+}
+
+static void pop_macro_restore(const char *name)
+{
+	struct saved_macro **pp;
+	struct saved_macro *s;
+
+	for (pp = &saved_macros; *pp; pp = &(*pp)->next) {
+		if (!strcmp((*pp)->name, name))
+			break;
+	}
+	s = *pp;
+	if (!s)
+		return;
+	*pp = s->next;
+	if (s->existed) {
+		if (s->is_func)
+			define_func_macro(s->name, s->params, s->nparams,
+					  s->variadic, s->body);
+		else
+			define_macro(s->name, s->body);
+	} else {
+		undef_macro(s->name);
+	}
+	free(s->name);
+	free(s->body);
+	for (int i = 0; i < s->nparams; i++)
+		free(s->params[i]);
+	free(s->params);
+	free(s);
+}
+
 void brkcc_pp_set_std(const char *std)
 {
 	if (!std)
@@ -2398,6 +2465,36 @@ static void pp_process(const char *path, const char *src, int len,
 
 					once_mark(canon);
 					free(canon);
+				} else if (pp_active() &&
+					   (!strncmp(arg, "push_macro", 10) ||
+					    !strncmp(arg, "pop_macro", 9))) {
+					bool push = !strncmp(arg, "push_macro", 10);
+					const char *p = arg + (push ? 10 : 9);
+					const char *end;
+					char *name;
+
+					while (*p == ' ' || *p == '\t')
+						p++;
+					if (*p != '(')
+						continue;
+					p++;
+					while (*p == ' ' || *p == '\t')
+						p++;
+					if (*p != '"')
+						continue;
+					p++;
+					end = p;
+					while (*end && *end != '"')
+						end++;
+					if (*end != '"')
+						continue;
+					name = brkcc_xstrndup(p,
+							      (size_t)(end - p));
+					if (push)
+						push_macro_save(name);
+					else
+						pop_macro_restore(name);
+					free(name);
 				}
 			} else if (name_len == 4 && !strncmp(name, "line", 4)) {
 				if (pp_active())

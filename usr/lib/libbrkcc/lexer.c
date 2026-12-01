@@ -149,6 +149,35 @@ static int read_escape(bool *ucn)
 	}
 }
 
+static int decode_utf8(int c)
+{
+	int extra;
+	int cp;
+	int i;
+
+	if (c >= 0xc0 && c <= 0xdf) {
+		extra = 1;
+		cp = c & 0x1f;
+	} else if (c >= 0xe0 && c <= 0xef) {
+		extra = 2;
+		cp = c & 0x0f;
+	} else if (c >= 0xf0 && c <= 0xf7) {
+		extra = 3;
+		cp = c & 0x07;
+	} else {
+		return c;
+	}
+	for (i = 0; i < extra; i++) {
+		int d = peekc();
+
+		if (d < 0 || (d & 0xc0) != 0x80)
+			return c;
+		advancec();
+		cp = (cp << 6) | (d & 0x3f);
+	}
+	return cp;
+}
+
 static void string_ucn(struct brkcc_buf *b, int width, unsigned int cp)
 {
 	int i;
@@ -211,6 +240,12 @@ static void lex_string(int width)
 				continue;
 			}
 		}
+		if (width > 1 && c >= 0xc0) {
+			int cp = decode_utf8(c);
+
+			string_ucn(&b, width, (unsigned int)cp);
+			continue;
+		}
 		for (i = 0; i < width; i++)
 			brkcc_buf_byte(&b, (c >> (i * 8)) & 0xff);
 	}
@@ -239,6 +274,8 @@ static void lex_char(int width)
 		c = read_escape(&ucn);
 	} else {
 		c = advancec();
+		if (width > 1 && c >= 0xc0)
+			c = decode_utf8(c);
 	}
 	if (ucn && width == 1 && c > 0xff)
 		c &= 0xff;
