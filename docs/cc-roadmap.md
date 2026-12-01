@@ -98,6 +98,9 @@ compiler with common GNU extensions and standard ELF support.
     through anonymous members, and flexible-array initialization.
 38. GNU overflow-checking builtins (`__builtin_add_overflow` and the
     subtract/multiply, `_p`, and explicitly typed variants).
+39. `__attribute__((cleanup))` at block, return, break, continue and
+    `for`-scope exits.  Jumping out of a scope with `goto` does not yet
+    run the cleanup.
 
 ## Remaining C99 work
 
@@ -107,7 +110,6 @@ compiler with common GNU extensions and standard ELF support.
 
 ## Remaining GNU work
 
-- Remaining `__attribute__` semantics (`cleanup`).
 - Extended inline asm and `__int128`.
 - `__builtin_alloca` (needs a separate allocation area because
   expression codegen keeps temporaries at SP-relative offsets).

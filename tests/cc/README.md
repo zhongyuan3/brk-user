@@ -199,6 +199,8 @@ cc -std=gnu99 -ffreestanding /home/tests/cc/gnu_init_ext.c -o /tmp/gnu_init_ext
 /tmp/gnu_init_ext
 cc -std=gnu99 -ffreestanding /home/tests/cc/gnu_builtin_overflow.c -o /tmp/gnu_builtin_overflow
 /tmp/gnu_builtin_overflow
+cc -std=gnu99 -ffreestanding /home/tests/cc/gnu_cleanup.c -o /tmp/gnu_cleanup
+/tmp/gnu_cleanup
 cc -fpic -std=gnu99 -ffreestanding /home/tests/cc/gnu_pic.c -o /tmp/gnu_pic
 /tmp/gnu_pic
 cc -fpic -pie -std=gnu99 -ffreestanding /home/tests/cc/gnu_pic.c -o /tmp/gnu_pie

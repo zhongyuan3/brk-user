@@ -168,6 +168,7 @@ Expressions:
   (the latter uses the 8-byte double representation): arithmetic,
   comparisons, casts, `i`/`j` imaginary literals, `__builtin_complex`
   and LP64D function passing/return
+- GNU `__attribute__((cleanup(fn)))` on automatic variables
 - GNU overflow builtins: `__builtin_add_overflow`,
   `__builtin_sub_overflow`, `__builtin_mul_overflow`, their `_p`
   forms, and the explicitly typed `s`/`u` `l`/`ll` variants
@@ -221,7 +222,9 @@ Not supported:
   expects 128-bit long double
 - All edge cases of mixing designated initializers with complex brace elision
 - File-scope aggregate copy initialization from non-constant objects
-- `__int128`, `__builtin_alloca` and `__attribute__((cleanup))`
+- `__int128` and `__builtin_alloca`
+- Cleanup calls when leaving a scope with `goto` (returns, breaks,
+  continues and normal block exits are handled)
 
 Built-in functions (freestanding `-ffreestanding` mode; normal hosted links
 call libc instead, so stdio buffering and errno are preserved):

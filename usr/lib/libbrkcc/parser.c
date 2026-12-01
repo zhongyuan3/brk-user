@@ -158,6 +158,7 @@ struct cc_attr {
 	int align;
 	char *section;
 	char *alias;
+	char *cleanup;
 	int visibility;
 };
 
@@ -241,6 +242,17 @@ static struct cc_attr parse_attributes(void)
 			if (is("destructor") || is("__destructor__")) {
 				a.destructor = true;
 				tok_pos++;
+				continue;
+			}
+			if (is("cleanup") || is("__cleanup__")) {
+				tok_pos++;
+				expect("(");
+				if (!is_kind(BRKCC_TK_IDENT))
+					brkcc_fatal("expected cleanup function name");
+				free(a.cleanup);
+				a.cleanup = brkcc_xstrdup(cur_token()->text);
+				tok_pos++;
+				expect(")");
 				continue;
 			}
 			if (is("alias") || is("__alias__")) {
@@ -536,6 +548,7 @@ struct declarator {
 	bool constructor;
 	bool destructor;
 	char *alias;
+	char *cleanup;
 	int visibility;
 };
 
@@ -554,6 +567,10 @@ static void merge_leading_attrs(struct declarator *d, const struct cc_attr *a)
 	if (a->alias) {
 		free(d->alias);
 		d->alias = brkcc_xstrdup(a->alias);
+	}
+	if (a->cleanup) {
+		free(d->cleanup);
+		d->cleanup = brkcc_xstrdup(a->cleanup);
 	}
 	if (a->visibility)
 		d->visibility = a->visibility;
@@ -1675,6 +1692,11 @@ static struct declarator parse_declarator_inner(struct brkcc_type *base, bool ab
 			d.alias = a.alias;
 			a.alias = NULL;
 		}
+		if (a.cleanup) {
+			free(d.cleanup);
+			d.cleanup = a.cleanup;
+			a.cleanup = NULL;
+		}
 		if (a.visibility)
 			d.visibility = a.visibility;
 		if (a.packed)
@@ -2199,6 +2221,101 @@ static struct brkcc_obj *get_function_obj(const char *name)
 	return o;
 }
 
+struct cleanup_entry {
+	struct brkcc_obj *var;
+	char *fn;
+	struct cleanup_entry *next;
+};
+
+struct cleanup_level {
+	struct cleanup_entry *entries;
+	struct cleanup_level *parent;
+};
+
+static struct cleanup_level *cleanup_levels;
+static struct cleanup_level *cleanup_loop_level;
+static struct cleanup_level *cleanup_break_level;
+
+static void cleanup_level_push(void)
+{
+	struct cleanup_level *l = brkcc_xcalloc(1, sizeof(*l));
+
+	l->parent = cleanup_levels;
+	cleanup_levels = l;
+}
+
+static struct cleanup_level *cleanup_level_pop(void)
+{
+	struct cleanup_level *l = cleanup_levels;
+
+	if (l)
+		cleanup_levels = l->parent;
+	return l;
+}
+
+static void cleanup_register(struct brkcc_obj *var, const char *fn)
+{
+	struct cleanup_entry *e;
+
+	if (!cleanup_levels)
+		brkcc_fatal("cleanup attribute outside a block scope");
+	e = brkcc_xcalloc(1, sizeof(*e));
+	e->var = var;
+	e->fn = brkcc_xstrdup(fn);
+	e->next = cleanup_levels->entries;
+	cleanup_levels->entries = e;
+}
+
+static struct brkcc_node *cleanup_call_node(struct cleanup_entry *e)
+{
+	struct brkcc_node *call = brkcc_new_node(BRKCC_ND_CALL);
+	struct brkcc_obj *fn = get_function_obj(e->fn);
+
+	call->var = fn;
+	call->args = brkcc_xcalloc(1, sizeof(*call->args));
+	call->args[0] = new_unary(BRKCC_ND_ADDR, brkcc_new_var_node(e->var));
+	call->nargs = 1;
+	apply_call_type(call);
+	record_pending_call(call);
+	return call;
+}
+
+static void cleanup_emit_level(struct cleanup_level *l,
+			       struct brkcc_node ***tail)
+{
+	struct cleanup_entry *e;
+
+	if (!l)
+		return;
+	for (e = l->entries; e; e = e->next) {
+		struct brkcc_node *st = brkcc_new_node(BRKCC_ND_EXPR_STMT);
+
+		st->lhs = cleanup_call_node(e);
+		**tail = st;
+		*tail = &st->next;
+	}
+}
+
+static void cleanup_emit_to(struct cleanup_level *stop,
+			    struct brkcc_node ***tail)
+{
+	struct cleanup_level *l;
+
+	for (l = cleanup_levels; l && l != stop; l = l->parent)
+		cleanup_emit_level(l, tail);
+}
+
+static struct brkcc_node *cleanup_wrap(struct brkcc_node *jump,
+				       struct cleanup_level *stop)
+{
+	struct brkcc_node *blk = brkcc_new_node(BRKCC_ND_BLOCK);
+	struct brkcc_node **tail = &blk->body;
+
+	cleanup_emit_to(stop, &tail);
+	*tail = jump;
+	return blk;
+}
+
 static void declare_function(struct declarator d, bool is_static)
 {
 	struct brkcc_obj *fn;
@@ -2669,6 +2786,8 @@ static void parse_global_var(struct declarator d, bool is_static,
 		brkcc_fatal("incomplete type for '%s'", d.name);
 	if (d.ty->is_vla)
 		brkcc_fatal("variable-length array '%s' cannot have file scope", d.name);
+	if (d.cleanup)
+		brkcc_fatal("cleanup attribute requires automatic storage");
 	if (brkcc_is_aggregate(d.ty) && !d.ty->is_complete)
 		brkcc_fatal("incomplete type for '%s'", d.name);
 	v = brkcc_find_global(d.name);
@@ -3841,6 +3960,8 @@ static struct brkcc_node *parse_local_decl(void)
 		merge_leading_attrs(&d, &lead);
 		if (!d.name)
 			brkcc_fatal("variable name is missing");
+		if (d.cleanup && (is_static || is_extern))
+			brkcc_fatal("cleanup attribute requires automatic storage");
 		if (d.ty->is_vla) {
 			struct brkcc_node *alloc;
 			struct brkcc_obj *vla;
@@ -3967,6 +4088,8 @@ static struct brkcc_node *parse_local_decl(void)
 			new_scoped_obj(d.name, d.ty, s);
 		} else {
 			v = brkcc_new_local(d.name, d.ty, false, 0);
+			if (d.cleanup)
+				cleanup_register(v, d.cleanup);
 			if (in) {
 				lv = brkcc_new_var_node(v);
 				if ((brkcc_is_aggregate(d.ty) ||
@@ -4060,7 +4183,13 @@ static struct brkcc_node *parse_stmt(void)
 		ctx.cases = NULL;
 		ctx.prev = switches;
 		switches = &ctx;
-		n->body = parse_stmt();
+		{
+			struct cleanup_level *saved_break = cleanup_break_level;
+
+			cleanup_break_level = cleanup_levels;
+			n->body = parse_stmt();
+			cleanup_break_level = saved_break;
+		}
 		switches = ctx.prev;
 		n->cases = ctx.cases;
 		return n;
@@ -4164,13 +4293,28 @@ static struct brkcc_node *parse_stmt(void)
 		expect("(");
 		n->cond = to_cond(parse_expr());
 		expect(")");
-		n->body = parse_stmt();
+		{
+			struct cleanup_level *sl = cleanup_loop_level;
+			struct cleanup_level *sb = cleanup_break_level;
+
+			cleanup_loop_level = cleanup_levels;
+			cleanup_break_level = cleanup_levels;
+			n->body = parse_stmt();
+			cleanup_loop_level = sl;
+			cleanup_break_level = sb;
+		}
 		return n;
 	}
 	if (consume("do")) {
 		struct brkcc_node *n = brkcc_new_node(BRKCC_ND_DO);
+		struct cleanup_level *sl = cleanup_loop_level;
+		struct cleanup_level *sb = cleanup_break_level;
 
+		cleanup_loop_level = cleanup_levels;
+		cleanup_break_level = cleanup_levels;
 		n->body = parse_stmt();
+		cleanup_loop_level = sl;
+		cleanup_break_level = sb;
 		expect("while");
 		expect("(");
 		n->cond = to_cond(parse_expr());
@@ -4183,6 +4327,7 @@ static struct brkcc_node *parse_stmt(void)
 
 		expect("(");
 		brkcc_enter_scope();
+		cleanup_level_push();
 		if (consume(";")) {
 			n->init = NULL;
 		} else if (is_typename()) {
@@ -4201,9 +4346,33 @@ static struct brkcc_node *parse_stmt(void)
 		if (!is(")"))
 			n->inc = parse_expr();
 		expect(")");
-		n->body = parse_stmt();
+		{
+			struct cleanup_level *sl = cleanup_loop_level;
+			struct cleanup_level *sb = cleanup_break_level;
+
+			cleanup_loop_level = cleanup_levels;
+			cleanup_break_level = cleanup_levels;
+			n->body = parse_stmt();
+			cleanup_loop_level = sl;
+			cleanup_break_level = sb;
+		}
 		brkcc_leave_scope();
-		return n;
+		{
+			struct cleanup_level *lvl = cleanup_level_pop();
+			struct brkcc_node *blk;
+
+			if (!lvl || !lvl->entries)
+				return n;
+			blk = brkcc_new_node(BRKCC_ND_BLOCK);
+			{
+				struct brkcc_node **tail = &blk->body;
+
+				*tail = n;
+				tail = &n->next;
+				cleanup_emit_level(lvl, &tail);
+			}
+			return blk;
+		}
 	}
 	if (consume("return")) {
 		struct brkcc_node *n = brkcc_new_node(BRKCC_ND_RETURN);
@@ -4247,15 +4416,23 @@ static struct brkcc_node *parse_stmt(void)
 			n->lhs = e;
 			expect(";");
 		}
-		return n;
+		return cleanup_wrap(n, NULL);
 	}
 	if (consume("break")) {
+		struct brkcc_node *n = brkcc_new_node(BRKCC_ND_BREAK);
+
 		expect(";");
-		return brkcc_new_node(BRKCC_ND_BREAK);
+		return cleanup_break_level ?
+			       cleanup_wrap(n, cleanup_break_level) :
+			       n;
 	}
 	if (consume("continue")) {
+		struct brkcc_node *n = brkcc_new_node(BRKCC_ND_CONTINUE);
+
 		expect(";");
-		return brkcc_new_node(BRKCC_ND_CONTINUE);
+		return cleanup_loop_level ?
+			       cleanup_wrap(n, cleanup_loop_level) :
+			       n;
 	}
 	if (consume(";"))
 		return brkcc_new_node(BRKCC_ND_NULL);
@@ -4278,6 +4455,7 @@ static struct brkcc_node *parse_block(void)
 	struct brkcc_node *block;
 
 	expect("{");
+	cleanup_level_push();
 	brkcc_enter_scope();
 	label_scope_enter();
 	parser_scope_enter();
@@ -4293,6 +4471,7 @@ static struct brkcc_node *parse_block(void)
 	parser_scope_leave();
 	label_scope_leave();
 	brkcc_leave_scope();
+	cleanup_emit_level(cleanup_level_pop(), &tail);
 	block = brkcc_new_node(BRKCC_ND_BLOCK);
 	block->body = head;
 	return block;
