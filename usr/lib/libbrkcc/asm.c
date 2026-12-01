@@ -520,12 +520,12 @@ static struct brkcc_sym **section_syms(struct brkcc_unit *u, int sec, int *out_n
 	int i = 0;
 
 	for (s = u->syms; s; s = s->next) {
-		if (s->defined && s->sec == sec)
+		if (s->defined && !s->alias_name && s->sec == sec)
 			n++;
 	}
 	arr = brkcc_xcalloc((size_t)(n > 0 ? n : 1), sizeof(*arr));
 	for (s = u->syms; s; s = s->next) {
-		if (s->defined && s->sec == sec)
+		if (s->defined && !s->alias_name && s->sec == sec)
 			arr[i++] = s;
 	}
 	qsort(arr, (size_t)n, sizeof(*arr), sym_offset_cmp);
@@ -546,12 +546,23 @@ static void print_declarations(FILE *fp, struct brkcc_unit *u)
 	}
 }
 
+static void print_visibility(FILE *fp, struct brkcc_sym *s)
+{
+	if (s->visibility == BRKCC_STV_HIDDEN)
+		fprintf(fp, "\t.hidden %s\n", s->name);
+	else if (s->visibility == BRKCC_STV_PROTECTED)
+		fprintf(fp, "\t.protected %s\n", s->name);
+	else if (s->visibility == BRKCC_STV_INTERNAL)
+		fprintf(fp, "\t.internal %s\n", s->name);
+}
+
 static void print_symbol_header(FILE *fp, struct brkcc_sym *s, const char *type)
 {
 	if (s->is_weak)
 		fprintf(fp, "\t.weak %s\n", s->name);
 	else if (!s->is_static)
 		fprintf(fp, "\t.globl %s\n", s->name);
+	print_visibility(fp, s);
 	fprintf(fp, "\t.type %s, @%s\n", s->name, type);
 	fprintf(fp, "%s:\n", s->name);
 }
@@ -788,6 +799,22 @@ static int section_count(struct brkcc_unit *u, int sec)
 	return n;
 }
 
+static void print_aliases(FILE *fp, struct brkcc_unit *u)
+{
+	struct brkcc_sym *s;
+
+	for (s = u->syms; s; s = s->next) {
+		if (!s->alias_name)
+			continue;
+		if (s->is_weak)
+			fprintf(fp, "\t.weak %s\n", s->name);
+		else if (!s->is_static)
+			fprintf(fp, "\t.globl %s\n", s->name);
+		print_visibility(fp, s);
+		fprintf(fp, "\t.set %s, %s\n", s->name, s->alias_name);
+	}
+}
+
 void brkcc_asm_print_unit(const char *path)
 {
 	struct brkcc_unit *u = brkcc_unit_tail;
@@ -834,6 +861,7 @@ void brkcc_asm_print_unit(const char *path)
 		fprintf(fp, "\t.section .tbss,\"awT\"\n");
 		print_nobits_section(fp, u, BRKCC_SEC_TBSS);
 	}
+	print_aliases(fp, u);
 	if (fp != stdout)
 		fclose(fp);
 }

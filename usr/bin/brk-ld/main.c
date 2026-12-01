@@ -14,7 +14,8 @@ static void usage(const char *argv0)
 	fprintf(stderr,
 		"usage: %s [-o output] [-L dir] [-l name] "
 		"[-fhosted|-ffreestanding] [-pie] [-shared] "
-		"[-dynamic-linker path] [-soname name] input.o [...]\n",
+		"[-dynamic-linker path] [-soname name] [-Bsymbolic] "
+		"input.o [...]\n",
 		argv0);
 }
 
@@ -62,6 +63,8 @@ int main(int argc, char **argv)
 			if (i + 1 >= argc)
 				usage(argv[0]);
 			brkcc_ld_set_soname(argv[++i]);
+		} else if (!strcmp(argv[i], "-Bsymbolic")) {
+			brkcc_ld_set_symbolic(true);
 		} else if (!strcmp(argv[i], "-h") ||
 			   !strcmp(argv[i], "--help")) {
 			usage(argv[0]);

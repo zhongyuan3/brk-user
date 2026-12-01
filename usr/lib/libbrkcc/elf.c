@@ -343,8 +343,9 @@ void brkcc_write_elf_object(const char *path, struct brkcc_unit *u)
 			value = (unsigned long)s->offset;
 			size = (unsigned long)s->size;
 		}
-		elf_sym_put(&symtab, elf_str_add(&strtab, s->name), info, 0,
-			    shndx, value, size);
+		elf_sym_put(&symtab, elf_str_add(&strtab, s->name), info,
+			    (unsigned int)(s->visibility & 3), shndx, value,
+			    size);
 	}
 	for (i = 0; i < nsyms; i++) {
 		unsigned int info;
@@ -367,8 +368,9 @@ void brkcc_write_elf_object(const char *path, struct brkcc_unit *u)
 			value = (unsigned long)s->offset;
 			size = (unsigned long)s->size;
 		}
-		elf_sym_put(&symtab, elf_str_add(&strtab, s->name), info, 0,
-			    shndx, value, size);
+		elf_sym_put(&symtab, elf_str_add(&strtab, s->name), info,
+			    (unsigned int)(s->visibility & 3), shndx, value,
+			    size);
 	}
 
 	for (r = u->relocs; r; r = r->next) {
@@ -1177,6 +1179,7 @@ struct brkcc_unit *brkcc_read_elf_object(const char *path, const unsigned char *
 			unsigned long o = st->offset + (unsigned long)i * 24;
 			unsigned int nameoff = er_u32(&e, o + 0, "st_name");
 			unsigned int info = e.p[o + 4];
+			unsigned int other = e.p[o + 5];
 			unsigned int bind = info >> 4;
 			unsigned int type = info & 0xf;
 			unsigned int shndx = er_u16(&e, o + 6, "st_shndx");
@@ -1208,6 +1211,7 @@ struct brkcc_unit *brkcc_read_elf_object(const char *path, const unsigned char *
 
 			s = brkcc_xcalloc(1, sizeof(*s));
 			s->name = brkcc_xstrdup(name);
+			s->visibility = (int)(other & 3);
 			s->is_static = bind == STB_LOCAL;
 			s->is_weak = bind == STB_WEAK;
 			if (shndx == SHN_UNDEF) {

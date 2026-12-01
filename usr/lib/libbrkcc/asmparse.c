@@ -42,6 +42,7 @@ enum {
 struct as_vis {
 	char *name;
 	int vis;
+	int visibility;
 	struct as_vis *next;
 };
 
@@ -350,6 +351,34 @@ static int vis_get(const char *name)
 	return ASV_NONE;
 }
 
+static int vis_visibility_get(const char *name)
+{
+	struct as_vis *v;
+
+	for (v = vis_head; v; v = v->next) {
+		if (!strcmp(v->name, name))
+			return v->visibility;
+	}
+	return 0;
+}
+
+static void vis_visibility_set(const char *name, int visibility)
+{
+	struct as_vis *v;
+
+	for (v = vis_head; v; v = v->next) {
+		if (!strcmp(v->name, name)) {
+			v->visibility = visibility;
+			return;
+		}
+	}
+	v = brkcc_xcalloc(1, sizeof(*v));
+	v->name = brkcc_xstrdup(name);
+	v->visibility = visibility;
+	v->next = vis_head;
+	vis_head = v;
+}
+
 static void vis_set(const char *name, int vis)
 {
 	struct as_vis *v;
@@ -379,6 +408,7 @@ static struct brkcc_sym *sym_get(const char *name, int sec)
 	s->defined = false;
 	s->is_static = vis_get(name) == ASV_LOCAL;
 	s->is_weak = vis_get(name) == ASV_WEAK;
+	s->visibility = vis_visibility_get(name);
 	return s;
 }
 
@@ -1631,6 +1661,58 @@ static void directive(struct atok *t, int ti, int n)
 		cur_align = cur_sec == BRKCC_SEC_TEXT ? 4 : 1;
 		return;
 	}
+	if (!strcmp(d, ".hidden") || !strcmp(d, ".protected") ||
+	    !strcmp(d, ".internal")) {
+		int visibility = !strcmp(d, ".hidden") ? BRKCC_STV_HIDDEN :
+				 !strcmp(d, ".protected") ? BRKCC_STV_PROTECTED :
+							    BRKCC_STV_INTERNAL;
+
+		while (ti < n) {
+			if (t[ti].kind == AT_PUNCT && t[ti].punct == ',') {
+				ti++;
+				continue;
+			}
+			if (t[ti].kind != AT_IDENT)
+				brkcc_fatal("%s:%d: expected symbol", asm_path,
+					    asm_line);
+			vis_visibility_set(t[ti].text, visibility);
+			{
+				struct brkcc_sym *s = sym_get(t[ti].text, cur_sec);
+
+				s->visibility = visibility;
+			}
+			ti++;
+		}
+		return;
+	}
+	if (!strcmp(d, ".set") || !strcmp(d, ".equ")) {
+		struct brkcc_sym *s;
+		struct brkcc_sym *target;
+		struct aexpr e;
+
+		if (ti >= n || t[ti].kind != AT_IDENT)
+			brkcc_fatal("%s:%d: expected alias symbol", asm_path,
+				    asm_line);
+		s = sym_get(t[ti].text, cur_sec);
+		ti++;
+		expect_comma(t, &ti, n);
+		expr_parse(t, &ti, n, &e);
+		if (!e.has_sym)
+			brkcc_fatal("%s:%d: .set requires a symbol target",
+				    asm_path, asm_line);
+		target = e.sym;
+		if (!target->defined)
+			brkcc_fatal("%s:%d: .set target '%s' is not defined",
+				    asm_path, asm_line, target->name);
+		s->defined = true;
+		s->sec = target->sec;
+		s->offset = target->offset;
+		s->size = target->size;
+		s->align = target->align;
+		s->is_tls = target->is_tls;
+		s->alias_name = brkcc_xstrdup(target->name);
+		return;
+	}
 	if (!strcmp(d, ".globl") || !strcmp(d, ".global")) {
 		while (ti < n) {
 			struct brkcc_sym *s;
@@ -1885,7 +1967,8 @@ static void attach_data_relocs(void)
 		bool found = false;
 
 		for (s = brkcc_syms; s; s = s->next) {
-			if (!s->defined || s->sec != dr->sec || s->size <= 0)
+			if (!s->defined || s->alias_name ||
+			    s->sec != dr->sec || s->size <= 0)
 				continue;
 			if (dr->off < s->offset ||
 			    dr->off + dr->size > s->offset + s->size)

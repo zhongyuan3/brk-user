@@ -48,6 +48,9 @@ compiler with common GNU extensions and standard ELF support.
     `__tls_get_addr`, TLS descriptors, `R_RISCV_TLS_DTPMOD64`/
     `R_RISCV_TLS_DTPREL64` and module TLS.  Static executables keep
     local-exec TLS.
+16. ELF symbol visibility (`default`/`protected`/`hidden`/`internal`),
+    GNU aliases, default-visible preemption through PLT/GOT, and
+    `-Bsymbolic`.
 
 ## Remaining C99 work
 
@@ -61,7 +64,7 @@ compiler with common GNU extensions and standard ELF support.
 
 ## Remaining GNU work
 
-- Remaining `__attribute__` semantics (`alias`, `visibility`, `cleanup`).
+- Remaining `__attribute__` semantics (`cleanup`).
 - Statement expressions, local labels, case ranges and computed goto.
 - Extended inline asm, `__int128`, `__auto_type`.
 - Remaining builtins (`bswap`, `clz`, `ctz`, `popcount`, overflow,
@@ -74,7 +77,7 @@ compiler with common GNU extensions and standard ELF support.
 - Symbol visibility, aliases, weak/common merging and absolute symbols.
 - Remaining PIC/TLS relocations: initial-exec/TLSDESC, `SET*` and `PLT32`.
 - Section-aware executable layout and read-only segments.
-- Symbol preemption/visibility, aliases and `dlopen`/`dlsym` helpers.
+- `dlopen`/`dlsym` runtime helpers and symbol versioning.
 - `TLS_TPREL64`/initial-exec and TLSDESC for dynamic `dlopen`.
 
 ## Verification gates

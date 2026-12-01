@@ -136,12 +136,15 @@ cc -std=gnu99 -ffreestanding /home/tests/cc/c99_tls.c -o /tmp/c99_tls
 /tmp/c99_tls
 cc -std=gnu99 -ffreestanding /home/tests/cc/gnu_ctor.c -o /tmp/gnu_ctor
 /tmp/gnu_ctor
+cc -std=gnu99 -ffreestanding /home/tests/cc/gnu_alias.c -o /tmp/gnu_alias
+/tmp/gnu_alias
 cc -fpic -std=gnu99 -ffreestanding /home/tests/cc/gnu_pic.c -o /tmp/gnu_pic
 /tmp/gnu_pic
 cc -fpic -pie -std=gnu99 -ffreestanding /home/tests/cc/gnu_pic.c -o /tmp/gnu_pie
 /tmp/gnu_pie
 cc -shared -fpic -std=gnu99 -ffreestanding /home/tests/cc/gnu_shared.c -o /tmp/libshared.so
 cc -shared -fpic -std=gnu99 -ffreestanding /home/tests/cc/gnu_tls_shared.c -o /tmp/libtls_shared.so
+cc -shared -fpic -std=gnu99 -ffreestanding /home/tests/cc/gnu_visibility.c -o /tmp/libvisibility.so
 cc -fpic -dynamic-linker /lib/ld-musl-riscv64.so.1 -crt1 /usr/lib/crt1.o \
    /home/tests/cc/dyn_shared.c -L/tmp -lshared -o /tmp/dyn_shared
 /tmp/dyn_shared

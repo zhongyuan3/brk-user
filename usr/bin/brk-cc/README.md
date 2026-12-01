@@ -240,9 +240,13 @@ installed static libc is not built with `-fpic`.
 
 `-shared` links a PIC object graph as a shared library.  It emits
 `.dynsym`/`.dynstr`/`.hash`, `.rela.dyn`, `.rela.plt`, a GOT and a PLT.
-Defined symbols are bound locally (as with `-Bsymbolic`); undefined
-symbols become dynamic imports resolved by the runtime loader, and
-their calls go through the PLT.  `-soname NAME` records a `DT_SONAME`.
+Default-visible definitions are preemptible and resolved through
+dynamic relocations and the PLT; hidden/internal definitions stay
+local, and protected definitions are exported but bound locally.
+GNU `visibility("default"/"protected"/"hidden"/"internal")` and
+`alias("target")` attributes are supported.  Pass `-Bsymbolic` to bind
+all definitions locally.  Undefined symbols become dynamic imports resolved
+by the runtime loader.  `-soname NAME` records a `DT_SONAME`.
 
 `-shared` also switches `__thread`/`_Thread_local` accesses to the
 global-dynamic TLS model.  The compiler emits a two-word TLS descriptor

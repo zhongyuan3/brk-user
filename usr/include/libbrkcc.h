@@ -333,6 +333,8 @@ struct brkcc_sym {
 	bool is_weak;
 	bool is_tls;
 	bool is_label;
+	char *alias_name;
+	int visibility;
 	unsigned long addr;
 	unsigned char *init;
 	struct brkcc_data_reloc *drel;
@@ -562,6 +564,8 @@ extern bool brkcc_cc_hosted;
 extern bool brkcc_pic;
 enum { BRKCC_TLS_LOCAL_EXEC = 0, BRKCC_TLS_GLOBAL_DYNAMIC };
 extern int brkcc_tls_model;
+enum { BRKCC_STV_DEFAULT = 0, BRKCC_STV_INTERNAL, BRKCC_STV_HIDDEN,
+       BRKCC_STV_PROTECTED };
 
 void brkcc_set_hosted_mode(bool hosted);
 void brkcc_set_pic_mode(bool pic);
@@ -592,6 +596,7 @@ void brkcc_ld_add_library(const char *name);
 void brkcc_ld_set_shared(bool shared);
 void brkcc_ld_set_dynamic_interp(const char *path);
 void brkcc_ld_set_soname(const char *name);
+void brkcc_ld_set_symbolic(bool symbolic);
 void brkcc_ld_add_lib_dir(const char *dir);
 void brkcc_ld_resolve_libraries(void);
 

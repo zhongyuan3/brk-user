@@ -76,6 +76,7 @@ static bool shared_mode;
 static const char *dynamic_interp;
 static const char *dynamic_soname;
 static bool link_dynamic_mode;
+static bool link_symbolic;
 
 static char **needed_names;
 static int nneeded_names;
@@ -121,6 +122,11 @@ void brkcc_ld_set_dynamic_interp(const char *path)
 void brkcc_ld_set_soname(const char *name)
 {
 	dynamic_soname = name;
+}
+
+void brkcc_ld_set_symbolic(bool symbolic)
+{
+	link_symbolic = symbolic;
 }
 
 static void add_pie_reloc(unsigned long offset, unsigned long addend)
@@ -341,7 +347,7 @@ static void layout_symbol_section(struct brkcc_unit *u, int sec)
 	int off = 0;
 
 	for (s = u->syms; s; s = s->next) {
-		if (!s->defined || s->sec != sec)
+		if (!s->defined || s->alias_name || s->sec != sec)
 			continue;
 		if (s->size < 0)
 			brkcc_fatal("internal error: bad extent for symbol '%s'",
@@ -391,7 +397,7 @@ static void build_symbol_section(struct brkcc_unit *u, int sec,
 	}
 	brkcc_buf_init(&b);
 	for (s = u->syms; s; s = s->next) {
-		if (!s->defined || s->sec != sec)
+		if (!s->defined || s->alias_name || s->sec != sec)
 			continue;
 		brkcc_buf_align(&b, s->align);
 		if (s->init && s->size > 0) {
@@ -403,6 +409,17 @@ static void build_symbol_section(struct brkcc_unit *u, int sec,
 		}
 	}
 	*out = b.data;
+}
+
+static struct brkcc_sym *find_unit_sym(const char *name)
+{
+	struct brkcc_sym *s;
+
+	for (s = brkcc_syms; s; s = s->next) {
+		if (!strcmp(s->name, name))
+			return s;
+	}
+	return NULL;
 }
 
 void brkcc_finalize_unit(void)
@@ -466,6 +483,26 @@ void brkcc_finalize_unit(void)
 		default:
 			break;
 		}
+	}
+
+	for (s = u->syms; s; s = s->next) {
+		struct brkcc_sym *target;
+
+		if (!s->alias_name)
+			continue;
+		target = find_unit_sym(s->alias_name);
+		if (!target || target == s)
+			brkcc_fatal("alias target '%s' is not defined in this unit",
+				    s->alias_name);
+		if (!target->defined || target->alias_name)
+			brkcc_fatal("alias target '%s' is not a direct definition",
+				    s->alias_name);
+		s->sec = target->sec;
+		s->offset = target->offset;
+		s->size = target->size;
+		s->align = target->align;
+		s->is_tls = target->is_tls;
+		s->defined = true;
 	}
 
 	if (brkcc_unit_tail)
@@ -583,6 +620,7 @@ static struct brkcc_reloc *find_pcrel_hi(struct brkcc_unit *u, struct brkcc_relo
 }
 
 static struct brkcc_sym *dynamic_lookup_def(struct brkcc_sym *s);
+static bool symbol_preemptible(struct brkcc_sym *s);
 static bool dynamic_plt_lookup(const char *name, unsigned long *addr);
 
 static void patch_one_text_reloc(struct brkcc_unit *u, struct brkcc_reloc *r,
@@ -778,10 +816,17 @@ static void patch_one_text_reloc(struct brkcc_unit *u, struct brkcc_reloc *r,
 		put_ins(u->code, r->pos, old);
 		return;
 	case BRKCC_R_JAL:
-		if (link_dynamic_mode && !dynamic_lookup_def(r->sym)) {
-			if (!dynamic_plt_lookup(r->sym->name, &target))
-				brkcc_fatal("undefined call target '%s'",
-					    r->sym->name);
+		if (link_dynamic_mode) {
+			struct brkcc_sym *def = dynamic_lookup_def(r->sym);
+
+			if (!def || symbol_preemptible(def)) {
+				if (!dynamic_plt_lookup(r->sym->name, &target))
+					brkcc_fatal("undefined call target '%s'",
+						    r->sym->name);
+			} else {
+				target = add_addend(resolve_sym(r->sym), r->addend,
+						    "text", r->sym->name);
+			}
 		} else {
 			target = add_addend(resolve_sym(r->sym), r->addend,
 					    "text", r->sym->name);
@@ -806,10 +851,17 @@ static void patch_one_text_reloc(struct brkcc_unit *u, struct brkcc_reloc *r,
 		return;
 	case BRKCC_R_CALL:
 	case BRKCC_R_CALL_PLT:
-		if (link_dynamic_mode && !dynamic_lookup_def(r->sym)) {
-			if (!dynamic_plt_lookup(r->sym->name, &target))
-				brkcc_fatal("undefined call target '%s'",
-					    r->sym->name);
+		if (link_dynamic_mode) {
+			struct brkcc_sym *def = dynamic_lookup_def(r->sym);
+
+			if (!def || symbol_preemptible(def)) {
+				if (!dynamic_plt_lookup(r->sym->name, &target))
+					brkcc_fatal("undefined call target '%s'",
+						    r->sym->name);
+			} else {
+				target = add_addend(resolve_sym(r->sym), r->addend,
+						    "text", r->sym->name);
+			}
 		} else {
 			target = add_addend(resolve_sym(r->sym), r->addend,
 					    "text", r->sym->name);
@@ -1171,6 +1223,13 @@ static struct brkcc_sym *dynamic_lookup_def(struct brkcc_sym *s)
 	return NULL;
 }
 
+static bool symbol_preemptible(struct brkcc_sym *s)
+{
+	if (!s || s->is_static || link_symbolic)
+		return false;
+	return s->visibility == BRKCC_STV_DEFAULT;
+}
+
 static int dynamic_symbol_index(const char *name)
 {
 	int i;
@@ -1393,6 +1452,9 @@ void brkcc_link_dynamic(const char *path)
 				continue;
 			if (s->name[0] == '.' && s->name[1] == 'L')
 				continue;
+			if (s->defined && s->visibility != BRKCC_STV_DEFAULT &&
+			    s->visibility != BRKCC_STV_PROTECTED)
+				continue;
 			def = dynamic_lookup_def(s);
 			dynamic_symbol_add(s->name, def, s->is_weak, s->is_tls);
 		}
@@ -1406,9 +1468,14 @@ void brkcc_link_dynamic(const char *path)
 			if (r->kind != BRKCC_R_CALL &&
 			    r->kind != BRKCC_R_CALL_PLT)
 				continue;
-			if (dynamic_lookup_def(r->sym))
-				continue;
-			dynamic_plt_add(r->sym->name, r->sym);
+			{
+				struct brkcc_sym *def = dynamic_lookup_def(r->sym);
+
+				if (def && !symbol_preemptible(def))
+					continue;
+				dynamic_plt_add(r->sym->name,
+						def ? def : r->sym);
+			}
 		}
 	}
 
@@ -1601,7 +1668,7 @@ void brkcc_link_dynamic(const char *path)
 			      ((unsigned long)got_count + 2 *
 			       (unsigned long)r->tls_gd_index) * 8;
 			def = dynamic_lookup_def(r->sym);
-			if (def) {
+			if (def && !symbol_preemptible(def)) {
 				if (!def->is_tls)
 					brkcc_fatal("TLS access to non-TLS symbol '%s'",
 						    def->name);
@@ -1641,12 +1708,14 @@ void brkcc_link_dynamic(const char *path)
 				continue;
 			off = got_base + (unsigned long)r->got_index * 8;
 			def = dynamic_lookup_def(r->sym);
-			if (def) {
+			if (def && !symbol_preemptible(def)) {
 				add_dynamic_reloc(&link_dyn_rels,
 						  &link_ndyn_rels,
 						  &link_dyn_rels_cap, off, 3, 0,
 						  (long)def->addr);
-			} else if (!r->sym->is_weak) {
+			} else if (!def && r->sym->is_weak) {
+				/* unresolved weak GOT entry stays zero */
+			} else {
 				int idx = dynamic_symbol_index(r->sym->name);
 
 				if (idx < 0)
@@ -1682,7 +1751,14 @@ void brkcc_link_dynamic(const char *path)
 				if (def && def->is_tls)
 					brkcc_fatal("address of thread-local symbol '%s' is not supported in dynamic objects",
 						    def->name);
-				if (!def && !dr->sym->is_weak) {
+				if (def && !symbol_preemptible(def)) {
+					add_dynamic_reloc(&link_dyn_rels,
+							  &link_ndyn_rels,
+							  &link_dyn_rels_cap, off,
+							  3, 0, (long)def->addr);
+				} else if (!def && dr->sym->is_weak) {
+					/* unresolved weak pointer stays zero */
+				} else {
 					int idx = dynamic_symbol_index(dr->sym->name);
 
 					if (idx < 0)
@@ -1693,11 +1769,6 @@ void brkcc_link_dynamic(const char *path)
 							  &link_dyn_rels_cap, off,
 							  2, (unsigned int)idx,
 							  dr->addend);
-				} else if (def) {
-					add_dynamic_reloc(&link_dyn_rels,
-							  &link_ndyn_rels,
-							  &link_dyn_rels_cap, off,
-							  3, 0, (long)def->addr);
 				}
 				buf = brkcc_unit_section(u, s->sec, &len);
 				if (buf && s->offset + dr->offset >= 0 &&
@@ -1720,7 +1791,14 @@ void brkcc_link_dynamic(const char *path)
 			      unit_sec_base(u, dr->sec) +
 			      (unsigned long)dr->offset;
 			def = dynamic_lookup_def(dr->sym);
-			if (!def && !dr->sym->is_weak) {
+			if (def && !symbol_preemptible(def)) {
+				add_dynamic_reloc(&link_dyn_rels,
+						  &link_ndyn_rels,
+						  &link_dyn_rels_cap, off, 3, 0,
+						  (long)def->addr);
+			} else if (!def && dr->sym->is_weak) {
+				/* unresolved weak pointer stays zero */
+			} else {
 				int idx = dynamic_symbol_index(dr->sym->name);
 
 				if (idx < 0)
@@ -1730,11 +1808,6 @@ void brkcc_link_dynamic(const char *path)
 						  &link_ndyn_rels,
 						  &link_dyn_rels_cap, off, 2,
 						  (unsigned int)idx, dr->addend);
-			} else if (def) {
-				add_dynamic_reloc(&link_dyn_rels,
-						  &link_ndyn_rels,
-						  &link_dyn_rels_cap, off, 3, 0,
-						  (long)def->addr);
 			}
 			buf = brkcc_unit_section(u, dr->sec, &len);
 			if (buf && dr->offset >= 0 && dr->offset + 8 <= len)
@@ -1804,7 +1877,7 @@ void brkcc_link_dynamic(const char *path)
 
 		put32(p + 0, d->name_off);
 		p[4] = (unsigned char)((bind << 4) | type);
-		p[5] = 0;
+		p[5] = def ? (unsigned char)(def->visibility & 3) : 0;
 		{
 			int shndx = 0;
 

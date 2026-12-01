@@ -379,6 +379,22 @@ if command -v readelf >/dev/null 2>&1; then
 	else
 		fail "RX/RW PT_LOAD segments with bss outside file"
 	fi
+	if run_cc -shared -fpic "$src_dir/gnu_visibility.c" \
+		-o "$TMP/libvisibility.so"; then
+		if readelf -sW "$TMP/libvisibility.so" 2>/dev/null |
+				grep -q 'hidden_' >/dev/null; then
+			fail "hidden visibility is still exported"
+		elif readelf -sW "$TMP/libvisibility.so" 2>/dev/null |
+				grep -q 'PROTECTED' &&
+			readelf -sW "$TMP/libvisibility.so" 2>/dev/null |
+				grep -q 'alias_default$'; then
+			note "ELF visibility and alias symbols"
+		else
+			fail "ELF visibility and alias symbols"
+		fi
+	else
+		fail "visibility shared-object link"
+	fi
 	if run_cc -shared -fpic "$src_dir/gnu_tls_shared.c" \
 		-o "$TMP/libtls.so"; then
 		if readelf -sW "$TMP/libtls.so" 2>/dev/null |

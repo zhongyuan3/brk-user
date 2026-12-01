@@ -92,6 +92,8 @@ struct cc_attr {
 	bool destructor;
 	int align;
 	char *section;
+	char *alias;
+	int visibility;
 };
 
 static struct brkcc_node *parse_expr(void);
@@ -145,7 +147,7 @@ static void apply_type_attrs(struct brkcc_type *ty, bool packed, int align);
 
 static struct cc_attr parse_attributes(void)
 {
-	struct cc_attr a = { false, false, false, false, 0, NULL };
+	struct cc_attr a = { 0 };
 
 	while (is("__attribute__") || is("__attribute")) {
 		int depth = 1;
@@ -174,6 +176,39 @@ static struct cc_attr parse_attributes(void)
 			if (is("destructor") || is("__destructor__")) {
 				a.destructor = true;
 				tok_pos++;
+				continue;
+			}
+			if (is("alias") || is("__alias__")) {
+				tok_pos++;
+				expect("(");
+				if (!is_kind(BRKCC_TK_STR))
+					brkcc_fatal("expected alias target string");
+				free(a.alias);
+				a.alias = brkcc_xstrdup((const char *)cur_token()->str);
+				tok_pos++;
+				expect(")");
+				continue;
+			}
+			if (is("visibility") || is("__visibility__")) {
+				const char *v;
+
+				tok_pos++;
+				expect("(");
+				if (!is_kind(BRKCC_TK_STR))
+					brkcc_fatal("expected visibility string");
+				v = (const char *)cur_token()->str;
+				if (!strcmp(v, "default"))
+					a.visibility = BRKCC_STV_DEFAULT;
+				else if (!strcmp(v, "internal"))
+					a.visibility = BRKCC_STV_INTERNAL;
+				else if (!strcmp(v, "hidden"))
+					a.visibility = BRKCC_STV_HIDDEN;
+				else if (!strcmp(v, "protected"))
+					a.visibility = BRKCC_STV_PROTECTED;
+				else
+					brkcc_fatal("unknown visibility '%s'", v);
+				tok_pos++;
+				expect(")");
 				continue;
 			}
 			if (is("section") || is("__section__")) {
@@ -375,6 +410,8 @@ struct declarator {
 	char *section;
 	bool constructor;
 	bool destructor;
+	char *alias;
+	int visibility;
 };
 
 static void merge_leading_attrs(struct declarator *d, const struct cc_attr *a)
@@ -389,6 +426,12 @@ static void merge_leading_attrs(struct declarator *d, const struct cc_attr *a)
 		free(d->section);
 		d->section = brkcc_xstrdup(a->section);
 	}
+	if (a->alias) {
+		free(d->alias);
+		d->alias = brkcc_xstrdup(a->alias);
+	}
+	if (a->visibility)
+		d->visibility = a->visibility;
 	if (a->packed)
 		d->ty->is_packed = true;
 	if (a->align) {
@@ -1271,6 +1314,13 @@ static struct declarator parse_declarator_inner(struct brkcc_type *base, bool ab
 			d.section = a.section;
 			a.section = NULL;
 		}
+		if (a.alias) {
+			free(d.alias);
+			d.alias = a.alias;
+			a.alias = NULL;
+		}
+		if (a.visibility)
+			d.visibility = a.visibility;
 		if (a.packed)
 			d.ty->is_packed = true;
 		if (a.align) {
@@ -1698,6 +1748,23 @@ static void declare_function(struct declarator d, bool is_static)
 		fn->sym->is_weak = true;
 	if (d.section && strncmp(d.section, ".text", 5))
 		brkcc_fatal("unsupported function section '%s'", d.section);
+	if (d.visibility)
+		fn->sym->visibility = d.visibility;
+	if (d.alias) {
+		if (fn->defined)
+			brkcc_fatal("redefinition of function '%s'", d.name);
+		if (!strcmp(d.name, d.alias))
+			brkcc_fatal("function '%s' cannot alias itself", d.name);
+		{
+			struct brkcc_obj *target = brkcc_find_global(d.alias);
+
+			fn->sym->alias_name = brkcc_xstrdup(
+				target && target->sym ? target->sym->name :
+						       d.alias);
+		}
+		fn->sym->defined = true;
+		fn->defined = true;
+	}
 	patch_calls_for(fn);
 }
 
@@ -1706,6 +1773,8 @@ static void parse_function(struct declarator d, bool is_static)
 	struct brkcc_obj *fn = get_function_obj(d.name);
 	int i;
 
+	if (d.alias)
+		brkcc_fatal("alias function '%s' cannot have a body", d.name);
 	if (fn->defined)
 		brkcc_fatal("redefinition of function '%s'", d.name);
 	check_redeclaration(fn, d.ty);
@@ -1721,6 +1790,8 @@ static void parse_function(struct declarator d, bool is_static)
 		fn->sym->is_weak = true;
 	if (d.section && strncmp(d.section, ".text", 5))
 		brkcc_fatal("unsupported function section '%s'", d.section);
+	if (d.visibility)
+		fn->sym->visibility = d.visibility;
 	if (d.constructor)
 		add_array_entry(fn->sym, BRKCC_SEC_INIT_ARRAY);
 	if (d.destructor)
@@ -2125,6 +2196,38 @@ static void parse_global_var(struct declarator d, bool is_static,
 	if (v && v->is_function)
 		brkcc_fatal("'%s' is already a function", d.name);
 	has_init = is("=");
+	if (d.alias) {
+		if (has_init)
+			brkcc_fatal("alias variable '%s' cannot have an initializer",
+				    d.name);
+		if (v && v->defined)
+			brkcc_fatal("redefinition of '%s'", d.name);
+		if (!strcmp(d.name, d.alias))
+			brkcc_fatal("variable '%s' cannot alias itself", d.name);
+		if (!v)
+			v = brkcc_new_global(d.name, d.ty);
+		else
+			v->ty = d.ty;
+		v->is_function = false;
+		v->defined = true;
+		v->is_tentative = false;
+		s = brkcc_new_sym(d.name, BRKCC_SEC_BSS, d.ty->size, d.ty->align);
+		s->defined = true;
+		{
+			struct brkcc_obj *target = brkcc_find_global(d.alias);
+
+			s->alias_name = brkcc_xstrdup(
+				target && target->sym ? target->sym->name :
+						       d.alias);
+		}
+		s->visibility = d.visibility;
+		if (is_static)
+			brkcc_make_local_sym(s);
+		if (d.is_weak && !s->is_static)
+			s->is_weak = true;
+		v->sym = s;
+		return;
+	}
 	if (v && v->defined) {
 		if (is_extern && !has_init)
 			return;
@@ -2183,6 +2286,8 @@ static void parse_global_var(struct declarator d, bool is_static,
 		brkcc_make_local_sym(s);
 	if (d.is_weak && !s->is_static)
 		s->is_weak = true;
+	if (d.visibility)
+		s->visibility = d.visibility;
 	s->size = d.ty->size;
 	s->align = d.ty->align;
 	s->is_tls = d.is_tls || (d.section &&
@@ -2980,6 +3085,7 @@ static struct brkcc_node *parse_local_decl(void)
 			free(sname);
 			s->defined = true;
 			s->is_static = true;
+			s->visibility = d.visibility;
 			s->is_tls = d.is_tls || (d.section &&
 				 (!strncmp(d.section, ".tdata", 6) ||
 				  !strncmp(d.section, ".tbss", 5)));

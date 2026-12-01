@@ -236,6 +236,7 @@ struct driver {
 	bool shared;
 	bool dynamic_link;
 	bool tls_gd;
+	bool symbolic;
 	const char *interp;
 	const char *soname;
 	const char *crt1;
@@ -261,6 +262,7 @@ static void usage(const char *argv0)
 		"[-std=c99|gnu99|c11|gnu11|c17|gnu17] "
 		"[-fpic|-fPIC] [-ftls-model=...] [-pie] [-shared] "
 		"[-dynamic-linker path] [-soname name] [-crt1 path] "
+		"[-Bsymbolic] "
 		"[--cco2-object] [--save-temps] [-v] "
 		"input.c|input.s|input.o [...]\n",
 		argv0);
@@ -472,6 +474,8 @@ static void link_inputs(struct driver *d, const char *out)
 	args_push(&a, "-o");
 	args_push(&a, out);
 	args_push(&a, d->hosted ? "-fhosted" : "-ffreestanding");
+	if (d->symbolic)
+		args_push(&a, "-Bsymbolic");
 	if (d->pie)
 		args_push(&a, "-pie");
 	if (d->shared)
@@ -555,6 +559,8 @@ int main(int argc, char **argv)
 			if (i + 1 >= argc)
 				usage(argv[0]);
 			d.soname = argv[++i];
+		} else if (!strcmp(argv[i], "-Bsymbolic")) {
+			d.symbolic = true;
 		} else if (!strcmp(argv[i], "-ftls-model=global-dynamic")) {
 			d.tls_gd = true;
 		} else if (!strcmp(argv[i], "-ftls-model=local-exec")) {
