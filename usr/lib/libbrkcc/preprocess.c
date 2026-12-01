@@ -48,6 +48,8 @@ static char *pp_owned_display;
 static int pp_line_delta;
 static struct inc_path *inc_paths;
 static struct inc_path *inc_tail;
+static struct inc_path *inc_after_paths;
+static struct inc_path *inc_after_tail;
 static struct once_path *once_paths;
 static struct cond *conds;
 static int pp_include_depth;
@@ -244,6 +246,18 @@ void brkcc_pp_add_inc_path(const char *path)
 	else
 		inc_paths = p;
 	inc_tail = p;
+}
+
+void brkcc_pp_add_inc_path_after(const char *path)
+{
+	struct inc_path *p = brkcc_xcalloc(1, sizeof(*p));
+
+	p->path = brkcc_xstrdup(path);
+	if (inc_after_tail)
+		inc_after_tail->next = p;
+	else
+		inc_after_paths = p;
+	inc_after_tail = p;
 }
 
 static void pp_define_cli(const char *arg)
@@ -1447,6 +1461,17 @@ struct pp_parser {
 static long pp_or(struct pp_parser *p, bool eval);
 static long pp_cond(struct pp_parser *p, bool eval);
 
+static int pp_hex_digit(int c)
+{
+	if (c >= '0' && c <= '9')
+		return c - '0';
+	if (c >= 'a' && c <= 'f')
+		return c - 'a' + 10;
+	if (c >= 'A' && c <= 'F')
+		return c - 'A' + 10;
+	return -1;
+}
+
 static void pp_next(struct pp_parser *p)
 {
 	const char *s = p->src;
@@ -1500,48 +1525,126 @@ static void pp_next(struct pp_parser *p)
 	}
 char_constant:
 	if (s[i] == '\'') {
-		int v;
+		unsigned long v = 0;
+		bool any = false;
+		bool wide = i > p->pos;
 
 		i++;
-		if (i < n && s[i] == '\\') {
-			i++;
-			if (i >= n)
-				brkcc_fatal("bad character constant in #if");
-			switch (s[i]) {
-			case 'n':
-				v = '\n';
-				break;
-			case 't':
-				v = '\t';
-				break;
-			case 'r':
-				v = '\r';
-				break;
-			case '0':
-				v = 0;
-				break;
-			case '\\':
-				v = '\\';
-				break;
-			case '\'':
-				v = '\'';
-				break;
-			default:
-				v = (unsigned char)s[i];
-				break;
+		while (i < n && s[i] != '\'') {
+			unsigned long c;
+
+			if (s[i] == '\\') {
+				i++;
+				if (i >= n)
+					brkcc_fatal("bad character constant in #if");
+				switch (s[i]) {
+				case 'n':
+					c = '\n';
+					i++;
+					break;
+				case 't':
+					c = '\t';
+					i++;
+					break;
+				case 'r':
+					c = '\r';
+					i++;
+					break;
+				case 'a':
+					c = '\a';
+					i++;
+					break;
+				case 'b':
+					c = '\b';
+					i++;
+					break;
+				case 'f':
+					c = '\f';
+					i++;
+					break;
+				case 'v':
+					c = '\v';
+					i++;
+					break;
+				case '\\':
+					c = '\\';
+					i++;
+					break;
+				case '\'':
+					c = '\'';
+					i++;
+					break;
+				case '"':
+					c = '"';
+					i++;
+					break;
+				case 'x': {
+					int d;
+					bool got = false;
+
+					c = 0;
+					i++;
+					while (i < n &&
+					       (d = pp_hex_digit((unsigned char)s[i])) >= 0) {
+						c = c * 16 + (unsigned long)d;
+						i++;
+						got = true;
+					}
+					if (!got)
+						brkcc_fatal("bad hex escape in #if");
+					break;
+				}
+				case 'u':
+				case 'U': {
+					int digits = s[i] == 'u' ? 4 : 8;
+					int k;
+
+					c = 0;
+					i++;
+					for (k = 0; k < digits; k++) {
+						int d = i < n ? pp_hex_digit(
+								 (unsigned char)s[i]) : -1;
+
+						if (d < 0)
+							brkcc_fatal("bad universal character name in #if");
+						c = c * 16 + (unsigned long)d;
+						i++;
+					}
+					break;
+				}
+				default:
+					if (s[i] >= '0' && s[i] <= '7') {
+						int k;
+
+						c = 0;
+						for (k = 0; k < 3 && i < n &&
+							    s[i] >= '0' &&
+							    s[i] <= '7'; k++)
+							c = c * 8 +
+							    (unsigned long)(s[i++] - '0');
+					} else {
+						c = (unsigned char)s[i];
+						i++;
+					}
+					break;
+				}
+			} else {
+				c = (unsigned char)s[i];
+				i++;
 			}
-			i++;
-		} else if (i < n) {
-			v = (unsigned char)s[i++];
-		} else {
-			brkcc_fatal("bad character constant in #if");
-			v = 0;
+			if (any)
+				v = (v << 8) | (c & 0xff);
+			else
+				v = c;
+			any = true;
 		}
 		if (i >= n || s[i] != '\'')
 			brkcc_fatal("bad character constant in #if");
 		i++;
+		if (!wide)
+			v &= 0xff;
 		p->tok.kind = PP_NUM;
-		p->tok.val = v;
+		p->tok.val = (long)v;
 		p->tok.s = s;
 		p->tok.len = 0;
 		p->pos = i;
@@ -2030,6 +2133,20 @@ static int load_include(const char *name, bool quoted, const char *cur_dir,
 		free(p);
 	}
 	for (struct inc_path *ip = inc_paths; ip; ip = ip->next) {
+		char *p;
+
+		if (skip_dir && !strcmp(ip->path, skip_dir))
+			continue;
+		p = join_path(ip->path, name);
+
+		if (brkcc_try_read_file(p, text, len) == 0) {
+			*resolved = p;
+			free(skip_dir);
+			return 0;
+		}
+		free(p);
+	}
+	for (struct inc_path *ip = inc_after_paths; ip; ip = ip->next) {
 		char *p;
 
 		if (skip_dir && !strcmp(ip->path, skip_dir))

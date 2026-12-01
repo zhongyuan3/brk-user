@@ -11,7 +11,8 @@
 static void usage(const char *argv0)
 {
 	fprintf(stderr,
-		"usage: %s [-o output.i] [-I dir] [-D name[=value]] "
+		"usage: %s [-o output.i] [-I dir] [-isystem dir] "
+		"[-idirafter dir] [-D name[=value]] "
 		"[-U name] [-std=c99|gnu99|c11|gnu11|c17|gnu17] input.c [...]\n",
 		argv0);
 }
@@ -50,6 +51,14 @@ int main(int argc, char **argv)
 			brkcc_pp_add_inc_path(argv[++i]);
 		} else if (!strncmp(argv[i], "-I", 2) && argv[i][2]) {
 			brkcc_pp_add_inc_path(argv[i] + 2);
+		} else if (!strcmp(argv[i], "-isystem")) {
+			if (i + 1 >= argc)
+				usage(argv[0]);
+			brkcc_pp_add_inc_path(argv[++i]);
+		} else if (!strcmp(argv[i], "-idirafter")) {
+			if (i + 1 >= argc)
+				usage(argv[0]);
+			brkcc_pp_add_inc_path_after(argv[++i]);
 		} else if (!strcmp(argv[i], "-D")) {
 			if (i + 1 >= argc)
 				usage(argv[0]);

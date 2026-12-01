@@ -201,6 +201,10 @@ cc -std=gnu99 -ffreestanding /home/tests/cc/gnu_builtin_overflow.c -o /tmp/gnu_b
 /tmp/gnu_builtin_overflow
 cc -std=gnu99 -ffreestanding /home/tests/cc/gnu_cleanup.c -o /tmp/gnu_cleanup
 /tmp/gnu_cleanup
+cc -std=gnu99 -ffreestanding /home/tests/cc/c99_local_selfref.c -o /tmp/c99_local_selfref
+/tmp/c99_local_selfref
+cc -std=gnu99 -ffreestanding /home/tests/cc/pp_char_if.c -o /tmp/pp_char_if
+/tmp/pp_char_if
 cc -fpic -std=gnu99 -ffreestanding /home/tests/cc/gnu_pic.c -o /tmp/gnu_pic
 /tmp/gnu_pic
 cc -fpic -pie -std=gnu99 -ffreestanding /home/tests/cc/gnu_pic.c -o /tmp/gnu_pie

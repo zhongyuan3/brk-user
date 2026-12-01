@@ -258,7 +258,8 @@ struct driver {
 static void usage(const char *argv0)
 {
 	fprintf(stderr,
-		"usage: %s [-c] [-E] [-S] [-o output] [-I dir] [-L dir] "
+		"usage: %s [-c] [-E] [-S] [-o output] [-I dir] [-isystem dir] "
+		"[-idirafter dir] [-L dir] "
 		"[-D name[=value]] [-U name] [-l name] [-fhosted|-ffreestanding] "
 		"[-std=c99|gnu99|c11|gnu11|c17|gnu17] "
 		"[-fpic|-fPIC] [-ftls-model=...] [-pie] [-shared] "
@@ -597,6 +598,12 @@ int main(int argc, char **argv)
 			args_push(&d.cpp_opts, argv[++i]);
 		} else if (!strncmp(argv[i], "-I", 2) && argv[i][2]) {
 			args_push(&d.cpp_opts, argv[i]);
+		} else if (!strcmp(argv[i], "-isystem") ||
+			   !strcmp(argv[i], "-idirafter")) {
+			if (i + 1 >= argc)
+				usage(argv[0]);
+			args_push(&d.cpp_opts, argv[i]);
+			args_push(&d.cpp_opts, argv[++i]);
 		} else if (!strcmp(argv[i], "-L")) {
 			if (i + 1 >= argc)
 				usage(argv[0]);

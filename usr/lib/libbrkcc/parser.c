@@ -619,7 +619,15 @@ static struct brkcc_node *new_cast(struct brkcc_node *e, struct brkcc_type *ty)
 	} else if (brkcc_is_aggregate(e->ty) || brkcc_is_aggregate(ty)) {
 		if (brkcc_unqualify(e->ty) == brkcc_unqualify(ty))
 			return e;
-		brkcc_fatal("cannot cast a struct/union value");
+		if (ty->kind == BRKCC_TY_VOID) {
+			struct brkcc_node *n = brkcc_new_node(BRKCC_ND_CAST);
+
+			n->lhs = e;
+			n->ty = ty;
+			return n;
+		}
+		brkcc_fatal("%d:%d: cannot cast a struct/union value",
+			    cur_token()->line, cur_token()->col);
 	}
 	if (ty->kind == BRKCC_TY_ARRAY || ty->kind == BRKCC_TY_FUNC)
 		brkcc_fatal("cannot cast to an array or function type");
@@ -4041,6 +4049,7 @@ static struct brkcc_node *parse_local_decl(void)
 		struct declarator d = parse_declarator(base, false);
 		struct init *in = NULL;
 		struct brkcc_obj *v;
+		struct brkcc_obj *pre_v = NULL;
 		struct brkcc_node *lv;
 
 		merge_leading_attrs(&d, &lead);
@@ -4085,6 +4094,11 @@ static struct brkcc_node *parse_local_decl(void)
 		}
 		if (is_static && is_extern)
 			brkcc_fatal("'%s' cannot be both static and extern", d.name);
+		if (!is_static && !is_extern && !is_auto &&
+		    d.ty->kind != BRKCC_TY_VOID &&
+		    d.ty->kind != BRKCC_TY_FUNC && !d.ty->is_vla &&
+		    !(d.ty->kind == BRKCC_TY_ARRAY && d.ty->array_len < 0))
+			pre_v = brkcc_new_local(d.name, d.ty, false, 0);
 		if (consume("=")) {
 			if (is_extern)
 				brkcc_fatal("'extern' local '%s' cannot have an initialiser",
@@ -4173,7 +4187,8 @@ static struct brkcc_node *parse_local_decl(void)
 			}
 			new_scoped_obj(d.name, d.ty, s);
 		} else {
-			v = brkcc_new_local(d.name, d.ty, false, 0);
+			v = pre_v ? pre_v :
+				    brkcc_new_local(d.name, d.ty, false, 0);
 			if (d.cleanup)
 				cleanup_register(v, d.cleanup);
 			if (in) {

@@ -87,6 +87,7 @@ void brkcc_reset_lexer_state(void);
 /* ------------------------------------------------------------------ */
 
 void brkcc_pp_add_inc_path(const char *path);
+void brkcc_pp_add_inc_path_after(const char *path);
 void brkcc_pp_set_std(const char *std);
 void brkcc_record_cli_macro(bool undef, const char *arg);
 void brkcc_apply_cli_macros(void);

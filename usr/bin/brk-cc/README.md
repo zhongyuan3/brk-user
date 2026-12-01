@@ -92,7 +92,9 @@ Supported:
 - Function-like macros: `#define F(a,b) ...`; arguments are expanded before substitution
 - Variadic macros: `#define F(...)`, `__VA_ARGS__`
 - Conditional compilation: `#ifdef`, `#ifndef`, `#if`, `#elif`, `#else`, `#endif`
-- `#if` supports integer constants, `defined(NAME)`, `!`, arithmetic/comparison/bitwise operations/`&&`/`||`
+- `#if` supports integer and character constants (including escapes
+  and `L`/`u`/`U` prefixes), `defined(NAME)`, `!`,
+  arithmetic/comparison/bitwise operations/`&&`/`||`
 - `#error`, `#warning`
 - `#` stringification, `##` token pasting
 - `#include_next`, `_Pragma`-free GNU `__COUNTER__`

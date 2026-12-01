@@ -642,6 +642,27 @@ patch 'XXXX' 0 "$TMP/badelfmagic.o"
 expect_fail "bad ELF magic" "is not a cc object file" \
 	run_cc "$TMP/badelfmagic.o" -o "$TMP/out.bin"
 
+# -isystem and -idirafter include search paths.
+mkdir -p "$TMP/incfirst" "$TMP/incafter"
+printf '#define PICK 1\n' >"$TMP/incfirst/pick.h"
+printf '#define PICK 2\n' >"$TMP/incafter/pick.h"
+printf '#define AFTER 1\n' >"$TMP/incafter/onlyafter.h"
+cat >"$TMP/incsrc.c" <<'INC_EOF'
+#include <pick.h>
+#include <onlyafter.h>
+#if PICK == 1 && AFTER == 1
+int include_order_ok = 1;
+#else
+#error wrong include search order
+#endif
+INC_EOF
+if run_cc -isystem "$TMP/incfirst" -idirafter "$TMP/incafter" \
+	-c "$TMP/incsrc.c" -o "$TMP/incsrc.o"; then
+	note "-isystem and -idirafter include search"
+else
+	fail "-isystem and -idirafter include search"
+fi
+
 # GNU RISC-V objects: local-exec TLS uses R_RISCV_TPREL_ADD and a
 # PC-relative 32-bit relocation, both absent from brk-cc output.
 if command -v riscv64-unknown-elf-gcc >/dev/null 2>&1; then

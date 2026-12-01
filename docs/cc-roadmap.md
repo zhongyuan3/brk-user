@@ -103,6 +103,12 @@ compiler with common GNU extensions and standard ELF support.
 40. External GNU RISC-V object relocations: `TPREL_ADD`, the correct
     `R_RISCV_32_PCREL` number, and `SET8`/`SET16`/`SET32`.  GCC
     local-exec and global-dynamic TLS objects link and run.
+41. Self-hosting prerequisites: `-idirafter`/`-isystem` with a separate
+    after-path search list, escaped and wide character constants in
+    `#if`, local names visible in their own initializers, and
+    aggregate-to-`void` casts.  All five tools (driver, preprocessor,
+    compiler, assembler and linker) now compile with brk-cc and the
+    self-built toolchain runs on target.
 
 ## Remaining C99 work
 
@@ -134,4 +140,5 @@ compiler with common GNU extensions and standard ELF support.
 - Existing `tests/cc` fixtures, including the new C99 cases.
 - `readelf`, `objdump`, `nm`, `ar` and `ld -r` format checks, plus
   optional linking of GNU RISC-V TLS objects.
-- On-target `brk-cc` compile/run and, eventually, self-hosting.
+- On-target `brk-cc` compile/run, the self-built toolchain, and
+  eventually a full on-target rebuild of the compiler.
