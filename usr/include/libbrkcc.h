@@ -224,6 +224,8 @@ enum {
 	BRKCC_ND_CAST,
 	BRKCC_ND_COND,
 	BRKCC_ND_COMMA,
+	BRKCC_ND_STMT_EXPR,
+	BRKCC_ND_LABEL_ADDR,
 	BRKCC_ND_COMPOUND,
 	BRKCC_ND_VLA_ALLOC,
 	BRKCC_ND_SIZEOF_VLA,
@@ -241,6 +243,7 @@ enum {
 	BRKCC_ND_CASE,
 	BRKCC_ND_DEFAULT,
 	BRKCC_ND_GOTO,
+	BRKCC_ND_GOTO_EXPR,
 	BRKCC_ND_LABEL,
 };
 
@@ -530,6 +533,7 @@ void brkcc_add_fixup(int label);
 void brkcc_patch_fixups(void);
 void brkcc_add_reloc(int kind, struct brkcc_sym *sym, long addend);
 void brkcc_i_la(int rd, struct brkcc_sym *sym, long addend);
+void brkcc_i_pcrel_la(int rd, struct brkcc_sym *sym, long addend);
 void brkcc_i_got_la(int rd, struct brkcc_sym *sym, long addend);
 void brkcc_i_tls_la(int rd, struct brkcc_sym *sym, long addend);
 void brkcc_i_tls_gd_la(int rd, struct brkcc_sym *sym, long addend);

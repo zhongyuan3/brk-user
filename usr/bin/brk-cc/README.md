@@ -142,7 +142,9 @@ Statements:
 
 - Blocks, `if/else`, `while`, `do-while`, `for`
 - `switch` / `case` / `default`, with fallthrough and nested switch support
-- `goto` and labels
+- GNU `case low ... high:` ranges, including unsigned switch conditions
+- `goto` and labels, `goto *expr` computed goto and `&&label` addresses
+- GNU `__label__` declarations with block-scoped labels
 - `return`, `break`, `continue`
 - Expression statements, empty statements
 
@@ -155,6 +157,7 @@ Expressions:
 - Assignment, compound assignment: `= += -= *= /= %= &= |= ^= <<= >>=`
 - Increment/decrement: `++ --` (prefix/postfix, integers and floating point)
 - Ternary, comma, casts, `sizeof`
+- GNU statement expressions `({ ...; expr; })`
 - Address-of `&`, dereference `*`, array subscripting
 - Member access `.` and `->` (including bit-fields and aggregate rvalues)
 - Direct calls and indirect calls through function pointers (any argument count)

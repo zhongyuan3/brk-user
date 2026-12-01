@@ -140,6 +140,12 @@ cc -std=gnu99 -ffreestanding /home/tests/cc/gnu_alias.c -o /tmp/gnu_alias
 /tmp/gnu_alias
 cc -std=gnu99 -ffreestanding /home/tests/cc/gnu_case_range.c -o /tmp/gnu_case_range
 /tmp/gnu_case_range
+cc -std=gnu99 -ffreestanding /home/tests/cc/gnu_stmt_expr.c -o /tmp/gnu_stmt_expr
+/tmp/gnu_stmt_expr
+cc -std=gnu99 -ffreestanding /home/tests/cc/gnu_computed_goto.c -o /tmp/gnu_computed_goto
+/tmp/gnu_computed_goto
+cc -std=gnu99 -ffreestanding /home/tests/cc/gnu_local_label.c -o /tmp/gnu_local_label
+/tmp/gnu_local_label
 cc -fpic -std=gnu99 -ffreestanding /home/tests/cc/gnu_pic.c -o /tmp/gnu_pic
 /tmp/gnu_pic
 cc -fpic -pie -std=gnu99 -ffreestanding /home/tests/cc/gnu_pic.c -o /tmp/gnu_pie

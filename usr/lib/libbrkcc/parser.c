@@ -13,6 +13,70 @@ struct switch_ctx {
 
 static struct switch_ctx *switches;
 
+struct label_decl {
+	char *name;
+	char *internal;
+	struct label_decl *next;
+};
+
+struct label_scope {
+	struct label_decl *decls;
+	struct label_scope *prev;
+};
+
+static struct label_scope *label_scopes;
+static int label_scope_id;
+
+static void label_scope_enter(void)
+{
+	struct label_scope *s = brkcc_xcalloc(1, sizeof(*s));
+
+	s->prev = label_scopes;
+	label_scopes = s;
+}
+
+static void label_scope_leave(void)
+{
+	if (label_scopes)
+		label_scopes = label_scopes->prev;
+}
+
+static void label_declare(const char *name)
+{
+	struct label_decl *d;
+	char *internal;
+	size_t len;
+
+	if (!label_scopes)
+		brkcc_fatal("__label__ outside a block");
+	for (d = label_scopes->decls; d; d = d->next) {
+		if (!strcmp(d->name, name))
+			return;
+	}
+	d = brkcc_xcalloc(1, sizeof(*d));
+	d->name = brkcc_xstrdup(name);
+	len = strlen(name) + 32;
+	internal = brkcc_xmalloc(len);
+	snprintf(internal, len, "%s.__l%d", name, label_scope_id++);
+	d->internal = internal;
+	d->next = label_scopes->decls;
+	label_scopes->decls = d;
+}
+
+static const char *label_lookup(const char *name)
+{
+	struct label_scope *s;
+	struct label_decl *d;
+
+	for (s = label_scopes; s; s = s->prev) {
+		for (d = s->decls; d; d = d->next) {
+			if (!strcmp(d->name, name))
+				return d->internal;
+		}
+	}
+	return name;
+}
+
 /*
  * Calls to functions that are not defined yet are remembered so that a
  * later prototype or definition can give them their real type and argument
@@ -3160,6 +3224,18 @@ static struct brkcc_node *parse_stmt(void)
 		parse_static_assert();
 		return brkcc_new_node(BRKCC_ND_NULL);
 	}
+	if (consume("__label__")) {
+		for (;;) {
+			if (!is_kind(BRKCC_TK_IDENT))
+				brkcc_fatal("expected label name after __label__");
+			label_declare(cur_token()->text);
+			tok_pos++;
+			if (!consume(","))
+				break;
+		}
+		expect(";");
+		return brkcc_new_node(BRKCC_ND_NULL);
+	}
 	if (is("{"))
 		return parse_block();
 	if (consume("switch")) {
@@ -3234,11 +3310,20 @@ static struct brkcc_node *parse_stmt(void)
 		return n;
 	}
 	if (consume("goto")) {
-		struct brkcc_node *n = brkcc_new_node(BRKCC_ND_GOTO);
+		struct brkcc_node *n;
 
+		if (consume("*")) {
+			n = brkcc_new_node(BRKCC_ND_GOTO_EXPR);
+			n->cond = decay_node(parse_expr());
+			if (n->cond->ty->kind != BRKCC_TY_PTR)
+				brkcc_fatal("computed goto requires a pointer");
+			expect(";");
+			return n;
+		}
+		n = brkcc_new_node(BRKCC_ND_GOTO);
 		if (!is_kind(BRKCC_TK_IDENT))
 			brkcc_fatal("expected label name after goto");
-		n->label_name = brkcc_xstrdup(cur_token()->text);
+		n->label_name = brkcc_xstrdup(label_lookup(cur_token()->text));
 		tok_pos++;
 		expect(";");
 		return n;
@@ -3247,7 +3332,7 @@ static struct brkcc_node *parse_stmt(void)
 	    !strcmp(brkcc_tokens[tok_pos + 1].text, ":")) {
 		struct brkcc_node *n = brkcc_new_node(BRKCC_ND_LABEL);
 
-		n->label_name = brkcc_xstrdup(cur_token()->text);
+		n->label_name = brkcc_xstrdup(label_lookup(cur_token()->text));
 		tok_pos += 2;
 		n->body = parse_stmt();
 		return n;
@@ -3380,6 +3465,7 @@ static struct brkcc_node *parse_block(void)
 
 	expect("{");
 	brkcc_enter_scope();
+	label_scope_enter();
 	while (!consume("}")) {
 		struct brkcc_node *s;
 
@@ -3389,6 +3475,7 @@ static struct brkcc_node *parse_block(void)
 		*tail = s;
 		tail = &s->next;
 	}
+	label_scope_leave();
 	brkcc_leave_scope();
 	block = brkcc_new_node(BRKCC_ND_BLOCK);
 	block->body = head;
@@ -3488,8 +3575,38 @@ static struct brkcc_node *parse_primary(void)
 		      cur_token()->col, name);
 	}
 	if (consume("(")) {
-		struct brkcc_node *n = parse_expr();
+		struct brkcc_node *n;
 
+		if (is("{")) {
+			struct brkcc_node *block = parse_block();
+			struct brkcc_node *last = block->body;
+			struct brkcc_node *prev = NULL;
+
+			n = brkcc_new_node(BRKCC_ND_STMT_EXPR);
+			n->body = block;
+			while (last && last->next) {
+				prev = last;
+				last = last->next;
+			}
+			if (last && last->kind == BRKCC_ND_EXPR_STMT) {
+				n->lhs = last->lhs;
+				if (prev)
+					prev->next = NULL;
+				else
+					block->body = NULL;
+			} else if (last && (last->kind == BRKCC_ND_LABEL ||
+					    last->kind == BRKCC_ND_CASE ||
+					    last->kind == BRKCC_ND_DEFAULT) &&
+				   last->body &&
+				   last->body->kind == BRKCC_ND_EXPR_STMT) {
+				n->lhs = last->body->lhs;
+				last->body = NULL;
+			}
+			n->ty = n->lhs ? n->lhs->ty : brkcc_ty_void;
+			expect(")");
+			return n;
+		}
+		n = parse_expr();
 		expect(")");
 		return n;
 	}
@@ -3839,6 +3956,17 @@ static struct brkcc_node *parse_unary(void)
 		return new_unary(BRKCC_ND_NOT, parse_unary());
 	if (consume("~"))
 		return new_unary(BRKCC_ND_BITNOT, parse_unary());
+	if (consume("&&")) {
+		struct brkcc_node *n;
+
+		if (!is_kind(BRKCC_TK_IDENT))
+			brkcc_fatal("expected label name after &&");
+		n = brkcc_new_node(BRKCC_ND_LABEL_ADDR);
+		n->label_name = brkcc_xstrdup(label_lookup(cur_token()->text));
+		n->ty = brkcc_ty_ptr(brkcc_ty_void);
+		tok_pos++;
+		return n;
+	}
 	if (consume("&"))
 		return new_unary(BRKCC_ND_ADDR, parse_unary());
 	if (consume("*"))

@@ -12,25 +12,55 @@ static struct brkcc_obj *gen_fn;
 struct clabel {
 	char *name;
 	int id;
+	struct brkcc_sym *addr_sym;
 	struct clabel *next;
 };
 
 static struct clabel *clabels;
 
-static int clabel_get(const char *name)
+static struct clabel *clabel_find(const char *name)
 {
 	struct clabel *l;
 
 	for (l = clabels; l; l = l->next) {
 		if (!strcmp(l->name, name))
-			return l->id;
+			return l;
 	}
+	return NULL;
+}
+
+static int clabel_get(const char *name)
+{
+	struct clabel *l = clabel_find(name);
+
+	if (l)
+		return l->id;
 	l = brkcc_xcalloc(1, sizeof(*l));
 	l->name = brkcc_xstrdup(name);
 	l->id = brkcc_new_label();
 	l->next = clabels;
 	clabels = l;
 	return l->id;
+}
+
+static struct brkcc_sym *clabel_addr_sym(const char *name)
+{
+	struct clabel *l = clabel_find(name);
+	char sym_name[32];
+	struct brkcc_sym *s;
+
+	if (!l) {
+		clabel_get(name);
+		l = clabel_find(name);
+	}
+	if (l->addr_sym)
+		return l->addr_sym;
+	snprintf(sym_name, sizeof(sym_name), ".Lclabel%d", l->id);
+	s = brkcc_new_sym(sym_name, BRKCC_SEC_TEXT, 0, 4);
+	s->is_static = true;
+	s->is_label = true;
+	l->addr_sym = s;
+	return s;
 }
 
 static void check_clabels(void)
@@ -932,8 +962,9 @@ static void gen_addr(struct brkcc_node *n)
 	 * assignment returns its destination, and conditional/comma
 	 * expressions return one of their branch addresses.
 	 */
-	if (n->kind == BRKCC_ND_CALL || n->kind == BRKCC_ND_ASSIGN || n->kind == BRKCC_ND_COND ||
-	    n->kind == BRKCC_ND_COMMA) {
+	if (n->kind == BRKCC_ND_CALL || n->kind == BRKCC_ND_ASSIGN ||
+	    n->kind == BRKCC_ND_COND || n->kind == BRKCC_ND_COMMA ||
+	    n->kind == BRKCC_ND_STMT_EXPR) {
 		gen_expr(n);
 		return;
 	}
@@ -1844,6 +1875,17 @@ static void gen_expr(struct brkcc_node *n)
 		gen_expr(n->lhs);
 		gen_expr(n->rhs);
 		return;
+	case BRKCC_ND_STMT_EXPR:
+		gen_stmt(n->body);
+		if (n->lhs)
+			gen_expr(n->lhs);
+		return;
+	case BRKCC_ND_LABEL_ADDR: {
+		struct brkcc_sym *s = clabel_addr_sym(n->label_name);
+
+		brkcc_i_pcrel_la(BRKCC_A0, s, 0);
+		return;
+	}
 	case BRKCC_ND_COMPOUND:
 		gen_addr(n);
 		load_value(n->ty);
@@ -2226,12 +2268,21 @@ static void gen_stmt(struct brkcc_node *n)
 	case BRKCC_ND_GOTO:
 		brkcc_jump_to(clabel_get(n->label_name));
 		return;
+	case BRKCC_ND_GOTO_EXPR:
+		gen_expr(n->cond);
+		brkcc_emit32(brkcc_enc_i(0x67, BRKCC_X0, 0, BRKCC_A0, 0));
+		return;
 	case BRKCC_ND_LABEL: {
+		struct clabel *l = clabel_find(n->label_name);
 		int id = clabel_get(n->label_name);
 
 		if (brkcc_label_pos[id] >= 0)
 			brkcc_fatal("duplicate label '%s'", n->label_name);
 		brkcc_place_label(id);
+		if (l && l->addr_sym) {
+			l->addr_sym->offset = brkcc_code.len;
+			l->addr_sym->defined = true;
+		}
 		gen_stmt(n->body);
 		return;
 	}
