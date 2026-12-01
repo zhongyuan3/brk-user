@@ -63,10 +63,28 @@ static int hexval(int c)
 	return -1;
 }
 
-static int read_escape(void)
+static int read_hex_digits(int n)
+{
+	int v = 0;
+	int i;
+
+	for (i = 0; i < n; i++) {
+		int d = hexval(peekc());
+
+		if (d < 0)
+			brkcc_fatal("%d:%d: malformed universal character name",
+			      lex_line, lex_col);
+		v = v * 16 + d;
+		advancec();
+	}
+	return v;
+}
+
+static int read_escape(bool *ucn)
 {
 	int c = advancec();
 
+	*ucn = false;
 	if (c < 0)
 		return -1;
 	switch (c) {
@@ -92,6 +110,16 @@ static int read_escape(void)
 		return '"';
 	case '?':
 		return '?';
+	case 'u':
+	case 'U': {
+		int cp = read_hex_digits(c == 'u' ? 4 : 8);
+
+		if (cp > 0x10ffff || (cp >= 0xd800 && cp <= 0xdfff))
+			brkcc_fatal("%d:%d: invalid universal character name",
+			      lex_line, lex_col);
+		*ucn = true;
+		return cp;
+	}
 	case 'x': {
 		int v = 0;
 		int d;
@@ -121,6 +149,42 @@ static int read_escape(void)
 	}
 }
 
+static void string_ucn(struct brkcc_buf *b, int width, unsigned int cp)
+{
+	int i;
+
+	if (width == 1) {
+		if (cp <= 0x7f) {
+			brkcc_buf_byte(b, cp);
+		} else if (cp <= 0x7ff) {
+			brkcc_buf_byte(b, 0xc0 | (cp >> 6));
+			brkcc_buf_byte(b, 0x80 | (cp & 0x3f));
+		} else if (cp <= 0xffff) {
+			brkcc_buf_byte(b, 0xe0 | (cp >> 12));
+			brkcc_buf_byte(b, 0x80 | ((cp >> 6) & 0x3f));
+			brkcc_buf_byte(b, 0x80 | (cp & 0x3f));
+		} else {
+			brkcc_buf_byte(b, 0xf0 | (cp >> 18));
+			brkcc_buf_byte(b, 0x80 | ((cp >> 12) & 0x3f));
+			brkcc_buf_byte(b, 0x80 | ((cp >> 6) & 0x3f));
+			brkcc_buf_byte(b, 0x80 | (cp & 0x3f));
+		}
+		return;
+	}
+	if (width == 2 && cp > 0xffff) {
+		unsigned int hi = 0xd800 + ((cp - 0x10000) >> 10);
+		unsigned int lo = 0xdc00 + ((cp - 0x10000) & 0x3ff);
+
+		for (i = 0; i < 2; i++)
+			brkcc_buf_byte(b, (hi >> (i * 8)) & 0xff);
+		for (i = 0; i < 2; i++)
+			brkcc_buf_byte(b, (lo >> (i * 8)) & 0xff);
+		return;
+	}
+	for (i = 0; i < width; i++)
+		brkcc_buf_byte(b, (cp >> (i * 8)) & 0xff);
+}
+
 static void lex_string(int width)
 {
 	int line = lex_line;
@@ -138,8 +202,15 @@ static void lex_string(int width)
 			brkcc_fatal("%d:%d: unterminated string literal", line, col);
 		if (c == '"')
 			break;
-		if (c == '\\')
-			c = read_escape();
+		if (c == '\\') {
+			bool ucn;
+
+			c = read_escape(&ucn);
+			if (ucn) {
+				string_ucn(&b, width, (unsigned int)c);
+				continue;
+			}
+		}
 		for (i = 0; i < width; i++)
 			brkcc_buf_byte(&b, (c >> (i * 8)) & 0xff);
 	}
@@ -153,24 +224,28 @@ static void lex_string(int width)
 	free(b.data);
 }
 
-static void lex_char(void)
+static void lex_char(int width)
 {
 	int line = lex_line;
 	int col = lex_col;
 	int c;
+	bool ucn = false;
 
 	advancec(); /* opening quote */
 	if (peekc() < 0)
 		brkcc_fatal("%d:%d: unterminated character literal", line, col);
 	if (peekc() == '\\') {
 		advancec(); /* consume the backslash */
-		c = read_escape();
+		c = read_escape(&ucn);
 	} else {
 		c = advancec();
 	}
+	if (ucn && width == 1 && c > 0xff)
+		c &= 0xff;
 	if (advancec() != '\'')
 		brkcc_fatal("%d:%d: malformed character literal", line, col);
-	push_token(BRKCC_TK_NUM, brkcc_xstrdup("0"), (long)(unsigned char)c, line, col);
+	push_token(BRKCC_TK_NUM, brkcc_xstrdup("0"),
+		   width == 1 ? (long)(unsigned char)c : (long)c, line, col);
 	brkcc_tokens[brkcc_ntokens - 1].int_base = 10;
 }
 
@@ -630,7 +705,7 @@ void brkcc_lex_all(const char *src, int len)
 			if (peekc() == '"')
 				lex_string(4);
 			else
-				lex_char();
+				lex_char(4);
 			continue;
 		}
 		if (c == 'u' && peekc2() == '8' && lex_pos + 2 < lex_len &&
@@ -645,7 +720,7 @@ void brkcc_lex_all(const char *src, int len)
 			if (peekc() == '"')
 				lex_string(2);
 			else
-				lex_char();
+				lex_char(2);
 			continue;
 		}
 		if (c == 'U' && (peekc2() == '"' || peekc2() == '\'')) {
@@ -653,7 +728,7 @@ void brkcc_lex_all(const char *src, int len)
 			if (peekc() == '"')
 				lex_string(4);
 			else
-				lex_char();
+				lex_char(4);
 			continue;
 		}
 		if (brkcc_starts_ident(c)) {
@@ -669,7 +744,7 @@ void brkcc_lex_all(const char *src, int len)
 			continue;
 		}
 		if (c == '\'') {
-			lex_char();
+			lex_char(1);
 			continue;
 		}
 		if (c == '"') {

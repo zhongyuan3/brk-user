@@ -71,10 +71,12 @@ compiler with common GNU extensions and standard ELF support.
 25. GNU `__auto_type`, `__has_include`/`__has_include_next` and
     `_Pragma` (accepted and ignored; packing pragmas do not change
     layout).
+26. Universal character names in narrow (UTF-8), wide, `u` (UTF-16)
+    and `U` literals, including surrogate pairs.
 
 ## Remaining C99 work
 
-- Universal character names (`\u`/`\U`) in identifiers and literals.
+- Universal character names (`\u`/`\U`) in identifiers.
 - `_Imaginary` (an optional C99 feature; rejected explicitly).
 - Remaining initializer edge cases and constraint diagnostics.
 - Remaining integer conversion rules.
