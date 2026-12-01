@@ -170,8 +170,15 @@ Expressions:
   (the latter uses the 8-byte double representation): arithmetic,
   comparisons, casts, `i`/`j` imaginary literals, `__builtin_complex`
   and LP64D function passing/return
-- GNU `__attribute__((mode(...)))` sized integer/floating types
+- GNU `__attribute__((mode(...)))` sized integer/floating types and
+  `__asm__("symbol")` symbol labels
+- C11 `_Alignas`, `_Atomic` type specifiers (accepted), `typeof_unqual`
+  and `__alignof__(expression)`
+- GNU `$` and raw UTF-8 identifiers, binary integer literals
 - GNU `__attribute__((cleanup(fn)))` on automatic variables
+- Libc-backed builtins: `__builtin_memcpy`/`memmove`/`memset`/
+  `memcmp`, the string functions, `malloc`/`calloc`/`realloc`/`free`,
+  `__builtin_strdup`, `__builtin_abort` and `__builtin_exit`
 - Math builtins: `__builtin_inf`/`huge_val`, `__builtin_nan`/`nans`,
   `__builtin_isinf`, `__builtin_isfinite`, `__builtin_fabs` and
   `__builtin_copysign`, including `<math.h>` `INFINITY`/`NAN`

@@ -90,6 +90,8 @@ mkfifo "$FIFO"
 	echo '/tmp/hosted'
 	echo 'cc /home/tests/cc/hosted_libc.c -o /tmp/hosted_libc'
 	echo '/tmp/hosted_libc'
+	echo 'cc /home/tests/cc/hosted_builtins.c -o /tmp/hosted_builtins'
+	echo '/tmp/hosted_builtins'
 	echo 'echo __CC_SUITE_DONE__'
 } >"$GUEST_SCRIPT"
 

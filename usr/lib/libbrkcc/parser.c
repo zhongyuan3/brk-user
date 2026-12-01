@@ -9,6 +9,7 @@ static int tok_pos;
 struct switch_ctx {
 	struct brkcc_case_entry *cases;
 	struct switch_ctx *prev;
+	bool unsigned_cases;
 };
 
 static struct switch_ctx *switches;
@@ -381,11 +382,15 @@ static struct const_sym *consts;
 struct parser_scope {
 	struct tag_sym *tags;
 	struct tag_sym *tag_start;
+	struct typedef_sym *typedefs;
+	struct const_sym *consts;
 	struct parser_scope *prev;
 };
 
 static struct parser_scope *parser_scopes;
 static struct tag_sym *tag_scope_start;
+static struct typedef_sym *typedef_scope_start;
+static struct const_sym *const_scope_start;
 
 static void parser_scope_enter(void)
 {
@@ -393,9 +398,13 @@ static void parser_scope_enter(void)
 
 	s->tags = tags;
 	s->tag_start = tag_scope_start;
+	s->typedefs = typedefs;
+	s->consts = consts;
 	s->prev = parser_scopes;
 	parser_scopes = s;
 	tag_scope_start = tags;
+	typedef_scope_start = typedefs;
+	const_scope_start = consts;
 }
 
 static void parser_scope_leave(void)
@@ -406,6 +415,10 @@ static void parser_scope_leave(void)
 		return;
 	tags = s->tags;
 	tag_scope_start = s->tag_start;
+	typedefs = s->typedefs;
+	consts = s->consts;
+	typedef_scope_start = s->typedefs;
+	const_scope_start = s->consts;
 	parser_scopes = s->prev;
 }
 
@@ -424,7 +437,7 @@ static void add_typedef(const char *name, struct brkcc_type *ty)
 {
 	struct typedef_sym *t;
 
-	for (t = typedefs; t; t = t->next) {
+	for (t = typedefs; t != typedef_scope_start; t = t->next) {
 		if (!strcmp(t->name, name)) {
 			t->ty = ty;
 			return;
@@ -508,8 +521,10 @@ static void add_const(const char *name, long val)
 {
 	struct const_sym *c;
 
-	if (find_const(name, NULL))
-		brkcc_fatal("redefinition of enumerator '%s'", name);
+	for (c = consts; c != const_scope_start; c = c->next) {
+		if (!strcmp(c->name, name))
+			brkcc_fatal("redefinition of enumerator '%s'", name);
+	}
 	c = brkcc_xcalloc(1, sizeof(*c));
 	c->name = brkcc_xstrdup(name);
 	c->val = val;
@@ -526,6 +541,8 @@ static bool is_typename_at(int pos)
 		"typedef", "__builtin_va_list", "typeof", "__typeof__", "__typeof",
 		"__inline__", "__restrict__", "__const__", "__volatile__",
 		"_Noreturn", "_Complex", "__complex__", "__auto_type",
+		"_Atomic", "typeof_unqual", "__typeof_unqual__",
+		"__typeof_unqual",
 		"restrict", "_Thread_local", "__thread", "__attribute__",
 		"__attribute", "__extension__",
 	};
@@ -575,6 +592,8 @@ struct declarator {
 	char *alias;
 	char *cleanup;
 	char *mode;
+	char *asm_name;
+	int alignas;
 	int visibility;
 };
 
@@ -1081,7 +1100,7 @@ static void apply_call_type_with(struct brkcc_node *call, struct brkcc_type *fnt
 
 	call->ty = ret;
 	if (brkcc_is_aggregate(ret)) {
-		if (!ret->is_complete || ret->size <= 0)
+		if (!ret->is_complete || ret->size < 0)
 			brkcc_fatal("call to '%s' returns an incomplete struct/union",
 			      name);
 		if (!call->ret_tmp || call->ret_tmp->ty != ret) {
@@ -1107,7 +1126,7 @@ static void apply_call_type_with(struct brkcc_node *call, struct brkcc_type *fnt
 			brkcc_fatal("too many arguments in call to '%s'", name);
 		call->args[i] = a;
 		if (brkcc_is_aggregate(a->ty)) {
-			if (!a->ty->is_complete || a->ty->size <= 0)
+			if (!a->ty->is_complete || a->ty->size < 0)
 				brkcc_fatal("incomplete struct/union argument");
 			if (!call->arg_temps[i] ||
 			    call->arg_temps[i]->ty != a->ty) {
@@ -1268,7 +1287,20 @@ static bool declspec_thread;
 static bool declspec_auto;
 static struct brkcc_type *auto_placeholder;
 static struct brkcc_type *current_fn_ret;
+static int declspec_alignas;
 static const char *current_fn_name;
+
+static struct brkcc_type *typeof_unqual_type(struct brkcc_type *ty)
+{
+	if (ty->kind == BRKCC_TY_ARRAY) {
+		struct brkcc_type *base = typeof_unqual_type(ty->base);
+
+		if (ty->is_vla)
+			return brkcc_ty_vla(base, ty->vla_len);
+		return brkcc_ty_array(base, ty->array_len);
+	}
+	return brkcc_unqualify(ty);
+}
 
 static struct brkcc_type *parse_declspec_inner(void)
 {
@@ -1299,7 +1331,13 @@ static struct brkcc_type *parse_declspec_inner(void)
 	declspec_thread = false;
 	declspec_auto = false;
 	for (;;) {
-		if (is("typeof") || is("__typeof__") || is("__typeof")) {
+		if (is("typeof") || is("__typeof__") || is("__typeof") ||
+		    is("typeof_unqual") || is("__typeof_unqual__") ||
+		    is("__typeof_unqual")) {
+			bool unqual = !strncmp(cur_token()->text,
+					       "typeof_unqual", 13) ||
+				      !strncmp(cur_token()->text,
+					       "__typeof_unqual", 15);
 			struct brkcc_type *ty;
 
 			tok_pos++;
@@ -1310,9 +1348,22 @@ static struct brkcc_type *parse_declspec_inner(void)
 				struct brkcc_node *e = parse_expr();
 
 				ty = e->ty;
+				if (!is_lvalue(e))
+					ty = brkcc_unqualify(ty);
 			}
 			expect(")");
+			if (unqual)
+				ty = typeof_unqual_type(ty);
 			return brkcc_qualify(ty, quals);
+		}
+		if (consume("_Atomic")) {
+			if (consume("(")) {
+				struct brkcc_type *ty = parse_type_name();
+
+				expect(")");
+				return brkcc_qualify(ty, quals);
+			}
+			continue;
 		}
 		if (!seen && is_kind(BRKCC_TK_IDENT)) {
 			struct brkcc_type *td = find_typedef(cur_token()->text);
@@ -1376,6 +1427,26 @@ static struct brkcc_type *parse_declspec_inner(void)
 			declspec_inline = true;
 		} else if (consume("__thread") || consume("_Thread_local")) {
 			declspec_thread = true;
+		} else if (consume("_Alignas")) {
+			int saved = declspec_alignas;
+			int a;
+
+			expect("(");
+			if (is_typename()) {
+				struct brkcc_type *at = parse_type_name();
+
+				a = at->attr_align > at->align ? at->attr_align :
+								at->align;
+			} else {
+				a = (int)eval_const(parse_assign());
+			}
+			expect(")");
+			if (a <= 0 || (a & (a - 1)))
+				brkcc_fatal("alignment must be a positive power of two");
+			if (a > saved)
+				declspec_alignas = a;
+			else
+				declspec_alignas = saved;
 		} else if (consume("const") || consume("__const__")) {
 			quals |= BRKCC_QUAL_CONST;
 		} else if (consume("volatile") || consume("__volatile__")) {
@@ -1499,6 +1570,7 @@ static struct brkcc_type *parse_declspec(void)
 	pre = parse_attributes();
 	while (consume("__extension__"))
 		;
+	declspec_alignas = 0;
 	ty = parse_declspec_inner();
 	post = parse_attributes();
 	if (pre.mode)
@@ -1638,15 +1710,18 @@ static struct brkcc_type *parse_type_suffix(struct brkcc_type *ty)
 {
 	if (consume("[")) {
 		int len = -1;
+		unsigned int aq = 0;
 
-		while (consume("const") || consume("volatile") ||
-		       consume("restrict") || consume("static") ||
-		       consume("__const__") || consume("__volatile__") ||
-		       consume("__restrict__"))
-			;
+		while (consume("const") || consume("__const__"))
+			aq |= BRKCC_QUAL_CONST;
+		while (consume("volatile") || consume("__volatile__"))
+			aq |= BRKCC_QUAL_VOLATILE;
+		while (consume("restrict") || consume("__restrict__"))
+			aq |= BRKCC_QUAL_RESTRICT;
+		(void)consume("static");
 		if (consume("*")) {
 			expect("]");
-			return brkcc_ty_ptr(ty);
+			return brkcc_qualify(brkcc_ty_ptr(ty), aq);
 		}
 		if (!is("]")) {
 			struct brkcc_node *size = parse_expr();
@@ -1665,7 +1740,12 @@ static struct brkcc_type *parse_type_suffix(struct brkcc_type *ty)
 		}
 		expect("]");
 		ty = parse_type_suffix(ty);
-		return brkcc_ty_array(ty, len);
+		{
+			struct brkcc_type *arr = brkcc_ty_array(ty, len);
+
+			arr->quals |= aq;
+			return arr;
+		}
 	}
 	if (consume("(")) {
 		struct brkcc_param *params = NULL;
@@ -1689,9 +1769,12 @@ static struct brkcc_type *parse_type_suffix(struct brkcc_type *ty)
 				struct declarator pd =
 					parse_declarator(pt, true);
 
-				if (pd.ty->kind == BRKCC_TY_ARRAY)
-					pd.ty = brkcc_ty_ptr(pd.ty->base);
-				else if (pd.ty->kind == BRKCC_TY_FUNC)
+				if (pd.ty->kind == BRKCC_TY_ARRAY) {
+					unsigned int aq = pd.ty->quals;
+
+					pd.ty = brkcc_qualify(
+						brkcc_ty_ptr(pd.ty->base), aq);
+				} else if (pd.ty->kind == BRKCC_TY_FUNC)
 					pd.ty = brkcc_ty_ptr(pd.ty);
 				if (nparams == cap) {
 					cap = cap ? cap * 2 : 8;
@@ -1720,6 +1803,7 @@ static struct declarator parse_declarator_inner(struct brkcc_type *base, bool ab
 
 	memset(&d, 0, sizeof(d));
 	d.is_inline = declspec_inline;
+	d.alignas = declspec_alignas;
 	d.is_extern = declspec_extern;
 	d.is_tls = declspec_thread;
 	(void)parse_attributes();
@@ -1806,8 +1890,28 @@ static struct declarator parse_declarator_inner(struct brkcc_type *base, bool ab
 			d.ty = copy;
 		}
 	}
+	while (is("__asm__") || is("__asm") || is("asm")) {
+		tok_pos++;
+		while (consume("volatile") || consume("__volatile__") ||
+		       consume("inline"))
+			;
+		expect("(");
+		if (!is_kind(BRKCC_TK_STR))
+			brkcc_fatal("expected symbol name in asm label");
+		free(d.asm_name);
+		d.asm_name = brkcc_xstrdup((const char *)cur_token()->str);
+		tok_pos++;
+		expect(")");
+	}
 	if (d.mode)
 		d.ty = apply_mode_attr(d.ty, d.mode);
+	if (d.alignas && d.alignas > d.ty->align) {
+		struct brkcc_type *copy = brkcc_xmalloc(sizeof(*copy));
+
+		*copy = *d.ty;
+		copy->align = d.alignas;
+		d.ty = copy;
+	}
 	if (d.ty->kind == BRKCC_TY_FUNC)
 		check_function_type(d.ty, d.name ? d.name : "<function>");
 	return d;
@@ -2537,8 +2641,24 @@ static void declare_function(struct declarator d, bool is_static)
 	if (!fn->defined)
 		fn->ty = d.ty;
 	fn_state_for(fn)->implicit = false;
+	if (d.asm_name) {
+		struct brkcc_obj *target = brkcc_find_global(d.asm_name);
+
+		if (fn->sym) {
+			if (strcmp(fn->sym->name, d.asm_name)) {
+				if (fn->sym->defined)
+					brkcc_fatal("conflicting asm label for function '%s'",
+						    d.name);
+				free(fn->sym->name);
+				fn->sym->name = brkcc_xstrdup(d.asm_name);
+			}
+		} else if (target && target->is_function && target->sym) {
+			fn->sym = target->sym;
+		}
+	}
 	if (!fn->sym)
-		fn->sym = brkcc_new_sym(d.name, BRKCC_SEC_TEXT, 0, 4);
+		fn->sym = brkcc_new_sym(d.asm_name ? d.asm_name : d.name,
+					BRKCC_SEC_TEXT, 0, 4);
 	if (is_static)
 		brkcc_make_local_sym(fn->sym);
 	if (d.is_weak && !fn->sym->is_static)
@@ -2727,7 +2847,8 @@ static long eval_const(struct brkcc_node *n)
 		return v;
 	}
 	default:
-		brkcc_fatal("not a constant expression");
+		brkcc_fatal("%d:%d: not a constant expression",
+			    cur_token()->line, cur_token()->col);
 		return 0;
 	}
 }
@@ -2985,6 +3106,7 @@ struct init {
 };
 
 static struct init *parse_initializer(struct brkcc_type *ty);
+static struct brkcc_type *copy_incomplete_array(struct brkcc_type *ty);
 static void add_data_reloc(struct brkcc_sym *s, int offset, struct brkcc_sym *target,
 			   long addend);
 static void clear_data_reloc_range(struct brkcc_sym *s, int offset, int size);
@@ -3010,12 +3132,28 @@ static void parse_global_var(struct declarator d, bool is_static,
 		brkcc_fatal("variable-length array '%s' cannot have file scope", d.name);
 	if (d.cleanup)
 		brkcc_fatal("cleanup attribute requires automatic storage");
+	d.ty = copy_incomplete_array(d.ty);
 	if (brkcc_is_aggregate(d.ty) && !d.ty->is_complete)
 		brkcc_fatal("incomplete type for '%s'", d.name);
 	v = brkcc_find_global(d.name);
 	if (v && v->is_function)
 		brkcc_fatal("'%s' is already a function", d.name);
 	has_init = is("=");
+	if (d.asm_name && !has_init && !d.alias) {
+		struct brkcc_obj *target = brkcc_find_global(d.asm_name);
+
+		if (target && target->sym && !target->is_function) {
+			if (!v)
+				v = brkcc_new_global(d.name, d.ty);
+			else
+				v->ty = d.ty;
+			v->is_function = false;
+			v->defined = true;
+			v->is_tentative = true;
+			v->sym = target->sym;
+			return;
+		}
+	}
 	if (d.alias) {
 		if (has_init)
 			brkcc_fatal("alias variable '%s' cannot have an initializer",
@@ -3031,7 +3169,8 @@ static void parse_global_var(struct declarator d, bool is_static,
 		v->is_function = false;
 		v->defined = true;
 		v->is_tentative = false;
-		s = brkcc_new_sym(d.name, BRKCC_SEC_BSS, d.ty->size, d.ty->align);
+		s = brkcc_new_sym(d.asm_name ? d.asm_name : d.name,
+				  BRKCC_SEC_BSS, d.ty->size, d.ty->align);
 		s->defined = true;
 		{
 			struct brkcc_obj *target = brkcc_find_global(d.alias);
@@ -3079,8 +3218,8 @@ static void parse_global_var(struct declarator d, bool is_static,
 	if (d.ty->kind == BRKCC_TY_ARRAY && d.ty->array_len < 0) {
 		int len;
 
-		if (is_extern && !has_init) {
-			/* An incomplete extern array is completed by a definition. */
+		if ((is_extern || !init) && !has_init) {
+			/* Completed by a later definition. */
 		} else {
 			if (!init)
 				brkcc_fatal("array size is missing for '%s'", d.name);
@@ -3090,8 +3229,9 @@ static void parse_global_var(struct declarator d, bool is_static,
 				len = init->max_index;
 			else
 				brkcc_fatal("cannot infer array size for '%s'", d.name);
-			if (len <= 0)
-				brkcc_fatal("zero-length array '%s'", d.name);
+			if (len < 0)
+				brkcc_fatal("cannot infer array size for '%s'",
+					    d.name);
 			d.ty->array_len = len;
 			d.ty->size = d.ty->base->size * len;
 		}
@@ -3110,7 +3250,8 @@ static void parse_global_var(struct declarator d, bool is_static,
 	v->is_function = false;
 	s = v->sym;
 	if (!s) {
-		s = brkcc_new_sym(d.name, BRKCC_SEC_BSS, d.ty->size, d.ty->align);
+		s = brkcc_new_sym(d.asm_name ? d.asm_name : d.name,
+				  BRKCC_SEC_BSS, d.ty->size, d.ty->align);
 		v->sym = s;
 	}
 	if (is_static)
@@ -3143,8 +3284,6 @@ static void parse_global_var(struct declarator d, bool is_static,
 		s->defined = false;
 		s->sec = section_attr_kind(d.section, s->is_tls, false);
 	} else {
-		if (d.ty->kind == BRKCC_TY_ARRAY && d.ty->array_len < 0)
-			brkcc_fatal("array size is missing for '%s'", d.name);
 		v->defined = true;
 		v->is_tentative = true;
 		s->defined = true;
@@ -3152,9 +3291,9 @@ static void parse_global_var(struct declarator d, bool is_static,
 		s->size = d.ty->size;
 	}
 	if (d.ty->size <= 0 &&
-	    !(is_extern && !has_init && d.ty->kind == BRKCC_TY_ARRAY) &&
-	    !(brkcc_is_aggregate(d.ty) && d.ty->is_complete) &&
-	    !(d.ty->kind == BRKCC_TY_ARRAY && d.ty->array_len >= 0))
+	    !(d.ty->kind == BRKCC_TY_ARRAY &&
+	      (d.ty->array_len >= 0 || !has_init)) &&
+	    !(brkcc_is_aggregate(d.ty) && d.ty->is_complete))
 		brkcc_fatal("incomplete type for '%s'", d.name);
 }
 
@@ -3467,6 +3606,18 @@ static struct init *parse_initializer(struct brkcc_type *ty)
 	return in;
 }
 
+static bool comma_before_designator(void)
+{
+	int k;
+
+	if (!is(","))
+		return false;
+	k = tok_pos + 1;
+	return brkcc_tokens[k].text &&
+	       (!strcmp(brkcc_tokens[k].text, ".") ||
+		!strcmp(brkcc_tokens[k].text, "["));
+}
+
 static struct init *parse_flat(struct brkcc_type *ty)
 {
 	struct init *in;
@@ -3501,7 +3652,7 @@ static struct init *parse_flat(struct brkcc_type *ty)
 		for (i = 0; i < n; i++) {
 			init_add(in, parse_flat(ty->base), i);
 			if (i + 1 < n) {
-				if (is("}"))
+				if (is("}") || comma_before_designator())
 					break;
 				expect(",");
 				if (is("}"))
@@ -3532,7 +3683,7 @@ static struct init *parse_flat(struct brkcc_type *ty)
 			      brkcc_is_aggregate(ty->members[i].ty)))
 				continue;
 			if (added > 0) {
-				if (is("}"))
+				if (is("}") || comma_before_designator())
 					break;
 				expect(",");
 				if (is("}"))
@@ -4120,6 +4271,19 @@ static struct brkcc_obj *new_scoped_obj(const char *name, struct brkcc_type *ty,
 	return o;
 }
 
+static struct brkcc_type *copy_incomplete_array(struct brkcc_type *ty)
+{
+	struct brkcc_type *n;
+
+	if (ty->kind != BRKCC_TY_ARRAY || ty->array_len != -1 ||
+	    ty->is_vla)
+		return ty;
+	n = brkcc_ty_array(ty->base, ty->array_len);
+	n->quals = ty->quals;
+	n->attr_align = ty->attr_align;
+	return n;
+}
+
 static void infer_local_array_size(struct brkcc_type *ty, struct init *in,
 				   const char *name)
 {
@@ -4135,8 +4299,8 @@ static void infer_local_array_size(struct brkcc_type *ty, struct init *in,
 		len = in->max_index;
 	else
 		brkcc_fatal("cannot infer size of array '%s'", name);
-	if (len <= 0)
-		brkcc_fatal("zero-length array '%s'", name);
+	if (len < 0)
+		brkcc_fatal("cannot infer size of array '%s'", name);
 	ty->array_len = len;
 	ty->size = ty->base->size * len;
 }
@@ -4185,6 +4349,7 @@ static struct brkcc_node *parse_local_decl(void)
 			brkcc_fatal("variable name is missing");
 		if (d.cleanup && (is_static || is_extern))
 			brkcc_fatal("cleanup attribute requires automatic storage");
+		d.ty = copy_incomplete_array(d.ty);
 		if (d.ty->is_vla) {
 			struct brkcc_node *alloc;
 			struct brkcc_obj *vla;
@@ -4208,10 +4373,20 @@ static struct brkcc_node *parse_local_decl(void)
 			break;
 		}
 		if (d.ty->kind == BRKCC_TY_FUNC) {
+			struct brkcc_obj *fn;
+
 			if (is_static)
 				brkcc_fatal("block-scope static function declaration '%s'",
 				      d.name);
 			declare_function(d, false);
+			fn = get_function_obj(d.name);
+			{
+				struct brkcc_obj *local =
+					new_scoped_obj(d.name, d.ty, fn->sym);
+
+				local->is_function = true;
+				local->defined = fn->defined;
+			}
 			if (consume("="))
 				brkcc_fatal("function '%s' cannot have an initialiser",
 				      d.name);
@@ -4266,12 +4441,21 @@ static struct brkcc_node *parse_local_decl(void)
 				if (g->is_function)
 					brkcc_fatal("extern '%s' is a function",
 					      d.name);
-				if (g->ty->size != d.ty->size)
+				if (g->ty->kind == BRKCC_TY_ARRAY &&
+				    g->ty->array_len < 0 &&
+				    d.ty->kind == BRKCC_TY_ARRAY &&
+				    d.ty->array_len >= 0) {
+					g->ty = d.ty;
+					g->sym->size = d.ty->size;
+					g->sym->align = d.ty->align;
+				} else if (g->ty->size != d.ty->size) {
 					brkcc_fatal("conflicting types for extern '%s'",
 					      d.name);
+				}
 				s = g->sym;
 			} else {
-				s = brkcc_new_sym(d.name,
+				s = brkcc_new_sym(d.asm_name ? d.asm_name :
+								     d.name,
 					    section_attr_kind(d.section,
 							      d.is_tls, false),
 					    d.ty->size, d.ty->align);
@@ -4362,26 +4546,35 @@ static struct brkcc_node *wrap_block(struct brkcc_node *body)
 static void parse_static_assert(void)
 {
 	struct brkcc_node *e;
+	const char *msg;
 	long v;
 
 	expect("(");
 	e = parse_assign();
 	expect(",");
-	if (is_kind(BRKCC_TK_STR))
+	if (is_kind(BRKCC_TK_STR)) {
+		msg = (const char *)cur_token()->str;
 		tok_pos++;
-	else
+	} else {
 		brkcc_fatal("expected string literal in _Static_assert");
+		msg = "";
+	}
 	expect(")");
 	expect(";");
 	if (!const_expr_p(e))
 		brkcc_fatal("_Static_assert expression is not constant");
 	v = eval_const(e);
 	if (!v)
-		brkcc_fatal("static assertion failed");
+		brkcc_fatal("static assertion failed: %s", msg);
 }
 
 static struct brkcc_node *parse_stmt(void)
 {
+	while (is("__attribute__") || is("__attribute")) {
+		(void)parse_attributes();
+		if (consume(";"))
+			return brkcc_new_node(BRKCC_ND_NULL);
+	}
 	if (consume("_Static_assert")) {
 		parse_static_assert();
 		return brkcc_new_node(BRKCC_ND_NULL);
@@ -4404,12 +4597,14 @@ static struct brkcc_node *parse_stmt(void)
 		struct brkcc_node *n = brkcc_new_node(BRKCC_ND_SWITCH);
 		struct switch_ctx ctx;
 
+		parser_scope_enter();
 		expect("(");
 		n->cond = parse_expr();
 		if (!brkcc_is_integer(brkcc_decay(n->cond->ty)))
 			brkcc_fatal("switch condition must have an integer type");
 		expect(")");
 		ctx.cases = NULL;
+		ctx.unsigned_cases = false;
 		ctx.prev = switches;
 		switches = &ctx;
 		{
@@ -4421,22 +4616,36 @@ static struct brkcc_node *parse_stmt(void)
 		}
 		switches = ctx.prev;
 		n->cases = ctx.cases;
+		n->case_unsigned = ctx.unsigned_cases;
+		parser_scope_leave();
 		return n;
 	}
 	if (consume("case")) {
 		struct brkcc_node *n;
 		struct brkcc_case_entry *e;
+		struct brkcc_node *lo;
 		long val;
 		long val_hi;
+		bool uns;
 
 		if (!switches)
 			brkcc_fatal("case outside switch");
-		val = eval_const(parse_expr());
+		lo = parse_expr();
+		val = eval_const(lo);
+		uns = lo->ty->is_unsigned;
 		val_hi = val;
-		if (consume("..."))
-			val_hi = eval_const(parse_expr());
-		if (val_hi < val)
-			brkcc_fatal("empty case range");
+		if (consume("...")) {
+			struct brkcc_node *hi = parse_expr();
+
+			val_hi = eval_const(hi);
+			uns = uns || hi->ty->is_unsigned;
+		}
+		if (uns)
+			switches->unsigned_cases = true;
+		if ((uns ? (unsigned long)val_hi < (unsigned long)val :
+			   val_hi < val))
+			brkcc_fatal("%d:%d: empty case range",
+				    cur_token()->line, cur_token()->col);
 		expect(":");
 		for (e = switches->cases; e; e = e->next) {
 			if (e->is_default)
@@ -4509,17 +4718,20 @@ static struct brkcc_node *parse_stmt(void)
 	if (consume("if")) {
 		struct brkcc_node *n = brkcc_new_node(BRKCC_ND_IF);
 
+		parser_scope_enter();
 		expect("(");
 		n->cond = to_cond(parse_expr());
 		expect(")");
 		n->then = parse_stmt();
 		if (consume("else"))
 			n->els = parse_stmt();
+		parser_scope_leave();
 		return n;
 	}
 	if (consume("while")) {
 		struct brkcc_node *n = brkcc_new_node(BRKCC_ND_WHILE);
 
+		parser_scope_enter();
 		expect("(");
 		n->cond = to_cond(parse_expr());
 		expect(")");
@@ -4533,6 +4745,7 @@ static struct brkcc_node *parse_stmt(void)
 			cleanup_loop_level = sl;
 			cleanup_break_level = sb;
 		}
+		parser_scope_leave();
 		return n;
 	}
 	if (consume("do")) {
@@ -4540,6 +4753,7 @@ static struct brkcc_node *parse_stmt(void)
 		struct cleanup_level *sl = cleanup_loop_level;
 		struct cleanup_level *sb = cleanup_break_level;
 
+		parser_scope_enter();
 		cleanup_loop_level = cleanup_levels;
 		cleanup_break_level = cleanup_levels;
 		n->body = parse_stmt();
@@ -4550,11 +4764,13 @@ static struct brkcc_node *parse_stmt(void)
 		n->cond = to_cond(parse_expr());
 		expect(")");
 		expect(";");
+		parser_scope_leave();
 		return n;
 	}
 	if (consume("for")) {
 		struct brkcc_node *n = brkcc_new_node(BRKCC_ND_FOR);
 
+		parser_scope_enter();
 		expect("(");
 		brkcc_enter_scope();
 		cleanup_level_push();
@@ -4587,6 +4803,7 @@ static struct brkcc_node *parse_stmt(void)
 			cleanup_break_level = sb;
 		}
 		brkcc_leave_scope();
+		parser_scope_leave();
 		{
 			struct cleanup_level *lvl = cleanup_level_pop();
 			struct brkcc_node *blk;
@@ -4766,6 +4983,7 @@ static struct brkcc_node *parse_primary(void)
 			} else {
 				struct brkcc_type *aty = parse_type_name();
 
+				aty = brkcc_decay(aty);
 				expect(":");
 				e = parse_assign();
 				if (types_compatible_generic(ct, aty)) {
@@ -4975,7 +5193,8 @@ static struct brkcc_member *find_member(struct brkcc_type *ty, const char *name)
 	struct brkcc_member *m;
 
 	if (!brkcc_is_aggregate(ty))
-		brkcc_fatal("member access on a non-struct/union type");
+		brkcc_fatal("%d:%d: member access on a non-struct/union type",
+			    cur_token()->line, cur_token()->col);
 	if (!ty->is_complete)
 		brkcc_fatal("member access on an incomplete type");
 	m = find_member_at(ty, name, 0);
@@ -5037,6 +5256,51 @@ static struct brkcc_node *parse_builtin_offsetof(void)
 	}
 	expect(")");
 	return brkcc_new_num(off);
+}
+
+static struct brkcc_node *parse_builtin_lib_call(const char *name,
+						 struct brkcc_type *ret,
+						 struct brkcc_type **ptypes,
+						 int nptypes)
+{
+	struct brkcc_obj *fn = get_function_obj(name);
+	struct brkcc_node *call = brkcc_new_node(BRKCC_ND_CALL);
+	int nargs = 0;
+	int cap = 0;
+
+	if (fn_state_for(fn)->implicit) {
+		struct brkcc_param *params = NULL;
+		int i;
+
+		if (nptypes > 0) {
+			params = brkcc_xcalloc((size_t)nptypes,
+					       sizeof(*params));
+			for (i = 0; i < nptypes; i++)
+				params[i].ty = ptypes[i];
+		}
+		fn->ty = brkcc_ty_func(ret, params, nptypes, false);
+		fn_state_for(fn)->implicit = false;
+	}
+	call->var = fn;
+	if (!consume(")")) {
+		for (;;) {
+			if (nargs == cap) {
+				cap = cap ? cap * 2 : 8;
+				call->args = brkcc_xrealloc(
+					call->args,
+					(size_t)cap * sizeof(*call->args));
+			}
+			call->args[nargs++] = parse_assign();
+			if (!consume(",")) {
+				expect(")");
+				break;
+			}
+		}
+	}
+	call->nargs = nargs;
+	apply_call_type(call);
+	record_pending_call(call);
+	return call;
 }
 
 static struct brkcc_node *parse_builtin_call(struct brkcc_node *n)
@@ -5209,6 +5473,15 @@ static struct brkcc_node *parse_builtin_call(struct brkcc_node *n)
 				   new_cmp(BRKCC_ND_NE, e, e));
 		return new_binary(BRKCC_ND_LOGAND, notinf, notnan);
 	}
+	if (!strcmp(name, "__builtin_abort")) {
+		return parse_builtin_lib_call("abort", brkcc_ty_void, NULL, 0);
+	}
+	if (!strcmp(name, "__builtin_exit")) {
+		struct brkcc_type *p[1];
+
+		p[0] = brkcc_ty_int;
+		return parse_builtin_lib_call("exit", brkcc_ty_void, p, 1);
+	}
 	if (!strcmp(name, "__builtin_trap")) {
 		struct brkcc_node *n;
 
@@ -5290,6 +5563,112 @@ static struct brkcc_node *parse_builtin_call(struct brkcc_node *n)
 		if (brkcc_scope)
 			n->ret_tmp = new_temp_local(n->ty);
 		return n;
+	}
+	{
+		struct brkcc_type *cv = brkcc_qualify(brkcc_ty_void,
+						      BRKCC_QUAL_CONST);
+		struct brkcc_type *cc = brkcc_qualify(brkcc_ty_char,
+						      BRKCC_QUAL_CONST);
+		struct brkcc_type *vp = brkcc_ty_ptr(brkcc_ty_void);
+		struct brkcc_type *cp = brkcc_ty_ptr(brkcc_ty_char);
+		struct brkcc_type *ccp = brkcc_ty_ptr(cc);
+		struct brkcc_type *cvp = brkcc_ty_ptr(cv);
+		struct brkcc_type *p[3];
+
+		if (!strcmp(name, "__builtin_memcpy") ||
+		    !strcmp(name, "__builtin_memmove")) {
+			p[0] = vp;
+			p[1] = cvp;
+			p[2] = brkcc_ty_ulong;
+			return parse_builtin_lib_call(
+				name[strlen(name) - 1] == 'e' ? "memmove" :
+								 "memcpy",
+				vp, p, 3);
+		}
+		if (!strcmp(name, "__builtin_memset")) {
+			p[0] = vp;
+			p[1] = brkcc_ty_int;
+			p[2] = brkcc_ty_ulong;
+			return parse_builtin_lib_call("memset", vp, p, 3);
+		}
+		if (!strcmp(name, "__builtin_memcmp")) {
+			p[0] = cvp;
+			p[1] = cvp;
+			p[2] = brkcc_ty_ulong;
+			return parse_builtin_lib_call("memcmp", brkcc_ty_int,
+						      p, 3);
+		}
+		if (!strcmp(name, "__builtin_strlen")) {
+			p[0] = ccp;
+			return parse_builtin_lib_call("strlen",
+						      brkcc_ty_ulong, p, 1);
+		}
+		if (!strcmp(name, "__builtin_strcpy") ||
+		    !strcmp(name, "__builtin_strncpy")) {
+			bool n = !strcmp(name, "__builtin_strncpy");
+
+			p[0] = cp;
+			p[1] = ccp;
+			if (n)
+				p[2] = brkcc_ty_ulong;
+			return parse_builtin_lib_call(n ? "strncpy" : "strcpy",
+						      cp, p, n ? 3 : 2);
+		}
+		if (!strcmp(name, "__builtin_strcat") ||
+		    !strcmp(name, "__builtin_strncat")) {
+			bool n = !strcmp(name, "__builtin_strncat");
+
+			p[0] = cp;
+			p[1] = ccp;
+			if (n)
+				p[2] = brkcc_ty_ulong;
+			return parse_builtin_lib_call(n ? "strncat" : "strcat",
+						      cp, p, n ? 3 : 2);
+		}
+		if (!strcmp(name, "__builtin_strcmp") ||
+		    !strcmp(name, "__builtin_strncmp")) {
+			bool n = !strcmp(name, "__builtin_strncmp");
+
+			p[0] = ccp;
+			p[1] = ccp;
+			if (n)
+				p[2] = brkcc_ty_ulong;
+			return parse_builtin_lib_call(n ? "strncmp" : "strcmp",
+						      brkcc_ty_int, p,
+						      n ? 3 : 2);
+		}
+		if (!strcmp(name, "__builtin_strchr") ||
+		    !strcmp(name, "__builtin_strrchr")) {
+			p[0] = ccp;
+			p[1] = brkcc_ty_int;
+			return parse_builtin_lib_call(
+				!strcmp(name, "__builtin_strchr") ? "strchr" :
+								   "strrchr",
+				cp, p, 2);
+		}
+		if (!strcmp(name, "__builtin_strdup")) {
+			p[0] = ccp;
+			return parse_builtin_lib_call("strdup", cp, p, 1);
+		}
+		if (!strcmp(name, "__builtin_malloc")) {
+			p[0] = brkcc_ty_ulong;
+			return parse_builtin_lib_call("malloc", vp, p, 1);
+		}
+		if (!strcmp(name, "__builtin_calloc")) {
+			p[0] = brkcc_ty_ulong;
+			p[1] = brkcc_ty_ulong;
+			return parse_builtin_lib_call("calloc", vp, p, 2);
+		}
+		if (!strcmp(name, "__builtin_realloc")) {
+			p[0] = vp;
+			p[1] = brkcc_ty_ulong;
+			return parse_builtin_lib_call("realloc", vp, p, 2);
+		}
+		if (!strcmp(name, "__builtin_free")) {
+			p[0] = vp;
+			return parse_builtin_lib_call("free", brkcc_ty_void,
+						      p, 1);
+		}
 	}
 	{
 		size_t nlen = strlen(name);
@@ -5625,6 +6004,7 @@ static struct brkcc_node *parse_compound_literal(struct brkcc_type *ty)
 	struct brkcc_node *lv;
 	struct init *in;
 
+	ty = copy_incomplete_array(ty);
 	in = parse_initializer(ty);
 	infer_local_array_size(ty, in, "<compound literal>");
 	if (ty->kind == BRKCC_TY_VOID || ty->kind == BRKCC_TY_FUNC ||
@@ -5748,16 +6128,33 @@ static struct brkcc_node *parse_unary(void)
 			u->ret_tmp = new_temp_local(e->ty);
 		return u;
 	}
-	if (consume("_Alignof") || consume("__alignof__")) {
-		if (is("(") && is_typename_at(tok_pos + 1)) {
-			struct brkcc_type *ty;
+	{
+		bool gnualign = is("__alignof__") || is("__alignof");
 
-			tok_pos++;
-			ty = parse_type_name();
-			expect(")");
-			return brkcc_new_num(ty->align ? ty->align : 1);
+		if (consume("_Alignof") || consume("__alignof__") ||
+		    consume("__alignof")) {
+			if (is("(") && is_typename_at(tok_pos + 1)) {
+				struct brkcc_type *ty;
+
+				tok_pos++;
+				ty = parse_type_name();
+				expect(")");
+				return brkcc_new_num(ty->attr_align > ty->align ?
+							     ty->attr_align :
+							     (ty->align ? ty->align : 1));
+			}
+			if (gnualign && consume("(")) {
+				struct brkcc_node *e = parse_expr();
+				long a;
+
+				expect(")");
+				a = e->ty->attr_align > e->ty->align ?
+					    e->ty->attr_align :
+					    e->ty->align;
+				return brkcc_new_num(a ? a : 1);
+			}
+			brkcc_fatal("_Alignof requires a type name");
 		}
-		brkcc_fatal("_Alignof requires a type name");
 	}
 	if (consume("sizeof")) {
 		if (is("(") && is_typename_at(tok_pos + 1)) {
@@ -5914,6 +6311,89 @@ static struct brkcc_node *parse_logor(void)
 	return n;
 }
 
+static struct brkcc_type *composite_type(struct brkcc_type *a,
+					 struct brkcc_type *b)
+{
+	unsigned int q = a->quals | b->quals;
+	struct brkcc_type *base;
+	struct brkcc_type *r;
+
+	if (a == b)
+		return a;
+	if (a->kind != b->kind)
+		return NULL;
+	switch (a->kind) {
+	case BRKCC_TY_PTR:
+		base = composite_type(a->base, b->base);
+		if (!base)
+			return NULL;
+		r = brkcc_ty_ptr(base);
+		r->quals = q;
+		return r;
+	case BRKCC_TY_ARRAY:
+		base = composite_type(a->base, b->base);
+		if (!base)
+			return NULL;
+		if (a->array_len >= 0 && b->array_len >= 0 &&
+		    a->array_len != b->array_len)
+			return NULL;
+		if (a->is_vla || b->is_vla)
+			r = brkcc_ty_vla(base, a->is_vla ? a->vla_len :
+							  b->vla_len);
+		else
+			r = brkcc_ty_array(base, a->array_len >= 0 ?
+						 a->array_len : b->array_len);
+		r->quals = q;
+		return r;
+	case BRKCC_TY_FUNC:
+		if (!types_compatible_generic(a, b))
+			return NULL;
+		return a;
+	case BRKCC_TY_STRUCT:
+	case BRKCC_TY_UNION:
+		if (brkcc_unqualify(a) != brkcc_unqualify(b))
+			return NULL;
+		return brkcc_qualify(brkcc_unqualify(a), q);
+	default:
+		if (!types_compatible_generic(brkcc_unqualify(a),
+					     brkcc_unqualify(b)))
+			return NULL;
+		return brkcc_qualify(brkcc_unqualify(a), q);
+	}
+}
+
+static struct brkcc_type *composite_pointer_type(struct brkcc_type *a,
+						 struct brkcc_type *b)
+{
+	struct brkcc_type *base;
+	struct brkcc_type *r;
+
+	if (a->kind != BRKCC_TY_PTR || b->kind != BRKCC_TY_PTR)
+		return NULL;
+	if (brkcc_unqualify(a->base)->kind == BRKCC_TY_VOID ||
+	    brkcc_unqualify(b->base)->kind == BRKCC_TY_VOID)
+		base = brkcc_qualify(brkcc_ty_void,
+				     a->base->quals | b->base->quals);
+	else
+		base = composite_type(a->base, b->base);
+	if (!base)
+		return NULL;
+	r = brkcc_ty_ptr(base);
+	return r;
+}
+
+static bool null_pointer_constant(struct brkcc_node *n)
+{
+	while (n->kind == BRKCC_ND_CAST) {
+		if (n->ty->kind != BRKCC_TY_PTR || n->ty->quals ||
+		    n->ty->base->kind != BRKCC_TY_VOID ||
+		    n->ty->base->quals)
+			return false;
+		n = n->lhs;
+	}
+	return n->kind == BRKCC_ND_NUM && n->val == 0;
+}
+
 static struct brkcc_node *parse_cond(void)
 {
 	struct brkcc_node *n = parse_logor();
@@ -5949,9 +6429,29 @@ static struct brkcc_node *parse_cond(void)
 			c->ty = convert_arith(&then, &els);
 		} else if (brkcc_is_ptr_like(then->ty) ||
 			   brkcc_is_ptr_like(els->ty)) {
-			if (brkcc_is_ptr_like(then->ty) && brkcc_is_ptr_like(els->ty)) {
+			bool tnull = null_pointer_constant(then);
+			bool enull = null_pointer_constant(els);
+
+			if (tnull && !enull) {
+				then = cast_node(then, els->ty);
+				c->ty = els->ty;
+			} else if (enull && !tnull) {
 				els = cast_node(els, then->ty);
 				c->ty = then->ty;
+			} else if (brkcc_is_ptr_like(then->ty) && brkcc_is_ptr_like(els->ty)) {
+				struct brkcc_type *pt =
+					composite_pointer_type(
+						brkcc_decay(then->ty),
+						brkcc_decay(els->ty));
+
+				if (pt) {
+					then = cast_node(then, pt);
+					els = cast_node(els, pt);
+					c->ty = pt;
+				} else {
+					els = cast_node(els, then->ty);
+					c->ty = then->ty;
+				}
 			} else if (brkcc_is_ptr_like(then->ty)) {
 				els = cast_node(els, then->ty);
 				c->ty = then->ty;

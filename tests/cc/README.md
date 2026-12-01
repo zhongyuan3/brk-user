@@ -207,6 +207,16 @@ cc -std=gnu99 -ffreestanding /home/tests/cc/pp_char_if.c -o /tmp/pp_char_if
 /tmp/pp_char_if
 cc -std=gnu99 -ffreestanding /home/tests/cc/gnu_math_builtins.c -o /tmp/gnu_math_builtins
 /tmp/gnu_math_builtins
+cc -std=gnu99 -ffreestanding /home/tests/cc/c11_alignas.c -o /tmp/c11_alignas
+/tmp/c11_alignas
+cc -std=gnu99 -ffreestanding /home/tests/cc/gnu_ident_literals.c -o /tmp/gnu_ident_literals
+/tmp/gnu_ident_literals
+cc -std=gnu99 -ffreestanding /home/tests/cc/c11_qualifiers.c -o /tmp/c11_qualifiers
+/tmp/c11_qualifiers
+cc -std=gnu99 -ffreestanding /home/tests/cc/gnu_scope.c -o /tmp/gnu_scope
+/tmp/gnu_scope
+cc -std=gnu99 -ffreestanding /home/tests/cc/gnu_asm_label.c -o /tmp/gnu_asm_label
+/tmp/gnu_asm_label
 cc -std=gnu99 -ffreestanding /home/tests/cc/c99_offsetof_array.c -o /tmp/c99_offsetof_array
 /tmp/c99_offsetof_array
 cc -std=gnu99 -ffreestanding /home/tests/cc/gnu_mode_attr.c -o /tmp/gnu_mode_attr
@@ -231,6 +241,8 @@ cc -fpic -dynamic-linker /lib/ld-musl-riscv64.so.1 -crt1 /usr/lib/crt1.o \
 # in the image; see `make musl-shared`):
 # cc -fpic -dynamic-linker /lib/ld-musl-riscv64.so.1 \
 #    -crt1 /usr/lib/crt1.o /home/tests/cc/hosted.c -o /tmp/dynamic_hosted
+cc /home/tests/cc/hosted_builtins.c -o /tmp/hosted_builtins
+/tmp/hosted_builtins
 
 # Front-end feature fixtures
 cc -ffreestanding /home/tests/cc/front_float.c -o /tmp/front_float
@@ -255,6 +267,18 @@ cc -ffreestanding -S /home/tests/cc/hello.c -o /tmp/hello.s
 Expected results:
 
 - `hello`: `hello from cc`
+- `c11_generic`: `22021234110001`
+- `gnu_init_ext`: `11113458111057770`
+- `gnu_builtin_overflow`: `1103111011111101`
+- `gnu_cleanup`: `21723182319abcxyz0baXbcaX01z`
+- `pp_char_if`: `101111`
+- `gnu_math_builtins`: `1111111111`
+- `c11_alignas`: `1111111`
+- `gnu_ident_literals`: `121`
+- `c11_qualifiers`: `1111111`
+- `gnu_scope`: `01020`
+- `gnu_asm_label`: `74`
+- `hosted_builtins`: `142171`
 - `smoke`:
 
   ```text

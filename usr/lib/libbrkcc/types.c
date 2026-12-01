@@ -397,18 +397,31 @@ struct brkcc_obj *brkcc_new_local(const char *name, struct brkcc_type *ty, bool 
 		      int param_index)
 {
 	struct brkcc_obj *o = brkcc_xcalloc(1, sizeof(*o));
-	int alloc;
 
-	if (ty->size <= 0)
+	if (ty->size <= 0 &&
+	    !(ty->kind == BRKCC_TY_ARRAY && ty->array_len >= 0) &&
+	    !(brkcc_is_aggregate(ty) && ty->is_complete))
 		brkcc_fatal("incomplete type for local '%s'", name);
-	alloc = ty->size > 8 ? brkcc_align_to(ty->size, 8) : 8;
-	brkcc_locals_size += alloc;
 	o->name = brkcc_xstrdup(name);
 	o->ty = ty;
 	o->is_local = true;
 	o->is_param = is_param;
 	o->param_index = param_index;
-	o->offset = brkcc_locals_size;
+	{
+		int align = ty->align;
+		int alloc;
+
+		if (ty->attr_align > align)
+			align = ty->attr_align;
+		if (align < 8)
+			align = 8;
+		if (align > 16)
+			brkcc_fatal("automatic alignment %d is not supported", align);
+		alloc = ty->size > 8 ? brkcc_align_to(ty->size, 8) : 8;
+		brkcc_locals_size = brkcc_align_to(brkcc_locals_size + alloc,
+						   align);
+		o->offset = brkcc_locals_size;
+	}
 	o->next = brkcc_scope->vars;
 	brkcc_scope->vars = o;
 	return o;

@@ -2849,7 +2849,8 @@ static void gen_stmt(struct brkcc_node *n)
 		gen_expr(n->cond);
 		brkcc_i_mv(BRKCC_A1, BRKCC_A0);
 		for (e = n->cases; e; e = e->next) {
-			int lt = brkcc_decay(n->cond->ty)->is_unsigned ? 6 : 4;
+			int lt = (brkcc_decay(n->cond->ty)->is_unsigned ||
+				  n->case_unsigned) ? 6 : 4;
 
 			if (e->is_default) {
 				def = e;

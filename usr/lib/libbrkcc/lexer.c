@@ -549,6 +549,22 @@ static long lex_number(void)
 			v = v * (unsigned long)base + (unsigned long)c;
 			advancec();
 		}
+	} else if (peekc() == '0' &&
+		   (peekc2() == 'b' || peekc2() == 'B')) {
+		bool any = false;
+
+		advancec();
+		advancec();
+		base = 2;
+		while (peekc() == '0' || peekc() == '1') {
+			v = v * 2 + (unsigned long)(advancec() - '0');
+			any = true;
+		}
+		if (!any)
+			brkcc_fatal("%d:%d: malformed binary literal", line, col);
+		if (peekc() >= '0' && peekc() <= '9')
+			brkcc_fatal("%d:%d: invalid digit in binary literal",
+			      line, col);
 	} else {
 		if (peekc() == '0')
 			base = 8;
@@ -596,7 +612,8 @@ static long lex_number(void)
 
 bool brkcc_starts_ident(int c)
 {
-	return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_';
+	return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+	       c == '_' || c == '$' || c >= 0x80;
 }
 
 bool brkcc_is_ident_char(int c)

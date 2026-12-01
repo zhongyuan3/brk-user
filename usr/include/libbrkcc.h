@@ -311,6 +311,7 @@ struct brkcc_node {
 	int bit_offset;
 	int bit_width;
 	int bit_access;
+	bool case_unsigned;
 	struct brkcc_obj *ret_tmp;  /* hidden result temporary for aggregate calls */
 	struct brkcc_obj **arg_temps; /* per-argument aggregate copies, or NULL */
 	int case_label;

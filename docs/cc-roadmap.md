@@ -123,17 +123,30 @@ compiler with common GNU extensions and standard ELF support.
 45. Dynamic musl links accept the usual stub libraries (`-lm`, `-ldl`,
     `-lpthread`, `-lrt`, `-lutil`, `-lresolv`, `-lcrypt`) whose symbols
     live in `libc.so`.
+46. TCC tests2 compatibility sweep: `$`/UTF-8 identifiers, binary
+    literals, libc-backed builtins (`memcpy`/string/allocation/abort),
+    `_Alignas` and `__alignof__(expr)`, `typeof_unqual`/`_Atomic`,
+    parameter array qualifiers, composite pointer types for `?:`,
+    array decay in `_Generic` associations, scoped enumerators and
+    typedefs, block-scope function declarations, `__asm__` symbol
+    labels, zero-length/tentative arrays, unsigned case ranges and
+    empty aggregate locals/calls.
 
 ## Remaining C99 work
 
 - `_Imaginary` (an optional C99 feature; rejected explicitly).
-- Remaining initializer edge cases and constraint diagnostics.
+- Remaining initializer edge cases and constraint diagnostics,
+  including nested designator continuation and static label-address
+  initializers.
+- K&R-style function definitions and VLA parameter bounds that refer to
+  earlier parameters.
 - Remaining integer conversion rules.
 - Signedness and unsigned arithmetic in `#if` expressions.
 
 ## Remaining GNU work
 
-- Extended inline asm and `__int128`.
+- Extended inline asm (basic asm statements, asm goto and operands) and
+  `__int128`.
 - `__builtin_alloca` (needs a separate allocation area because
   expression codegen keeps temporaries at SP-relative offsets).
 
