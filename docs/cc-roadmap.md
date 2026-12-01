@@ -117,6 +117,9 @@ compiler with common GNU extensions and standard ELF support.
     `offsetof`-style address constants in array sizes.  Lua 5.5.1
     builds as a dynamic musl program and runs a script exercising
     tables, closures and formatted output.
+44. GNU `__attribute__((mode(...)))` for `QI`/`HI`/`SI`/`DI`/`word`/
+    `pointer` integer typedefs, `SF`/`DF` floating types, and struct
+    members.
 
 ## Remaining C99 work
 

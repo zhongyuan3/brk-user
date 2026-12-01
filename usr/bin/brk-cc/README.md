@@ -170,6 +170,7 @@ Expressions:
   (the latter uses the 8-byte double representation): arithmetic,
   comparisons, casts, `i`/`j` imaginary literals, `__builtin_complex`
   and LP64D function passing/return
+- GNU `__attribute__((mode(...)))` sized integer/floating types
 - GNU `__attribute__((cleanup(fn)))` on automatic variables
 - Math builtins: `__builtin_inf`/`huge_val`, `__builtin_nan`/`nans`,
   `__builtin_isinf`, `__builtin_isfinite`, `__builtin_fabs` and

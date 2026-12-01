@@ -159,6 +159,7 @@ struct cc_attr {
 	char *section;
 	char *alias;
 	char *cleanup;
+	char *mode;
 	int visibility;
 };
 
@@ -209,6 +210,8 @@ static void add_array_entry(struct brkcc_sym *fn, int sec)
 	s->drel = dr;
 }
 static void apply_type_attrs(struct brkcc_type *ty, bool packed, int align);
+static struct brkcc_type *apply_mode_attr(struct brkcc_type *ty,
+					  const char *mode);
 
 
 static struct cc_attr parse_attributes(void)
@@ -251,6 +254,28 @@ static struct cc_attr parse_attributes(void)
 					brkcc_fatal("expected cleanup function name");
 				free(a.cleanup);
 				a.cleanup = brkcc_xstrdup(cur_token()->text);
+				tok_pos++;
+				expect(")");
+				continue;
+			}
+			if (is("mode") || is("__mode__")) {
+				const char *m;
+
+				tok_pos++;
+				expect("(");
+				if (!is_kind(BRKCC_TK_IDENT))
+					brkcc_fatal("expected mode name");
+				m = cur_token()->text;
+				if (m[0] == '_' && m[1] == '_') {
+					size_t ml = strlen(m);
+
+					m = brkcc_xstrndup(m + 2,
+							  ml > 4 ? ml - 4 : 0);
+				} else {
+					m = brkcc_xstrdup(m);
+				}
+				free(a.mode);
+				a.mode = (char *)m;
 				tok_pos++;
 				expect(")");
 				continue;
@@ -549,6 +574,7 @@ struct declarator {
 	bool destructor;
 	char *alias;
 	char *cleanup;
+	char *mode;
 	int visibility;
 };
 
@@ -572,6 +598,8 @@ static void merge_leading_attrs(struct declarator *d, const struct cc_attr *a)
 		free(d->cleanup);
 		d->cleanup = brkcc_xstrdup(a->cleanup);
 	}
+	if (a->mode)
+		d->ty = apply_mode_attr(d->ty, a->mode);
 	if (a->visibility)
 		d->visibility = a->visibility;
 	if (a->packed)
@@ -1473,6 +1501,10 @@ static struct brkcc_type *parse_declspec(void)
 		;
 	ty = parse_declspec_inner();
 	post = parse_attributes();
+	if (pre.mode)
+		ty = apply_mode_attr(ty, pre.mode);
+	if (post.mode)
+		ty = apply_mode_attr(ty, post.mode);
 	apply_type_attrs(ty, pre.packed || post.packed,
 			 post.align ? post.align : pre.align);
 	return ty;
@@ -1755,6 +1787,11 @@ static struct declarator parse_declarator_inner(struct brkcc_type *base, bool ab
 			d.cleanup = a.cleanup;
 			a.cleanup = NULL;
 		}
+		if (a.mode) {
+			free(d.mode);
+			d.mode = a.mode;
+			a.mode = NULL;
+		}
 		if (a.visibility)
 			d.visibility = a.visibility;
 		if (a.packed)
@@ -1769,6 +1806,8 @@ static struct declarator parse_declarator_inner(struct brkcc_type *base, bool ab
 			d.ty = copy;
 		}
 	}
+	if (d.mode)
+		d.ty = apply_mode_attr(d.ty, d.mode);
 	if (d.ty->kind == BRKCC_TY_FUNC)
 		check_function_type(d.ty, d.name ? d.name : "<function>");
 	return d;
@@ -1929,6 +1968,34 @@ static void apply_type_attrs(struct brkcc_type *ty, bool packed, int align)
 				       ty->attr_align))
 		relayout_aggregate(ty, ty->is_packed || packed,
 				   ty->attr_align ? ty->attr_align : align);
+}
+
+static struct brkcc_type *apply_mode_attr(struct brkcc_type *ty,
+					  const char *mode)
+{
+	bool uns = ty->is_unsigned;
+	struct brkcc_type *base;
+
+	if (!strcmp(mode, "QI") || !strcmp(mode, "byte"))
+		base = uns ? brkcc_ty_uchar : brkcc_ty_schar;
+	else if (!strcmp(mode, "HI"))
+		base = uns ? brkcc_ty_ushort : brkcc_ty_short;
+	else if (!strcmp(mode, "SI"))
+		base = uns ? brkcc_ty_uint : brkcc_ty_int;
+	else if (!strcmp(mode, "DI") || !strcmp(mode, "word") ||
+		 !strcmp(mode, "pointer"))
+		base = uns ? brkcc_ty_ulong : brkcc_ty_long;
+	else if (!strcmp(mode, "TI"))
+		brkcc_fatal("__int128 mode is not supported");
+	else if (!strcmp(mode, "SF"))
+		base = brkcc_ty_float;
+	else if (!strcmp(mode, "DF") || !strcmp(mode, "XF"))
+		base = brkcc_ty_double;
+	else
+		brkcc_fatal("unknown machine mode '%s'", mode);
+	if (base == brkcc_ty_float || base == brkcc_ty_double)
+		return base;
+	return brkcc_qualify(base, ty->quals);
 }
 
 static struct brkcc_type *parse_struct_spec(int kind)
