@@ -873,6 +873,14 @@ static void store_bitfield(struct brkcc_node *n)
 static void gen_expr(struct brkcc_node *n);
 static void gen_stmt(struct brkcc_node *n);
 
+static struct brkcc_sym *tls_get_addr_sym(void)
+{
+	struct brkcc_sym *s = brkcc_new_sym("__tls_get_addr", BRKCC_SEC_TEXT, 0, 4);
+
+	s->defined = false;
+	return s;
+}
+
 static void emit_call(struct brkcc_sym *sym)
 {
 	if (brkcc_pic && sym && !sym->is_static)
@@ -883,9 +891,14 @@ static void emit_call(struct brkcc_sym *sym)
 
 static void emit_sym_addr(int rd, struct brkcc_sym *sym, long addend)
 {
-	if (sym && sym->is_tls)
-		brkcc_i_tls_la(rd, sym, addend);
-	else if (brkcc_pic)
+	if (sym && sym->is_tls) {
+		if (brkcc_tls_model == BRKCC_TLS_GLOBAL_DYNAMIC) {
+			brkcc_i_tls_gd_la(rd, sym, addend);
+			emit_call(tls_get_addr_sym());
+		} else {
+			brkcc_i_tls_la(rd, sym, addend);
+		}
+	} else if (brkcc_pic)
 		brkcc_i_got_la(rd, sym, addend);
 	else
 		brkcc_i_la(rd, sym, addend);
@@ -961,10 +974,16 @@ static struct brkcc_sym *memcpy_sym;
 static struct brkcc_sym *memset_sym;
 bool brkcc_cc_hosted;
 bool brkcc_pic;
+int brkcc_tls_model = BRKCC_TLS_LOCAL_EXEC;
 
 void brkcc_set_pic_mode(bool pic)
 {
 	brkcc_pic = pic;
+}
+
+void brkcc_set_tls_model(int model)
+{
+	brkcc_tls_model = model;
 }
 
 void brkcc_set_hosted_mode(bool hosted)

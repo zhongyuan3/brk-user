@@ -379,6 +379,21 @@ if command -v readelf >/dev/null 2>&1; then
 	else
 		fail "RX/RW PT_LOAD segments with bss outside file"
 	fi
+	if run_cc -shared -fpic "$src_dir/gnu_tls_shared.c" \
+		-o "$TMP/libtls.so"; then
+		if readelf -sW "$TMP/libtls.so" 2>/dev/null |
+				grep -q ' TLS ' &&
+			readelf -rW "$TMP/libtls.so" 2>/dev/null |
+				grep -q 'TLS_DTPMOD64' &&
+			readelf -rW "$TMP/libtls.so" 2>/dev/null |
+				grep -q 'TLS_DTPREL64'; then
+			note "shared TLS uses DTPMOD/DTPREL descriptors"
+		else
+			fail "shared TLS uses DTPMOD/DTPREL descriptors"
+		fi
+	else
+		fail "shared TLS link"
+	fi
 	if run_cc -shared -fpic "$src_dir/gnu_shared.c" -o "$TMP/libshared.so"; then
 		type=$(readelf -h "$TMP/libshared.so" |
 			awk '$1 == "Type:" { print $2 }')

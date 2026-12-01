@@ -141,9 +141,15 @@ cc -fpic -std=gnu99 -ffreestanding /home/tests/cc/gnu_pic.c -o /tmp/gnu_pic
 cc -fpic -pie -std=gnu99 -ffreestanding /home/tests/cc/gnu_pic.c -o /tmp/gnu_pie
 /tmp/gnu_pie
 cc -shared -fpic -std=gnu99 -ffreestanding /home/tests/cc/gnu_shared.c -o /tmp/libshared.so
+cc -shared -fpic -std=gnu99 -ffreestanding /home/tests/cc/gnu_tls_shared.c -o /tmp/libtls_shared.so
 cc -fpic -dynamic-linker /lib/ld-musl-riscv64.so.1 -crt1 /usr/lib/crt1.o \
    /home/tests/cc/dyn_shared.c -L/tmp -lshared -o /tmp/dyn_shared
 /tmp/dyn_shared
+# TLS shared-object example (copy libtls_shared.so into the image as
+# /lib/libtls_shared.so first):
+# cc -fpic -dynamic-linker /lib/ld-musl-riscv64.so.1 -crt1 /usr/lib/crt1.o \
+#    /home/tests/cc/gnu_tls_dynamic.c -L/tmp -ltls_shared -o /tmp/tls_dynamic
+# /tmp/tls_dynamic
 
 # Dynamic executable example (requires the shared musl sysroot installed
 # in the image; see `make musl-shared`):

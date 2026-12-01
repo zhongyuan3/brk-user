@@ -235,6 +235,7 @@ struct driver {
 	bool pie;
 	bool shared;
 	bool dynamic_link;
+	bool tls_gd;
 	const char *interp;
 	const char *soname;
 	const char *crt1;
@@ -258,8 +259,9 @@ static void usage(const char *argv0)
 		"usage: %s [-c] [-E] [-S] [-o output] [-I dir] [-L dir] "
 		"[-D name[=value]] [-U name] [-l name] [-fhosted|-ffreestanding] "
 		"[-std=c99|gnu99|c11|gnu11|c17|gnu17] "
-		"[-fpic|-fPIC] [-pie] [-shared] [-dynamic-linker path] "
-		"[-soname name] [-crt1 path] [--cco2-object] [--save-temps] [-v] "
+		"[-fpic|-fPIC] [-ftls-model=...] [-pie] [-shared] "
+		"[-dynamic-linker path] [-soname name] [-crt1 path] "
+		"[--cco2-object] [--save-temps] [-v] "
 		"input.c|input.s|input.o [...]\n",
 		argv0);
 }
@@ -311,7 +313,8 @@ static int run_cpp(const char *input, const char *out, struct args *opts)
 	return 0;
 }
 
-static int run_cc1(const char *input, const char *out, bool hosted, bool pic)
+static int run_cc1(const char *input, const char *out, bool hosted, bool pic,
+		   bool tls_gd)
 {
 	struct args a;
 
@@ -322,6 +325,8 @@ static int run_cc1(const char *input, const char *out, bool hosted, bool pic)
 	args_push(&a, hosted ? "-fhosted" : "-ffreestanding");
 	if (pic)
 		args_push(&a, "-fpic");
+	if (tls_gd)
+		args_push(&a, "-ftls-model=global-dynamic");
 	args_push(&a, input);
 	run_or_die("brk-cc1", &a);
 	free(a.v);
@@ -357,7 +362,7 @@ static void compile_to_object(const char *input, const char *obj,
 	pp = temp_for(input, ".i");
 	asm_path = temp_for(input, ".s");
 	run_cpp(input, pp, &d->cpp_opts);
-	run_cc1(pp, asm_path, d->hosted, d->pic);
+	run_cc1(pp, asm_path, d->hosted, d->pic, d->tls_gd);
 	run_as(asm_path, obj, d->cco2_object);
 }
 
@@ -384,13 +389,13 @@ static void compile_each(struct driver *d, const char *suffix, bool assemble)
 			char *asm_path = temp_for(d->inputs[i], ".s");
 
 			run_cpp(d->inputs[i], pp, &d->cpp_opts);
-			run_cc1(pp, asm_path, d->hosted, d->pic);
+			run_cc1(pp, asm_path, d->hosted, d->pic, d->tls_gd);
 			run_as(asm_path, out, d->cco2_object);
 		} else {
 			char *pp = temp_for(d->inputs[i], ".i");
 
 			run_cpp(d->inputs[i], pp, &d->cpp_opts);
-			run_cc1(pp, out, d->hosted, d->pic);
+			run_cc1(pp, out, d->hosted, d->pic, d->tls_gd);
 		}
 		if (out != d->out)
 			free(out);
@@ -538,6 +543,7 @@ int main(int argc, char **argv)
 			d.pie = false;
 		} else if (!strcmp(argv[i], "-shared")) {
 			d.shared = true;
+			d.tls_gd = true;
 			set_pic(&d, 1);
 		} else if (!strcmp(argv[i], "-dynamic-linker")) {
 			if (i + 1 >= argc)
@@ -549,6 +555,10 @@ int main(int argc, char **argv)
 			if (i + 1 >= argc)
 				usage(argv[0]);
 			d.soname = argv[++i];
+		} else if (!strcmp(argv[i], "-ftls-model=global-dynamic")) {
+			d.tls_gd = true;
+		} else if (!strcmp(argv[i], "-ftls-model=local-exec")) {
+			d.tls_gd = false;
 		} else if (!strcmp(argv[i], "-crt1")) {
 			if (i + 1 >= argc)
 				usage(argv[0]);

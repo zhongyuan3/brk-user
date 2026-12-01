@@ -20,7 +20,8 @@ static char *read_source(const char *path, int *out_len)
 static void usage(const char *argv0)
 {
 	fprintf(stderr,
-		"usage: %s [-o output.s] [-fhosted|-ffreestanding] input.i\n",
+		"usage: %s [-o output.s] [-fhosted|-ffreestanding] "
+		"[-fpic] [-ftls-model=local-exec|global-dynamic] input.i\n",
 		argv0);
 }
 
@@ -30,6 +31,7 @@ int main(int argc, char **argv)
 	const char *input = NULL;
 	bool hosted = true;
 	bool pic = false;
+	int tls_model = BRKCC_TLS_LOCAL_EXEC;
 	int i;
 
 	for (i = 1; i < argc; i++) {
@@ -44,6 +46,10 @@ int main(int argc, char **argv)
 		} else if (!strcmp(argv[i], "-fpic") ||
 			   !strcmp(argv[i], "-fPIC")) {
 			pic = true;
+		} else if (!strcmp(argv[i], "-ftls-model=global-dynamic")) {
+			tls_model = BRKCC_TLS_GLOBAL_DYNAMIC;
+		} else if (!strcmp(argv[i], "-ftls-model=local-exec")) {
+			tls_model = BRKCC_TLS_LOCAL_EXEC;
 		} else if (!strcmp(argv[i], "-h") ||
 			   !strcmp(argv[i], "--help")) {
 			usage(argv[0]);
@@ -69,6 +75,7 @@ int main(int argc, char **argv)
 	brkcc_buf_init(&brkcc_code);
 	brkcc_set_hosted_mode(hosted);
 	brkcc_set_pic_mode(pic);
+	brkcc_set_tls_model(tls_model);
 
 	brkcc_reset_emit_state();
 	brkcc_reset_parser_state();

@@ -337,6 +337,24 @@ void brkcc_i_got_la(int rd, struct brkcc_sym *sym, long addend)
 	brkcc_emit32(brkcc_enc_i(0x03, rd, 3, rd, 0)); /* ld rd, 0(rd) */
 }
 
+void brkcc_i_tls_gd_la(int rd, struct brkcc_sym *sym, long addend)
+{
+	static int tls_label_id;
+	char name[32];
+	struct brkcc_sym *label;
+
+	snprintf(name, sizeof(name), ".Ltls%d", tls_label_id++);
+	label = brkcc_new_sym(name, BRKCC_SEC_TEXT, 0, 4);
+	label->defined = true;
+	label->is_static = true;
+	label->is_label = true;
+	label->offset = brkcc_code.len;
+	brkcc_add_reloc(BRKCC_R_TLS_GD_HI20, sym, addend);
+	brkcc_emit32(brkcc_enc_u(0x17, rd, 0));
+	brkcc_add_reloc(BRKCC_R_PCREL_LO12I, label, 0);
+	brkcc_emit32(brkcc_enc_i(0x13, rd, 0, rd, 0));
+}
+
 void brkcc_i_tls_la(int rd, struct brkcc_sym *sym, long addend)
 {
 	brkcc_add_reloc(BRKCC_R_TPREL_HI20, sym, addend);

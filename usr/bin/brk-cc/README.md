@@ -244,6 +244,15 @@ Defined symbols are bound locally (as with `-Bsymbolic`); undefined
 symbols become dynamic imports resolved by the runtime loader, and
 their calls go through the PLT.  `-soname NAME` records a `DT_SONAME`.
 
+`-shared` also switches `__thread`/`_Thread_local` accesses to the
+global-dynamic TLS model.  The compiler emits a two-word TLS descriptor
+and calls `__tls_get_addr`; the linker generates `R_RISCV_TLS_DTPMOD64`
+and `R_RISCV_TLS_DTPREL64` relocations and a `PT_TLS` template.  Use
+`-ftls-model=local-exec` to override the model for a non-shared build,
+or `-ftls-model=global-dynamic` explicitly.  Local-exec TLS is rejected
+when linking a shared object, because the shared library's TLS block
+offset is assigned by the runtime loader.
+
 A dynamic executable uses `-dynamic-linker PATH` and normally
 `-crt1 /usr/lib/crt1.o`; the driver then adds `-lc`, emits `PT_INTERP`,
 `DT_NEEDED` and `PT_PHDR`, and leaves all dynamic relocation processing
@@ -304,19 +313,19 @@ Linking rules:
 
 Staged work:
 
-- TLS, PIC/shared objects and dynamic libraries
 - Linker relaxation (the `R_RISCV_RELAX`/`R_RISCV_ALIGN` markers are skipped
   without shrinking code)
-- Linker scripts/custom sections; all read-only data is currently placed in
-  the writable data segment
+- Linker scripts/custom sections beyond the standard sections
 
 ## Generated Artifact ABI
 
 Generated programs are:
 
-- `ELF64`, `ET_EXEC`, little-endian, `e_machine = EM_RISCV`
-- Two `PT_LOAD` segments: read+execute headers/text, and read+write data+bss
-- Fixed load base address `0x10000`, with code starting at file offset `0x1000`
+- `ELF64`, `ET_EXEC` by default (`ET_DYN` for `-pie`/`-shared`), little-endian,
+  `e_machine = EM_RISCV`
+- Separate read+execute, read-only and read+write `PT_LOAD` segments
+- Fixed load base address `0x10000` for `ET_EXEC`, with code starting at file
+  offset `0x1000`; `ET_DYN` images use link-time address 0
 - `e_flags` sets the LP64D float ABI and adds `EF_RISCV_RVC` when any linked
   input uses compressed instructions
 - The entry point is `_start` in hosted mode (libc's `_start` calls
@@ -344,12 +353,10 @@ These limitations exist to keep the implementation sufficiently small:
 - By-value `struct`/`union` arguments through `...`
 - Chained designators, mixing with complex brace elision
 - Global aggregate copy initialization
-- Dynamic libraries/shared objects and linker relaxation
+- Linker relaxation
 - 128-bit `long double` (temporarily out of scope; the compiler and headers
   use an 8-byte double representation, so libc's `%Lf`/`strtold` ABI is not
   interoperable)
-- TLS, PIC/shared objects and dynamic linking (staged work; see
-  `docs/cc-roadmap.md`)
 - POSIX APIs not yet present in libc (`assert.h`, `wchar.h`, `fenv.h`,
   `stdatomic.h`, `sigemptyset`, `fdopen`, `fgetpos`, ...)
 - Inline assembly (`__asm__`) in `<sys/syscall.h>`; hosted programs normally

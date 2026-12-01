@@ -574,7 +574,8 @@ static struct brkcc_reloc *find_pcrel_hi(struct brkcc_unit *u, struct brkcc_relo
 
 	for (r = u->relocs; r; r = r->next) {
 		if ((r->kind == BRKCC_R_PCREL_HI20 ||
-		     r->kind == BRKCC_R_GOT_HI20) &&
+		     r->kind == BRKCC_R_GOT_HI20 ||
+		     r->kind == BRKCC_R_TLS_GD_HI20) &&
 		    r->pos == lo->sym->offset)
 			return r;
 	}
@@ -617,6 +618,18 @@ static void patch_one_text_reloc(struct brkcc_unit *u, struct brkcc_reloc *r,
 	switch (r->kind) {
 	case BRKCC_R_GOT_HI20:
 		target = got_base + (unsigned long)r->got_index * 8;
+		diff = (long long)target - (long long)pos_abs;
+		data = hi20_value(diff, r->sym->name);
+		put_ins(u->code, r->pos,
+			(old & 0xfff) | ((unsigned int)data << 12));
+		return;
+	case BRKCC_R_TLS_GD_HI20:
+		if (!link_dynamic_mode)
+			brkcc_fatal("general-dynamic TLS for '%s' requires a dynamic link",
+				    r->sym->name);
+		target = got_base +
+			 ((unsigned long)got_count + 2 *
+			  (unsigned long)r->tls_gd_index) * 8;
 		diff = (long long)target - (long long)pos_abs;
 		data = hi20_value(diff, r->sym->name);
 		put_ins(u->code, r->pos,
@@ -680,6 +693,10 @@ static void patch_one_text_reloc(struct brkcc_unit *u, struct brkcc_reloc *r,
 			      r->sym->name);
 		if (hi->kind == BRKCC_R_GOT_HI20)
 			target = got_base + (unsigned long)hi->got_index * 8;
+		else if (hi->kind == BRKCC_R_TLS_GD_HI20)
+			target = got_base +
+				 ((unsigned long)got_count + 2 *
+				  (unsigned long)hi->tls_gd_index) * 8;
 		else
 			target = add_addend(resolve_sym(hi->sym), hi->addend,
 					    "text", hi->sym->name);
@@ -705,6 +722,10 @@ static void patch_one_text_reloc(struct brkcc_unit *u, struct brkcc_reloc *r,
 			      r->sym->name);
 		if (hi->kind == BRKCC_R_GOT_HI20)
 			target = got_base + (unsigned long)hi->got_index * 8;
+		else if (hi->kind == BRKCC_R_TLS_GD_HI20)
+			target = got_base +
+				 ((unsigned long)got_count + 2 *
+				  (unsigned long)hi->tls_gd_index) * 8;
 		else
 			target = add_addend(resolve_sym(hi->sym), hi->addend,
 					    "text", hi->sym->name);
@@ -724,6 +745,9 @@ static void patch_one_text_reloc(struct brkcc_unit *u, struct brkcc_reloc *r,
 		return;
 	}
 	case BRKCC_R_TPREL_HI20:
+		if (shared_mode)
+			brkcc_fatal("local-exec TLS for '%s' cannot be used in a shared object; recompile with -shared or -ftls-model=global-dynamic",
+				    r->sym->name);
 		target = add_addend(resolve_sym(r->sym), r->addend, "TLS",
 				    r->sym->name);
 		data = hi20_value((long long)target, r->sym->name);
@@ -731,6 +755,9 @@ static void patch_one_text_reloc(struct brkcc_unit *u, struct brkcc_reloc *r,
 			(old & 0xfff) | ((unsigned int)data << 12));
 		return;
 	case BRKCC_R_TPREL_LO12I:
+		if (shared_mode)
+			brkcc_fatal("local-exec TLS for '%s' cannot be used in a shared object; recompile with -shared or -ftls-model=global-dynamic",
+				    r->sym->name);
 		target = add_addend(resolve_sym(r->sym), r->addend, "TLS",
 				    r->sym->name);
 		lo = lo12_value((long long)target);
@@ -739,6 +766,9 @@ static void patch_one_text_reloc(struct brkcc_unit *u, struct brkcc_reloc *r,
 				(((unsigned long)lo & 0xfff) << 20));
 		return;
 	case BRKCC_R_TPREL_LO12S:
+		if (shared_mode)
+			brkcc_fatal("local-exec TLS for '%s' cannot be used in a shared object; recompile with -shared or -ftls-model=global-dynamic",
+				    r->sym->name);
 		target = add_addend(resolve_sym(r->sym), r->addend, "TLS",
 				    r->sym->name);
 		lo = lo12_value((long long)target);
@@ -1093,6 +1123,7 @@ struct dynamic_symbol {
 	struct brkcc_sym *def;
 	unsigned int name_off;
 	bool weak;
+	bool tls;
 };
 
 struct plt_entry {
@@ -1152,7 +1183,7 @@ static int dynamic_symbol_index(const char *name)
 }
 
 static int dynamic_symbol_add(const char *name, struct brkcc_sym *def,
-			      bool weak)
+			      bool weak, bool tls)
 {
 	int i;
 	struct dynamic_symbol *d;
@@ -1165,6 +1196,8 @@ static int dynamic_symbol_add(const char *name, struct brkcc_sym *def,
 			dynamic_symbols[i].def = def;
 			dynamic_symbols[i].weak = def->is_weak;
 		}
+		if (tls)
+			dynamic_symbols[i].tls = true;
 		return i;
 	}
 	if (ndynamic_symbols == dynamic_symbols_cap) {
@@ -1180,6 +1213,7 @@ static int dynamic_symbol_add(const char *name, struct brkcc_sym *def,
 	d->name = brkcc_xstrdup(name);
 	d->def = def;
 	d->weak = def ? def->is_weak : weak;
+	d->tls = tls || (def && def->is_tls);
 	return i;
 }
 
@@ -1201,7 +1235,8 @@ static int dynamic_plt_add(const char *name, struct brkcc_sym *sym)
 	memset(&link_plts[i], 0, sizeof(link_plts[i]));
 	link_plts[i].name = brkcc_xstrdup(name);
 	link_plts[i].sym = sym;
-	link_plts[i].dynidx = dynamic_symbol_add(name, NULL, sym->is_weak);
+	link_plts[i].dynidx = dynamic_symbol_add(name, NULL, sym->is_weak,
+						 sym->is_tls);
 	return i;
 }
 
@@ -1322,6 +1357,7 @@ void brkcc_link_dynamic(const char *path)
 	int sec;
 	int dynoff;
 	int dyn_count = 0;
+	int tls_gd_count = 0;
 	unsigned char *text;
 	unsigned char *rodata;
 	unsigned char *data;
@@ -1339,16 +1375,6 @@ void brkcc_link_dynamic(const char *path)
 		ensure_runtime_unit();
 	if (!shared_mode && !have_defined_text("_start"))
 		brkcc_fatal("no start symbol for a dynamic executable");
-	if (shared_mode) {
-		for (u = brkcc_units; u; u = u->next) {
-			for (s = u->syms; s; s = s->next) {
-				if (s->defined && s->is_tls && !s->is_static &&
-				    !s->is_label)
-					brkcc_fatal("dynamic TLS definitions are not supported in shared objects");
-			}
-		}
-	}
-
 	link_syms = NULL;
 	for (u = brkcc_units; u; u = u->next) {
 		for (s = u->syms; s; s = s->next)
@@ -1367,13 +1393,8 @@ void brkcc_link_dynamic(const char *path)
 				continue;
 			if (s->name[0] == '.' && s->name[1] == 'L')
 				continue;
-			if (s->is_tls) {
-				if (shared_mode)
-					brkcc_fatal("dynamic TLS definitions are not supported in shared objects");
-				continue;
-			}
 			def = dynamic_lookup_def(s);
-			dynamic_symbol_add(s->name, def, s->is_weak);
+			dynamic_symbol_add(s->name, def, s->is_weak, s->is_tls);
 		}
 	}
 
@@ -1400,8 +1421,16 @@ void brkcc_link_dynamic(const char *path)
 				r->got_index = got_count++;
 		}
 	}
+	for (u = brkcc_units; u; u = u->next) {
+		struct brkcc_reloc *r;
+
+		for (r = u->relocs; r; r = r->next) {
+			if (r->kind == BRKCC_R_TLS_GD_HI20)
+				r->tls_gd_index = tls_gd_count++;
+		}
+	}
 	for (i = 0; i < link_nplts; i++)
-		link_plts[i].got_index = got_count + i;
+		link_plts[i].got_index = got_count + 2 * tls_gd_count + i;
 
 	nabs = (unsigned long)count_abs_data_relocs();
 
@@ -1450,7 +1479,9 @@ void brkcc_link_dynamic(const char *path)
 	fini_off = align_up(init_off + init_len, 8, "fini_array");
 	tdata_off = align_up(fini_off + fini_len, tdata_align, "tdata");
 	got_off = align_up(tdata_off + tdata_len, 8, "GOT");
-	data_blob_len = got_off + (unsigned long)(got_count + link_nplts) * 8;
+	data_blob_len = got_off +
+			(unsigned long)(got_count + 2 * tls_gd_count +
+					link_nplts) * 8;
 	if (data_blob_len > LINK_MAX_SECTION)
 		brkcc_fatal("program too large");
 
@@ -1460,7 +1491,8 @@ void brkcc_link_dynamic(const char *path)
 	hash_off = align_up(dynsym_off + dynsym_len, 8, "hash");
 	hash_len = 8 + 4 + (unsigned long)ndynamic_symbols * 4;
 	rela_dyn_off = align_up(hash_off + hash_len, 8, "rela.dyn");
-	rela_dyn_reserve = (nabs + (unsigned long)got_count) * 24;
+	rela_dyn_reserve = (nabs + (unsigned long)got_count +
+			    2 * (unsigned long)tls_gd_count) * 24;
 	rela_plt_off = align_up(rela_dyn_off + rela_dyn_reserve, 8, "rela.plt");
 	rela_plt_reserve = (unsigned long)link_nplts * 24;
 	dynamic_off = align_up(rela_plt_off + rela_plt_reserve, 8, "dynamic");
@@ -1508,7 +1540,8 @@ void brkcc_link_dynamic(const char *path)
 	for (i = 0; i < link_nplts; i++) {
 		link_plts[i].addr = plt_base + (unsigned long)i * 16;
 		link_plts[i].got_addr = got_base +
-					(unsigned long)(got_count + i) * 8;
+					(unsigned long)(got_count +
+						       2 * tls_gd_count + i) * 8;
 	}
 
 	for (u = brkcc_units; u; u = u->next) {
@@ -1547,13 +1580,56 @@ void brkcc_link_dynamic(const char *path)
 	link_dynamic_mode = true;
 	link_ndyn_rels = 0;
 	link_nplt_rels = 0;
-	link_dyn_rels_cap = got_count + (int)nabs + 1;
+	link_dyn_rels_cap = got_count + 2 * tls_gd_count + (int)nabs + 1;
 	link_plt_rels_cap = link_nplts + 1;
 	link_dyn_rels = brkcc_xcalloc((size_t)link_dyn_rels_cap,
 				      sizeof(*link_dyn_rels));
 	link_plt_rels = brkcc_xcalloc((size_t)link_plt_rels_cap,
 				      sizeof(*link_plt_rels));
 
+	for (u = brkcc_units; u; u = u->next) {
+		struct brkcc_reloc *r;
+
+		for (r = u->relocs; r; r = r->next) {
+			struct brkcc_sym *def;
+			unsigned long off;
+			int idx;
+
+			if (r->kind != BRKCC_R_TLS_GD_HI20)
+				continue;
+			off = got_base +
+			      ((unsigned long)got_count + 2 *
+			       (unsigned long)r->tls_gd_index) * 8;
+			def = dynamic_lookup_def(r->sym);
+			if (def) {
+				if (!def->is_tls)
+					brkcc_fatal("TLS access to non-TLS symbol '%s'",
+						    def->name);
+				add_dynamic_reloc(&link_dyn_rels,
+						  &link_ndyn_rels,
+						  &link_dyn_rels_cap, off, 7,
+						  0, 0);
+				add_dynamic_reloc(&link_dyn_rels,
+						  &link_ndyn_rels,
+						  &link_dyn_rels_cap, off + 8, 9,
+						  0, (long)def->addr +
+						     r->addend);
+			} else {
+				idx = dynamic_symbol_index(r->sym->name);
+				if (idx < 0)
+					brkcc_fatal("internal error: missing TLS symbol '%s'",
+						    r->sym->name);
+				add_dynamic_reloc(&link_dyn_rels,
+						  &link_ndyn_rels,
+						  &link_dyn_rels_cap, off, 7,
+						  (unsigned int)idx, 0);
+				add_dynamic_reloc(&link_dyn_rels,
+						  &link_ndyn_rels,
+						  &link_dyn_rels_cap, off + 8, 9,
+						  (unsigned int)idx, r->addend);
+			}
+		}
+	}
 	for (u = brkcc_units; u; u = u->next) {
 		struct brkcc_reloc *r;
 
@@ -1722,8 +1798,9 @@ void brkcc_link_dynamic(const char *path)
 					    STB_WEAK : STB_GLOBAL;
 		unsigned int type = def ?
 			(def->sec == BRKCC_SEC_TEXT ? STT_FUNC :
-			 (brkcc_section_is_tls(def->sec) ? STT_TLS : STT_OBJECT)) :
-			STT_NOTYPE;
+			 (brkcc_section_is_tls(def->sec) ? STT_TLS :
+			  STT_OBJECT)) :
+			(d->tls ? STT_TLS : STT_NOTYPE);
 
 		put32(p + 0, d->name_off);
 		p[4] = (unsigned char)((bind << 4) | type);
@@ -1993,7 +2070,9 @@ void brkcc_link_dynamic(const char *path)
 				flags = SHF_ALLOC | SHF_WRITE;
 				off = data_file_off + got_off;
 				addr = got_base;
-				size = (unsigned long)(got_count + link_nplts) * 8;
+				size = (unsigned long)(got_count +
+						       2 * tls_gd_count +
+						       link_nplts) * 8;
 				align = 8;
 				break;
 			case 15: /* .tdata */

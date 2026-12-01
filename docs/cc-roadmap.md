@@ -10,7 +10,7 @@ compiler with common GNU extensions and standard ELF support.
   `double`.
 - Static TLS, PIC/shared objects and dynamic linking are in scope; static
   TLS, PIC/PIE, shared objects and dynamic linking landed with the ELF
-  work.  Dynamic TLS relocations remain future work.
+  work; initial-exec/TLSDESC TLS remains future work.
 - The default executable format remains the static BRK ELF image.  The
   optional shared musl sysroot (`make musl-shared`) enables dynamic
   executables and shared libraries.
@@ -44,6 +44,10 @@ compiler with common GNU extensions and standard ELF support.
 14. Shared objects and dynamic linking: `-shared`, `.dynsym`/`.dynstr`/
     `.hash`, `PT_INTERP`, `DT_NEEDED`, `R_RISCV_64`/`R_RISCV_JUMP_SLOT`
     relocations and PLT/GOT stubs.
+15. Shared-object TLS: global-dynamic `__thread` accesses through
+    `__tls_get_addr`, TLS descriptors, `R_RISCV_TLS_DTPMOD64`/
+    `R_RISCV_TLS_DTPREL64` and module TLS.  Static executables keep
+    local-exec TLS.
 
 ## Remaining C99 work
 
@@ -68,10 +72,10 @@ compiler with common GNU extensions and standard ELF support.
 
 - COMDAT groups and `.comment` handling.
 - Symbol visibility, aliases, weak/common merging and absolute symbols.
-- Remaining PIC/TLS relocations: general-dynamic TLS, `SET*` and `PLT32`.
+- Remaining PIC/TLS relocations: initial-exec/TLSDESC, `SET*` and `PLT32`.
 - Section-aware executable layout and read-only segments.
-- Dynamic TLS relocations (`TLS_DTPMOD64`/`TLS_DTPREL64`/`TLS_TPREL64`).
 - Symbol preemption/visibility, aliases and `dlopen`/`dlsym` helpers.
+- `TLS_TPREL64`/initial-exec and TLSDESC for dynamic `dlopen`.
 
 ## Verification gates
 
