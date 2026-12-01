@@ -105,7 +105,6 @@ Supported:
 Not supported:
 
 - Headers that require inline assembly or full 128-bit `long double`
-- File-scope compound literals (block-scope literals and full designators work)
 
 ## Supported C Subset
 
@@ -202,7 +201,6 @@ Not supported:
 - `_Imaginary`; `long double` and `long double _Complex` use the 8-byte
   double representation, so they must not cross an ABI boundary that
   expects 128-bit long double
-- File-scope compound literals
 - All edge cases of mixing designated initializers with complex brace elision
 - Global aggregate copy initialization (e.g. file-scope `struct P p = other;`)
 - Flexible array members
