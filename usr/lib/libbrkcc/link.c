@@ -931,6 +931,8 @@ static void patch_one_data_reloc(struct brkcc_unit *u, int sec, int offset,
 	if (!buf)
 		brkcc_fatal("data relocation in a NOBITS section for '%s'",
 			    owner);
+	if (link_dynamic_mode && dr->kind == BRKCC_DR_ABS)
+		return; /* emitted as a dynamic relocation below */
 	if (dr->sym->is_tls && dr->kind == BRKCC_DR_ABS)
 		brkcc_fatal("address of thread-local symbol '%s' is not a link-time constant",
 			    dr->sym->name);
