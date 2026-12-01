@@ -158,6 +158,10 @@ Expressions:
 - Increment/decrement: `++ --` (prefix/postfix, integers and floating point)
 - Ternary, comma, casts, `sizeof`
 - GNU statement expressions `({ ...; expr; })`
+- GNU bit builtins: `__builtin_bswap16/32/64`, `__builtin_clz`,
+  `__builtin_ctz`, `__builtin_popcount` and their `l`/`ll` variants
+- GNU `__builtin_types_compatible_p`, `__builtin_choose_expr`,
+  `__builtin_object_size` and `__builtin_dynamic_object_size`
 - Address-of `&`, dereference `*`, array subscripting
 - Member access `.` and `->` (including bit-fields and aggregate rvalues)
 - Direct calls and indirect calls through function pointers (any argument count)

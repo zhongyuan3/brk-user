@@ -1784,6 +1784,113 @@ static void gen_va_arg(struct brkcc_node *n)
 	load_value(n->ty);
 }
 
+static void gen_bswap(struct brkcc_node *n)
+{
+	int width = n->val;
+
+	gen_expr(n->lhs);
+	switch (width) {
+	case 16:
+		i_slli(BRKCC_T0, BRKCC_A0, 8);
+		i_srli(BRKCC_T1, BRKCC_A0, 8);
+		brkcc_i_r(0, 6, BRKCC_A0, BRKCC_T0, BRKCC_T1); /* or */
+		brkcc_i_li(BRKCC_T0, 0xffff);
+		brkcc_i_r(0, 7, BRKCC_A0, BRKCC_A0, BRKCC_T0); /* and */
+		return;
+	case 32:
+		brkcc_i_li(BRKCC_T0, 0x00ff00ff);
+		brkcc_i_r(0, 7, BRKCC_T1, BRKCC_A0, BRKCC_T0);
+		i_slli(BRKCC_T1, BRKCC_T1, 8);
+		i_srli(BRKCC_T2, BRKCC_A0, 8);
+		brkcc_i_r(0, 7, BRKCC_T2, BRKCC_T2, BRKCC_T0);
+		brkcc_i_r(0, 6, BRKCC_A0, BRKCC_T1, BRKCC_T2);
+		brkcc_i_li(BRKCC_T0, 0xffff);
+		brkcc_i_r(0, 7, BRKCC_T1, BRKCC_A0, BRKCC_T0);
+		i_slli(BRKCC_T1, BRKCC_T1, 16);
+		i_srli(BRKCC_T2, BRKCC_A0, 16);
+		brkcc_i_r(0, 7, BRKCC_T2, BRKCC_T2, BRKCC_T0);
+		brkcc_i_r(0, 6, BRKCC_A0, BRKCC_T1, BRKCC_T2);
+		return;
+	case 64:
+		brkcc_i_li(BRKCC_T0, 0x00ff00ff00ff00ffL);
+		brkcc_i_r(0, 7, BRKCC_T1, BRKCC_A0, BRKCC_T0);
+		i_slli(BRKCC_T1, BRKCC_T1, 8);
+		i_srli(BRKCC_T2, BRKCC_A0, 8);
+		brkcc_i_r(0, 7, BRKCC_T2, BRKCC_T2, BRKCC_T0);
+		brkcc_i_r(0, 6, BRKCC_A0, BRKCC_T1, BRKCC_T2);
+		brkcc_i_li(BRKCC_T0, 0x0000ffff0000ffffL);
+		brkcc_i_r(0, 7, BRKCC_T1, BRKCC_A0, BRKCC_T0);
+		i_slli(BRKCC_T1, BRKCC_T1, 16);
+		i_srli(BRKCC_T2, BRKCC_A0, 16);
+		brkcc_i_r(0, 7, BRKCC_T2, BRKCC_T2, BRKCC_T0);
+		brkcc_i_r(0, 6, BRKCC_A0, BRKCC_T1, BRKCC_T2);
+		i_slli(BRKCC_T1, BRKCC_A0, 32);
+		i_srli(BRKCC_T2, BRKCC_A0, 32);
+		brkcc_i_r(0, 6, BRKCC_A0, BRKCC_T1, BRKCC_T2);
+		return;
+	default:
+		brkcc_fatal("internal error: bad byte-swap width");
+	}
+}
+
+static void gen_clz(struct brkcc_node *n)
+{
+	int loop = brkcc_new_label();
+	int done = brkcc_new_label();
+	bool wide = n->val == 64;
+
+	gen_expr(n->lhs);
+	brkcc_i_mv(BRKCC_T0, BRKCC_A0);
+	brkcc_i_li(BRKCC_A0, 64);
+	brkcc_jump_if_zero(BRKCC_T0, done);
+	brkcc_i_li(BRKCC_A0, 0);
+	brkcc_place_label(loop);
+	brkcc_i_bf(4, BRKCC_T0, BRKCC_X0, 16); /* blt t0, x0, done */
+	i_slli(BRKCC_T0, BRKCC_T0, 1);
+	brkcc_i_addi(BRKCC_A0, BRKCC_A0, 1);
+	brkcc_jump_to(loop);
+	brkcc_place_label(done);
+	if (!wide)
+		brkcc_i_addi(BRKCC_A0, BRKCC_A0, -32);
+}
+
+static void gen_ctz(struct brkcc_node *n)
+{
+	int loop = brkcc_new_label();
+	int done = brkcc_new_label();
+
+	gen_expr(n->lhs);
+	brkcc_i_mv(BRKCC_T0, BRKCC_A0);
+	brkcc_i_li(BRKCC_A0, n->val);
+	brkcc_jump_if_zero(BRKCC_T0, done);
+	brkcc_i_li(BRKCC_A0, 0);
+	brkcc_place_label(loop);
+	i_slli(BRKCC_T1, BRKCC_T0, 63);
+	i_srli(BRKCC_T1, BRKCC_T1, 63);
+	brkcc_jump_if_nonzero(BRKCC_T1, done);
+	i_srli(BRKCC_T0, BRKCC_T0, 1);
+	brkcc_i_addi(BRKCC_A0, BRKCC_A0, 1);
+	brkcc_jump_to(loop);
+	brkcc_place_label(done);
+}
+
+static void gen_popcount(struct brkcc_node *n)
+{
+	int loop = brkcc_new_label();
+	int done = brkcc_new_label();
+
+	gen_expr(n->lhs);
+	brkcc_i_mv(BRKCC_T0, BRKCC_A0);
+	brkcc_i_li(BRKCC_A0, 0);
+	brkcc_jump_if_zero(BRKCC_T0, done);
+	brkcc_place_label(loop);
+	brkcc_i_addi(BRKCC_A0, BRKCC_A0, 1);
+	brkcc_i_addi(BRKCC_T1, BRKCC_T0, -1);
+	brkcc_i_r(0, 7, BRKCC_T0, BRKCC_T0, BRKCC_T1); /* and */
+	brkcc_jump_if_nonzero(BRKCC_T0, loop);
+	brkcc_place_label(done);
+}
+
 static void gen_expr(struct brkcc_node *n)
 {
 	switch (n->kind) {
@@ -1870,6 +1977,18 @@ static void gen_expr(struct brkcc_node *n)
 		return;
 	case BRKCC_ND_VA_ARG:
 		gen_va_arg(n);
+		return;
+	case BRKCC_ND_BSWAP:
+		gen_bswap(n);
+		return;
+	case BRKCC_ND_CLZ:
+		gen_clz(n);
+		return;
+	case BRKCC_ND_CTZ:
+		gen_ctz(n);
+		return;
+	case BRKCC_ND_POPCOUNT:
+		gen_popcount(n);
 		return;
 	case BRKCC_ND_COMMA:
 		gen_expr(n->lhs);

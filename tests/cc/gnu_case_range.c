@@ -1,6 +1,6 @@
 /*
  * GNU case ranges, including signed and unsigned switch conditions.
- * Expected output: 1234790
+ * Expected output: 123479056
  */
 int putchar(int c);
 
@@ -30,6 +30,16 @@ static int classify_u(unsigned int x)
 	}
 }
 
+static int cross_zero(int x)
+{
+	switch (x) {
+	case -2 ... 2:
+		return 5;
+	default:
+		return 6;
+	}
+}
+
 int main(void)
 {
 	putchar('0' + classify(-4));
@@ -39,6 +49,8 @@ int main(void)
 	putchar('0' + classify_u(1));
 	putchar('0' + classify_u(0x80000001u));
 	putchar('0' + classify_u(5));
+	putchar('0' + cross_zero(-1));
+	putchar('0' + cross_zero(3));
 	putchar('\n');
 	return 0;
 }

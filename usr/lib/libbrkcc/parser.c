@@ -3726,6 +3726,75 @@ static struct brkcc_node *parse_builtin_call(struct brkcc_node *n)
 		expect(")");
 		return brkcc_new_num(0);
 	}
+	if (!strcmp(name, "__builtin_types_compatible_p")) {
+		struct brkcc_type *a;
+		struct brkcc_type *b;
+
+		a = parse_type_name();
+		expect(",");
+		b = parse_type_name();
+		expect(")");
+		return brkcc_new_num(types_compatible(a, b));
+	}
+	if (!strcmp(name, "__builtin_choose_expr")) {
+		struct brkcc_node *cond;
+		struct brkcc_node *yes;
+		struct brkcc_node *no;
+
+		cond = parse_assign();
+		expect(",");
+		yes = parse_assign();
+		expect(",");
+		no = parse_assign();
+		expect(")");
+		if (!const_expr_p(cond))
+			brkcc_fatal("__builtin_choose_expr condition is not constant");
+		return eval_const(cond) ? yes : no;
+	}
+	if (!strcmp(name, "__builtin_object_size") ||
+	    !strcmp(name, "__builtin_dynamic_object_size")) {
+		(void)parse_assign();
+		expect(",");
+		(void)parse_assign();
+		expect(")");
+		return brkcc_new_num_type(-1, brkcc_ty_ulong);
+	}
+	{
+		struct {
+			const char *name;
+			int kind;
+			int width;
+			struct brkcc_type *ty;
+		} const ops[] = {
+			{ "__builtin_bswap16", BRKCC_ND_BSWAP, 16, brkcc_ty_ushort },
+			{ "__builtin_bswap32", BRKCC_ND_BSWAP, 32, brkcc_ty_uint },
+			{ "__builtin_bswap64", BRKCC_ND_BSWAP, 64, brkcc_ty_ulong },
+			{ "__builtin_clz", BRKCC_ND_CLZ, 32, brkcc_ty_uint },
+			{ "__builtin_clzl", BRKCC_ND_CLZ, 64, brkcc_ty_ulong },
+			{ "__builtin_clzll", BRKCC_ND_CLZ, 64, brkcc_ty_ulong },
+			{ "__builtin_ctz", BRKCC_ND_CTZ, 32, brkcc_ty_uint },
+			{ "__builtin_ctzl", BRKCC_ND_CTZ, 64, brkcc_ty_ulong },
+			{ "__builtin_ctzll", BRKCC_ND_CTZ, 64, brkcc_ty_ulong },
+			{ "__builtin_popcount", BRKCC_ND_POPCOUNT, 32, brkcc_ty_uint },
+			{ "__builtin_popcountl", BRKCC_ND_POPCOUNT, 64, brkcc_ty_ulong },
+			{ "__builtin_popcountll", BRKCC_ND_POPCOUNT, 64, brkcc_ty_ulong },
+		};
+		unsigned int i;
+
+		for (i = 0; i < sizeof(ops) / sizeof(ops[0]); i++) {
+			if (!strcmp(name, ops[i].name)) {
+				struct brkcc_node *n = brkcc_new_node(ops[i].kind);
+				struct brkcc_node *e = parse_assign();
+
+				expect(")");
+				n->lhs = cast_node(e, ops[i].ty);
+				n->val = ops[i].width;
+				n->ty = (ops[i].kind == BRKCC_ND_BSWAP) ?
+						ops[i].ty : brkcc_ty_int;
+				return n;
+			}
+		}
+	}
 	return NULL;
 }
 

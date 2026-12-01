@@ -54,6 +54,8 @@ compiler with common GNU extensions and standard ELF support.
 17. GNU case ranges with signed and unsigned switch conditions.
 18. GNU statement expressions, computed goto, label addresses and
     block-scoped `__label__` declarations.
+19. GNU bit builtins (`bswap`, `clz`, `ctz`, `popcount`), type queries
+    (`types_compatible_p`, `choose_expr`) and `object_size`.
 
 ## Remaining C99 work
 
@@ -69,8 +71,7 @@ compiler with common GNU extensions and standard ELF support.
 
 - Remaining `__attribute__` semantics (`cleanup`).
 - Extended inline asm, `__int128`, `__auto_type`.
-- Remaining builtins (`bswap`, `clz`, `ctz`, `popcount`, overflow,
-  `types_compatible_p`, `choose_expr`, `object_size`, `alloca`).
+- Remaining builtins (overflow arithmetic and `alloca`).
 - `#include_next`, `_Pragma`, `__has_include`, `__COUNTER__`.
 
 ## Remaining ELF/linker work
