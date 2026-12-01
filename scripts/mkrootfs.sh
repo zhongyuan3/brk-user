@@ -214,10 +214,20 @@ install_static_lib "$BUILD_ROOT/musl/lib/libc-brk.a" "/usr/lib/libc.a"
 LIBGCC_A=
 MUSL_CROSS_COMPILE=${MUSL_CROSS_COMPILE:-riscv64-linux-gnu-}
 MUSL_SHARED_DIR=${MUSL_SHARED_DIR:-}
-if command -v "${MUSL_CROSS_COMPILE}gcc" >/dev/null 2>&1; then
-	LIBGCC_A=$("${MUSL_CROSS_COMPILE}gcc" -march=rv64gc -mabi=lp64d \
+# Prefer the kernel toolchain's libgcc.  Some Linux-target libgcc builds use
+# Zbb/Zicond instructions that the QEMU rv64 CPU does not implement, which
+# makes printf's long-double helpers trap at runtime.
+for CC_CANDIDATE in "${CROSS_COMPILE:+${CROSS_COMPILE}gcc}" \
+		    "${MUSL_CROSS_COMPILE}gcc"; do
+	[[ -n $CC_CANDIDATE ]] || continue
+	command -v "$CC_CANDIDATE" >/dev/null 2>&1 || continue
+	CANDIDATE=$("$CC_CANDIDATE" -march=rv64gc -mabi=lp64d \
 		-print-file-name=libgcc.a 2>/dev/null || true)
-fi
+	if [[ -f ${CANDIDATE:-} ]]; then
+		LIBGCC_A=$CANDIDATE
+		break
+	fi
+done
 if [[ -f ${LIBGCC_A:-} ]]; then
 	install_static_lib "$LIBGCC_A" "/usr/lib/libgcc.a"
 fi

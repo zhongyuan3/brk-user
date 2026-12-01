@@ -275,7 +275,7 @@ $(MUSL_SHARED_STAMP): scripts/build-musl-shared.sh FORCE
 	else \
 		scripts/build-musl-shared.sh "$(MUSL_SRC)" \
 			"$(MUSL_SHARED_SRC_COPY)" "$(MUSL_SHARED_DIR)" \
-			"$(MUSL_CROSS_COMPILE)"; \
+			"$(MUSL_CROSS_COMPILE)" "$(CROSS_COMPILE)"; \
 	fi
 
 $(MUSL_STAMP): scripts/build-musl.sh FORCE
