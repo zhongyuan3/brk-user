@@ -2316,6 +2316,89 @@ static struct brkcc_node *cleanup_wrap(struct brkcc_node *jump,
 	return blk;
 }
 
+struct label_level {
+	const char *name;
+	struct cleanup_level *level;
+	struct label_level *next;
+};
+
+struct goto_fixup {
+	struct brkcc_node *block;
+	struct brkcc_node *jump;
+	struct cleanup_level *from;
+	const char *name;
+	struct goto_fixup *next;
+};
+
+static struct label_level *label_levels;
+static struct goto_fixup *goto_fixups;
+
+static void cleanup_record_label(const char *name)
+{
+	struct label_level *l = brkcc_xcalloc(1, sizeof(*l));
+
+	l->name = name;
+	l->level = cleanup_levels;
+	l->next = label_levels;
+	label_levels = l;
+}
+
+static struct brkcc_node *cleanup_goto_node(struct brkcc_node *jump)
+{
+	struct goto_fixup *f = brkcc_xcalloc(1, sizeof(*f));
+	struct brkcc_node *blk = brkcc_new_node(BRKCC_ND_BLOCK);
+
+	blk->body = jump;
+	f->block = blk;
+	f->jump = jump;
+	f->from = cleanup_levels;
+	f->name = jump->label_name;
+	f->next = goto_fixups;
+	goto_fixups = f;
+	return blk;
+}
+
+static bool cleanup_level_on_chain(struct cleanup_level *a,
+				   struct cleanup_level *l)
+{
+	for (; l; l = l->parent) {
+		if (l == a)
+			return true;
+	}
+	return false;
+}
+
+static void cleanup_resolve_gotos(void)
+{
+	struct goto_fixup *f;
+
+	for (f = goto_fixups; f; f = f->next) {
+		struct label_level *ll;
+		struct cleanup_level *common;
+		struct cleanup_level *l;
+		struct brkcc_node *head = NULL;
+		struct brkcc_node **tail = &head;
+
+		for (ll = label_levels; ll; ll = ll->next) {
+			if (!strcmp(ll->name, f->name))
+				break;
+		}
+		if (!ll)
+			continue;
+		common = f->from;
+		while (common && !cleanup_level_on_chain(common, ll->level))
+			common = common->parent;
+		for (l = f->from; l && l != common; l = l->parent)
+			cleanup_emit_level(l, &tail);
+		if (!head)
+			continue;
+		*tail = f->jump;
+		f->block->body = head;
+	}
+	goto_fixups = NULL;
+	label_levels = NULL;
+}
+
 static void declare_function(struct declarator d, bool is_static)
 {
 	struct brkcc_obj *fn;
@@ -2387,6 +2470,8 @@ static void parse_function(struct declarator d, bool is_static)
 		add_array_entry(fn->sym, BRKCC_SEC_FINI_ARRAY);
 	patch_calls_for(fn);
 	brkcc_locals_size = 24;
+	label_levels = NULL;
+	goto_fixups = NULL;
 	brkcc_enter_scope();
 	for (i = 0; i < d.ty->nparams; i++) {
 		struct brkcc_param *p = &d.ty->params[i];
@@ -2409,6 +2494,7 @@ static void parse_function(struct declarator d, bool is_static)
 	current_fn_ret = d.ty->base;
 	current_fn_name = d.name;
 	fn->body = parse_block();
+	cleanup_resolve_gotos();
 	current_fn_ret = NULL;
 	current_fn_name = NULL;
 	fn->frame_size = brkcc_align_to(brkcc_locals_size, 16);
@@ -4265,13 +4351,14 @@ static struct brkcc_node *parse_stmt(void)
 		n->label_name = brkcc_xstrdup(label_lookup(cur_token()->text));
 		tok_pos++;
 		expect(";");
-		return n;
+		return cleanup_goto_node(n);
 	}
 	if (is_kind(BRKCC_TK_IDENT) && brkcc_tokens[tok_pos + 1].text &&
 	    !strcmp(brkcc_tokens[tok_pos + 1].text, ":")) {
 		struct brkcc_node *n = brkcc_new_node(BRKCC_ND_LABEL);
 
 		n->label_name = brkcc_xstrdup(label_lookup(cur_token()->text));
+		cleanup_record_label(n->label_name);
 		tok_pos += 2;
 		n->body = parse_stmt();
 		return n;

@@ -98,9 +98,8 @@ compiler with common GNU extensions and standard ELF support.
     through anonymous members, and flexible-array initialization.
 38. GNU overflow-checking builtins (`__builtin_add_overflow` and the
     subtract/multiply, `_p`, and explicitly typed variants).
-39. `__attribute__((cleanup))` at block, return, break, continue and
-    `for`-scope exits.  Jumping out of a scope with `goto` does not yet
-    run the cleanup.
+39. `__attribute__((cleanup))` at block, return, break, continue,
+    `for`-scope and `goto` exits, including backward gotos.
 
 ## Remaining C99 work
 

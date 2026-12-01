@@ -1,7 +1,7 @@
 /*
  * GNU __attribute__((cleanup)) at block exits, returns, break,
- * continue and for-statement scope exit.
- * Expected output: 21723182319abcxyz0
+ * continue, for-statement scope exit and goto.
+ * Expected output: 21723182319abcxyz0baXbcaX01z
  */
 int putchar(int c);
 
@@ -57,6 +57,40 @@ static void loops(void)
 		putchar('!');
 }
 
+static void g(int mode)
+{
+	{
+		__attribute__((cleanup(show))) char a = 'a';
+
+		{
+			__attribute__((cleanup(show))) char b = 'b';
+
+			if (mode)
+				goto out;
+		}
+		{
+			__attribute__((cleanup(show))) char c = 'c';
+		}
+	}
+out:
+	putchar('X');
+}
+
+static void h(void)
+{
+	int i = 0;
+
+	__attribute__((cleanup(show))) char z = 'z';
+loop:
+	{
+		__attribute__((cleanup(show))) char q = (char)('0' + i);
+
+		i++;
+		if (i < 2)
+			goto loop;
+	}
+}
+
 int main(void)
 {
 	putchar('0' + f(1));
@@ -64,6 +98,9 @@ int main(void)
 	putchar('0' + f(3));
 	loops();
 	putchar('0');
+	g(1);
+	g(0);
+	h();
 	putchar('\n');
 	return 0;
 }

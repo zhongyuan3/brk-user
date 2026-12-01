@@ -223,8 +223,6 @@ Not supported:
 - All edge cases of mixing designated initializers with complex brace elision
 - File-scope aggregate copy initialization from non-constant objects
 - `__int128` and `__builtin_alloca`
-- Cleanup calls when leaving a scope with `goto` (returns, breaks,
-  continues and normal block exits are handled)
 
 Built-in functions (freestanding `-ffreestanding` mode; normal hosted links
 call libc instead, so stdio buffering and errno are preserved):
