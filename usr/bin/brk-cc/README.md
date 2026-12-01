@@ -177,6 +177,8 @@ Expressions:
 - GNU `$` and raw UTF-8 identifiers, binary integer literals
 - K&R-style function definitions and C99 VLA parameter bounds using
   earlier parameter names
+- Static initializers containing `&&label`, and one-evaluation GNU
+  range designators for local aggregates
 - GNU `__attribute__((cleanup(fn)))` on automatic variables
 - Libc-backed builtins: `__builtin_memcpy`/`memmove`/`memset`/
   `memcmp`, the string functions, `malloc`/`calloc`/`realloc`/`free`,

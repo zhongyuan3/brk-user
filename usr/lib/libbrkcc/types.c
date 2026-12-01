@@ -327,6 +327,31 @@ struct brkcc_sym *brkcc_new_sym(const char *name, int sec, int size, int align)
 	return s;
 }
 
+struct brkcc_sym *brkcc_label_sym(const char *fn, const char *label,
+				  bool create)
+{
+	size_t n = strlen(fn ? fn : "") + strlen(label) + 24;
+	char *name = brkcc_xmalloc(n);
+	struct brkcc_sym *s;
+
+	snprintf(name, n, ".Lclabel.%s.%s", fn ? fn : "", label);
+	for (s = brkcc_syms; s; s = s->next) {
+		if (!strcmp(s->name, name)) {
+			free(name);
+			return s;
+		}
+	}
+	if (!create) {
+		free(name);
+		return NULL;
+	}
+	s = brkcc_new_sym(name, BRKCC_SEC_TEXT, 0, 4);
+	free(name);
+	s->is_static = true;
+	s->is_label = true;
+	return s;
+}
+
 void brkcc_make_local_sym(struct brkcc_sym *s)
 {
 	char *p;

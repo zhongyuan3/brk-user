@@ -59,10 +59,8 @@ static struct brkcc_sym *clabel_addr_sym(const char *name)
 	}
 	if (l->addr_sym)
 		return l->addr_sym;
-	snprintf(sym_name, sizeof(sym_name), ".Lclabel%d", l->id);
-	s = brkcc_new_sym(sym_name, BRKCC_SEC_TEXT, 0, 4);
-	s->is_static = true;
-	s->is_label = true;
+	(void)sym_name;
+	s = brkcc_label_sym(gen_fn ? gen_fn->name : "", name, true);
 	l->addr_sym = s;
 	return s;
 }
@@ -2903,6 +2901,16 @@ static void gen_stmt(struct brkcc_node *n)
 		if (l && l->addr_sym) {
 			l->addr_sym->offset = brkcc_code.len;
 			l->addr_sym->defined = true;
+		}
+		{
+			struct brkcc_sym *ls = brkcc_label_sym(
+				gen_fn ? gen_fn->name : "", n->label_name,
+				false);
+
+			if (ls) {
+				ls->offset = brkcc_code.len;
+				ls->defined = true;
+			}
 		}
 		gen_stmt(n->body);
 		return;

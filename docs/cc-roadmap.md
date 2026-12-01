@@ -134,13 +134,15 @@ compiler with common GNU extensions and standard ELF support.
 47. K&R-style function definitions, VLA parameter bounds that refer to
     earlier parameters, compatible VLA/fixed array types, and
     prototype-scoped parameter tags that remain visible in the body.
+48. Static initializers taking the address of a function label, and
+    GNU range designators that evaluate a local initializer once per
+    range and copy it to each designated element.
 
 ## Remaining C99 work
 
 - `_Imaginary` (an optional C99 feature; rejected explicitly).
-- Remaining initializer edge cases and constraint diagnostics,
-  including nested designator continuation and static label-address
-  initializers.
+- Remaining initializer edge cases, especially continuation after a
+  nested designator such as `[1][0][1] = x, y, z`.
 - Remaining integer conversion rules.
 - Signedness and unsigned arithmetic in `#if` expressions.
 
@@ -169,8 +171,8 @@ compiler with common GNU extensions and standard ELF support.
 - Existing `tests/cc` fixtures, including the new C99/GNU cases.
 - TCC `tests2`: all portable cases compile and the selected runtime
   outputs match.  The remaining gaps are extended inline asm,
-  `<stdatomic.h>`, `#pragma pack`, static label-address initializers,
-  nested designator continuation and platform-specific tests.
+  `<stdatomic.h>`, `#pragma pack`, nested designator continuation and
+  platform-specific tests.
 - `readelf`, `objdump`, `nm`, `ar` and `ld -r` format checks, plus
   optional linking of GNU RISC-V TLS objects.
 - On-target `brk-cc` compile/run, the self-built toolchain, Lua 5.5.1,

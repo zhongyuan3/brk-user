@@ -413,6 +413,8 @@ extern struct brkcc_scope *brkcc_scope;
 extern int brkcc_locals_size;
 
 struct brkcc_sym *brkcc_new_sym(const char *name, int sec, int size, int align);
+struct brkcc_sym *brkcc_label_sym(const char *fn, const char *label,
+				  bool create);
 void brkcc_make_local_sym(struct brkcc_sym *s);
 struct brkcc_obj *brkcc_find_global(const char *name);
 struct brkcc_obj *brkcc_new_global(const char *name, struct brkcc_type *ty);

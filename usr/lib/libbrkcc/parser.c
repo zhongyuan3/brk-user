@@ -3946,10 +3946,53 @@ static void build_local_init(struct brkcc_node *lv, struct brkcc_type *ty, struc
 			for (i = 0; i < in->n; i++) {
 				int idx = in->indices[i];
 				struct brkcc_node *el;
+				int j = i + 1;
 
 				if (idx < 0 || (ty->array_len >= 0 &&
 						idx >= ty->array_len))
 					brkcc_fatal("array initialiser index out of range");
+				while (j < in->n &&
+				       in->items[j] == in->items[i] &&
+				       in->indices[j] ==
+					       in->indices[j - 1] + 1)
+					j++;
+				if (j - i > 1 &&
+				    ty->base->kind != BRKCC_TY_ARRAY &&
+				    in->items[i]->kind != INIT_STRING) {
+					struct brkcc_obj *tmp =
+						new_temp_local(ty->base);
+					struct brkcc_node *tlv =
+						brkcc_new_var_node(tmp);
+					int k;
+
+					if (in->items[i]->kind != INIT_EXPR) {
+						struct brkcc_node *mz =
+							brkcc_new_node(
+								BRKCC_ND_MEMZERO);
+
+						mz->lhs = tlv;
+						mz->val = ty->base->size;
+						append_stmt(tail, mz);
+						build_local_init(tlv, ty->base,
+								 in->items[i],
+								 tail);
+					} else {
+						if (!in->items[i]->expr)
+							brkcc_fatal("invalid initialiser");
+						append_expr_stmt(tail,
+								 new_assign(tlv,
+									    in->items[i]->expr));
+					}
+					for (k = i; k < j; k++) {
+						el = new_element_node(
+							lv, in->indices[k]);
+						append_expr_stmt(tail,
+								 new_assign(el,
+									    brkcc_new_var_node(tmp)));
+					}
+					i = j - 1;
+					continue;
+				}
 				el = new_element_node(lv, idx);
 				build_local_init(el, ty->base, in->items[i],
 						 tail);
@@ -4067,6 +4110,11 @@ static bool global_pointer_value(struct brkcc_node *e, struct brkcc_sym **target
 	}
 	if (e->kind == BRKCC_ND_CAST)
 		return global_pointer_value(e->lhs, target, addend);
+	if (e->kind == BRKCC_ND_LABEL_ADDR && current_fn_name) {
+		*target = brkcc_label_sym(current_fn_name, e->label_name, true);
+		*addend = 0;
+		return true;
+	}
 	if (e->kind == BRKCC_ND_VAR && !e->var->is_local &&
 	    (e->var->is_function || e->ty->kind == BRKCC_TY_ARRAY)) {
 		*target = e->var->sym;
