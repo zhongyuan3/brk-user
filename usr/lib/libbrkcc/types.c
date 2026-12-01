@@ -12,6 +12,8 @@ struct brkcc_type *brkcc_ty_ulong;
 struct brkcc_type *brkcc_ty_bool;
 struct brkcc_type *brkcc_ty_float;
 struct brkcc_type *brkcc_ty_double;
+struct brkcc_type *brkcc_ty_cfloat;
+struct brkcc_type *brkcc_ty_cdouble;
 
 struct brkcc_obj *brkcc_globals;
 struct brkcc_sym *brkcc_syms;
@@ -101,6 +103,31 @@ void brkcc_init_types(void)
 	brkcc_ty_bool = brkcc_new_type(BRKCC_TY_BOOL, 1, 1, true);
 	brkcc_ty_float = brkcc_new_type(BRKCC_TY_FLOAT, 4, 4, false);
 	brkcc_ty_double = brkcc_new_type(BRKCC_TY_DOUBLE, 8, 8, false);
+	brkcc_ty_cfloat = brkcc_ty_complex(brkcc_ty_float);
+	brkcc_ty_cdouble = brkcc_ty_complex(brkcc_ty_double);
+}
+
+struct brkcc_type *brkcc_ty_complex(struct brkcc_type *base)
+{
+	struct brkcc_type *t;
+
+	if (base == brkcc_ty_float && brkcc_ty_cfloat)
+		return brkcc_ty_cfloat;
+	if (base == brkcc_ty_double && brkcc_ty_cdouble)
+		return brkcc_ty_cdouble;
+	t = brkcc_new_type(BRKCC_TY_STRUCT, base->size * 2, base->align, false);
+	t->is_complete = true;
+	t->is_complex = true;
+	t->base = base;
+	t->nmembers = 2;
+	t->members = brkcc_xcalloc(2, sizeof(*t->members));
+	t->members[0].name = brkcc_xstrdup("re");
+	t->members[0].ty = base;
+	t->members[0].offset = 0;
+	t->members[1].name = brkcc_xstrdup("im");
+	t->members[1].ty = base;
+	t->members[1].offset = base->size;
+	return t;
 }
 
 bool brkcc_is_integer(struct brkcc_type *t)
@@ -115,9 +142,15 @@ bool brkcc_is_float(struct brkcc_type *t)
 	return t->kind == BRKCC_TY_FLOAT || t->kind == BRKCC_TY_DOUBLE;
 }
 
+bool brkcc_is_complex(struct brkcc_type *t)
+{
+	return t->is_complex;
+}
+
 bool brkcc_is_arith(struct brkcc_type *t)
 {
-	return brkcc_is_integer(t) || brkcc_is_float(t);
+	return brkcc_is_integer(t) || brkcc_is_float(t) ||
+	       brkcc_is_complex(t);
 }
 
 bool brkcc_is_ptr_like(struct brkcc_type *t)
@@ -132,7 +165,8 @@ bool brkcc_is_aggregate(struct brkcc_type *t)
 
 bool brkcc_is_scalar(struct brkcc_type *t)
 {
-	return brkcc_is_integer(t) || brkcc_is_float(t) || t->kind == BRKCC_TY_PTR;
+	return brkcc_is_integer(t) || brkcc_is_float(t) ||
+	       brkcc_is_complex(t) || t->kind == BRKCC_TY_PTR;
 }
 
 struct brkcc_type *brkcc_decay(struct brkcc_type *t)

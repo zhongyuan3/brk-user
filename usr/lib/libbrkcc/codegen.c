@@ -9,6 +9,10 @@ static int cur_break = -1;
 static int cur_cont = -1;
 static struct brkcc_obj *gen_fn;
 
+static bool complex_double(struct brkcc_type *ty);
+static void gen_complex_bin(struct brkcc_node *n);
+static void gen_complex_cmp(struct brkcc_node *n);
+
 struct clabel {
 	char *name;
 	int id;
@@ -600,6 +604,12 @@ static void classify_value(struct brkcc_type *ty, bool fp_allowed,
 
 	memset(v, 0, sizeof(*v));
 	classify_type(ty, fp_allowed, &raw);
+	/*
+	 * Variadic aggregates, including complex types, follow the integer
+	 * convention: the callee only saves the integer argument registers.
+	 */
+	if (!fp_allowed && brkcc_is_aggregate(ty) && !raw.mem)
+		abi_integer_words(&raw, ty->size);
 	v->mem = brkcc_is_aggregate(ty) && raw.mem;
 	v->agg = brkcc_is_aggregate(ty);
 	v->fp_allowed = fp_allowed;
@@ -1498,6 +1508,13 @@ static void gen_bin(struct brkcc_node *n)
 	struct brkcc_type *rt = brkcc_decay(n->rhs->ty);
 	int unsigned_cmp;
 
+	if (brkcc_is_complex(lt) || brkcc_is_complex(rt)) {
+		if (n->kind == BRKCC_ND_EQ || n->kind == BRKCC_ND_NE)
+			gen_complex_cmp(n);
+		else
+			gen_complex_bin(n);
+		return;
+	}
 	if (brkcc_is_float(lt) || brkcc_is_float(rt)) {
 		gen_fp_bin(n, lt, rt);
 		return;
@@ -1672,6 +1689,53 @@ static void gen_opassign(struct brkcc_node *n)
 	cast_to(n->lhs->ty);
 }
 
+static void gen_complex_incdec(struct brkcc_node *n, struct brkcc_type *ty)
+{
+	bool d = complex_double(ty);
+	bool prefix = n->kind == BRKCC_ND_PREINC;
+	int delta = (int)n->val;
+
+	gen_addr(n->lhs);
+	brkcc_i_mv(BRKCC_T6, BRKCC_A0);
+
+	if (!prefix) {
+		int off;
+		int i;
+
+		if (!n->ret_tmp)
+			brkcc_fatal("internal error: missing complex temporary");
+		off = n->ret_tmp->offset;
+		mem_base(BRKCC_T0, BRKCC_S0, -off);
+		for (i = 0; i < ty->size; i += 8) {
+			brkcc_i_ld(BRKCC_T1, BRKCC_T6, i);
+			brkcc_i_sd(BRKCC_T1, BRKCC_T0, i);
+		}
+	}
+
+	if (d) {
+		i_fld(BRKCC_F0, BRKCC_T6, 0);
+		fp_const(BRKCC_F1,
+			 delta > 0 ? 0x3ff0000000000000UL :
+				     0xbff0000000000000UL,
+			 true);
+	} else {
+		i_flw(BRKCC_F0, BRKCC_T6, 0);
+		fp_const(BRKCC_F1, delta > 0 ? 0x3f800000UL : 0xbf800000UL,
+			 false);
+	}
+	fp_r(d ? 0x01 : 0x00, BRKCC_F1, BRKCC_F0, 0, BRKCC_F0);
+	if (d)
+		i_fsd(BRKCC_F0, BRKCC_T6, 0);
+	else
+		i_fsw(BRKCC_F0, BRKCC_T6, 0);
+
+	if (prefix) {
+		brkcc_i_mv(BRKCC_A0, BRKCC_T6);
+	} else {
+		mem_base(BRKCC_A0, BRKCC_S0, -n->ret_tmp->offset);
+	}
+}
+
 static void gen_incdec(struct brkcc_node *n)
 {
 	struct brkcc_type *lty = brkcc_decay(n->lhs->ty);
@@ -1691,6 +1755,10 @@ static void gen_incdec(struct brkcc_node *n)
 		return;
 	}
 
+	if (brkcc_is_complex(lty)) {
+		gen_complex_incdec(n, lty);
+		return;
+	}
 	if (brkcc_is_float(lty)) {
 		bool d = lty->kind == BRKCC_TY_DOUBLE;
 
@@ -1891,6 +1959,244 @@ static void gen_popcount(struct brkcc_node *n)
 	brkcc_place_label(done);
 }
 
+static bool complex_double(struct brkcc_type *ty)
+{
+	return ty->base->kind == BRKCC_TY_DOUBLE;
+}
+
+/* Base address in reg; load the real and imaginary parts into f0/f1. */
+static void complex_load(struct brkcc_type *ty, int reg)
+{
+	if (complex_double(ty)) {
+		i_fld(BRKCC_F0, reg, 0);
+		i_fld(BRKCC_F1, reg, ty->base->size);
+	} else {
+		i_flw(BRKCC_F0, reg, 0);
+		i_flw(BRKCC_F1, reg, ty->base->size);
+	}
+}
+
+static void complex_store_at(struct brkcc_type *ty, int reg, int fre, int fim)
+{
+	if (complex_double(ty)) {
+		i_fsd(fre, reg, 0);
+		i_fsd(fim, reg, ty->base->size);
+	} else {
+		i_fsw(fre, reg, 0);
+		i_fsw(fim, reg, ty->base->size);
+	}
+}
+
+static void complex_store_tmp(struct brkcc_node *n, struct brkcc_type *ty,
+			      int fre, int fim)
+{
+	if (!n->ret_tmp)
+		brkcc_fatal("internal error: missing complex temporary for node %d", n->kind);
+	mem_base(BRKCC_T0, BRKCC_S0, -n->ret_tmp->offset);
+	complex_store_at(ty, BRKCC_T0, fre, fim);
+}
+
+static void complex_load_tmp(struct brkcc_node *n, struct brkcc_type *ty)
+{
+	if (!n->ret_tmp)
+		brkcc_fatal("internal error: missing complex temporary for node %d", n->kind);
+	mem_base(BRKCC_T0, BRKCC_S0, -n->ret_tmp->offset);
+	if (complex_double(ty)) {
+		i_fld(BRKCC_F2, BRKCC_T0, 0);
+		i_fld(BRKCC_F3, BRKCC_T0, ty->base->size);
+	} else {
+		i_flw(BRKCC_F2, BRKCC_T0, 0);
+		i_flw(BRKCC_F3, BRKCC_T0, ty->base->size);
+	}
+}
+
+static void complex_result(struct brkcc_node *n)
+{
+	if (!n->ret_tmp)
+		brkcc_fatal("internal error: missing complex temporary for node %d", n->kind);
+	mem_base(BRKCC_A0, BRKCC_S0, -n->ret_tmp->offset);
+}
+
+static unsigned long fp_bits(double v, bool d)
+{
+	if (d) {
+		unsigned long u;
+
+		memcpy(&u, &v, sizeof(u));
+		return u;
+	}
+	{
+		float f = (float)v;
+		unsigned int u;
+
+		memcpy(&u, &f, sizeof(u));
+		return u;
+	}
+}
+
+static void gen_complex_const(struct brkcc_node *n)
+{
+	bool d = complex_double(n->ty);
+
+	fp_const(BRKCC_F0, fp_bits(n->fval, d), d);
+	fp_const(BRKCC_F1, fp_bits(n->fval_im, d), d);
+	complex_store_tmp(n, n->ty, BRKCC_F0, BRKCC_F1);
+	complex_result(n);
+}
+
+/* Negate or conjugate a complex value. */
+static void gen_complex_unary(struct brkcc_node *n, bool conjugate)
+{
+	struct brkcc_type *ty = n->ty;
+	bool d = complex_double(ty);
+
+	gen_expr(n->lhs);
+	complex_load(ty, BRKCC_A0);
+	if (!conjugate)
+		fp_r(d ? 0x11 : 0x10, BRKCC_F0, BRKCC_F0, 1, BRKCC_F0);
+	fp_r(d ? 0x11 : 0x10, BRKCC_F1, BRKCC_F1, 1, BRKCC_F1);
+	complex_store_tmp(n, ty, BRKCC_F0, BRKCC_F1);
+	complex_result(n);
+}
+
+static void gen_complex_bin(struct brkcc_node *n)
+{
+	struct brkcc_type *ty = n->ty;
+	bool d = complex_double(ty);
+	int add = d ? 0x01 : 0x00;
+	int sub = d ? 0x05 : 0x04;
+	int mul = d ? 0x09 : 0x08;
+	int div = d ? 0x0d : 0x0c;
+	int copy = d ? 0x11 : 0x10;
+
+	/* Evaluate the right side first and park it in the result object. */
+	gen_expr(n->rhs);
+	complex_load(ty, BRKCC_A0);
+	complex_store_tmp(n, ty, BRKCC_F0, BRKCC_F1);
+
+	gen_expr(n->lhs);
+	complex_load(ty, BRKCC_A0);
+	complex_load_tmp(n, ty);
+
+	switch (n->kind) {
+	case BRKCC_ND_ADD:
+		fp_r(add, BRKCC_F2, BRKCC_F0, 0, BRKCC_F4);
+		fp_r(add, BRKCC_F3, BRKCC_F1, 0, BRKCC_F5);
+		break;
+	case BRKCC_ND_SUB:
+		fp_r(sub, BRKCC_F2, BRKCC_F0, 0, BRKCC_F4);
+		fp_r(sub, BRKCC_F3, BRKCC_F1, 0, BRKCC_F5);
+		break;
+	case BRKCC_ND_MUL:
+		fp_r(mul, BRKCC_F2, BRKCC_F0, 0, BRKCC_F4); /* re*re */
+		fp_r(mul, BRKCC_F3, BRKCC_F1, 0, BRKCC_F5); /* im*im */
+		fp_r(sub, BRKCC_F5, BRKCC_F4, 0, BRKCC_F4); /* re */
+		fp_r(mul, BRKCC_F3, BRKCC_F0, 0, BRKCC_F5); /* re*im */
+		fp_r(mul, BRKCC_F2, BRKCC_F1, 0, BRKCC_F6); /* im*re */
+		fp_r(add, BRKCC_F6, BRKCC_F5, 0, BRKCC_F5); /* im */
+		break;
+	case BRKCC_ND_DIV:
+		fp_r(mul, BRKCC_F2, BRKCC_F2, 0, BRKCC_F4); /* cr*cr */
+		fp_r(mul, BRKCC_F3, BRKCC_F3, 0, BRKCC_F5); /* ci*ci */
+		fp_r(add, BRKCC_F5, BRKCC_F4, 0, BRKCC_F4); /* denom */
+		fp_r(mul, BRKCC_F2, BRKCC_F0, 0, BRKCC_F5); /* ar*cr */
+		fp_r(mul, BRKCC_F3, BRKCC_F1, 0, BRKCC_F6); /* ai*ci */
+		fp_r(add, BRKCC_F6, BRKCC_F5, 0, BRKCC_F5); /* num re */
+		fp_r(mul, BRKCC_F2, BRKCC_F1, 0, BRKCC_F6); /* ai*cr */
+		fp_r(mul, BRKCC_F3, BRKCC_F0, 0, BRKCC_F7); /* ar*ci */
+		fp_r(sub, BRKCC_F7, BRKCC_F6, 0, BRKCC_F6); /* num im */
+		fp_r(div, BRKCC_F4, BRKCC_F5, 0, BRKCC_F7); /* re */
+		fp_r(div, BRKCC_F4, BRKCC_F6, 0, BRKCC_F6); /* im */
+		fp_r(copy, BRKCC_F7, BRKCC_F7, 0, BRKCC_F4);
+		fp_r(copy, BRKCC_F6, BRKCC_F6, 0, BRKCC_F5);
+		break;
+	default:
+		brkcc_fatal("invalid complex binary operator");
+	}
+
+	complex_store_tmp(n, ty, BRKCC_F4, BRKCC_F5);
+	complex_result(n);
+}
+
+static void gen_complex_cmp(struct brkcc_node *n)
+{
+	struct brkcc_type *ty = brkcc_decay(n->lhs->ty);
+	bool d = complex_double(ty);
+
+	gen_expr(n->rhs);
+	complex_load(ty, BRKCC_A0);
+	complex_store_tmp(n, ty, BRKCC_F0, BRKCC_F1);
+
+	gen_expr(n->lhs);
+	complex_load(ty, BRKCC_A0);
+	complex_load_tmp(n, ty);
+
+	fp_r(d ? 0x51 : 0x50, BRKCC_F2, BRKCC_F0, 2, BRKCC_A0); /* feq re */
+	fp_r(d ? 0x51 : 0x50, BRKCC_F3, BRKCC_F1, 2, BRKCC_A1); /* feq im */
+	brkcc_i_r(0, 7, BRKCC_A0, BRKCC_A0, BRKCC_A1); /* and */
+	if (n->kind == BRKCC_ND_NE)
+		brkcc_emit32(brkcc_enc_i(0x13, BRKCC_A0, 4, BRKCC_A0, 1));
+}
+
+static void complex_convert_parts(struct brkcc_type *from,
+				  struct brkcc_type *to)
+{
+	bool from_d = complex_double(from);
+	bool to_d = complex_double(to);
+
+	if (from_d == to_d)
+		return;
+	if (to_d) {
+		fp_r(0x21, 0, BRKCC_F0, 0, BRKCC_F0); /* fcvt.d.s */
+		fp_r(0x21, 0, BRKCC_F1, 0, BRKCC_F1);
+	} else {
+		fp_r(0x20, 1, BRKCC_F0, 0, BRKCC_F0); /* fcvt.s.d */
+		fp_r(0x20, 1, BRKCC_F1, 0, BRKCC_F1);
+	}
+}
+
+static void gen_complex_cast(struct brkcc_node *n)
+{
+	struct brkcc_type *from = brkcc_decay(n->lhs->ty);
+	struct brkcc_type *to = n->ty;
+
+	if (to->kind == BRKCC_TY_VOID) {
+		gen_expr(n->lhs);
+		return;
+	}
+	if (to->is_complex) {
+		bool d = complex_double(to);
+
+		if (from->is_complex) {
+			gen_expr(n->lhs);
+			complex_load(from, BRKCC_A0);
+			complex_convert_parts(from, to);
+		} else {
+			gen_expr(n->lhs);
+			cast_convert(from, to->base);
+			fp_from_int(BRKCC_F0, BRKCC_A0, d);
+			fp_const(BRKCC_F1, 0, d);
+		}
+		complex_store_tmp(n, to, BRKCC_F0, BRKCC_F1);
+		complex_result(n);
+		return;
+	}
+	if (!from->is_complex) {
+		gen_expr(n->lhs);
+		cast_convert(from, to);
+		return;
+	}
+	gen_expr(n->lhs);
+	if (complex_double(from))
+		i_fld(BRKCC_F0, BRKCC_A0, 0);
+	else
+		i_flw(BRKCC_F0, BRKCC_A0, 0);
+	fp_to_int(BRKCC_A0, BRKCC_F0, complex_double(from));
+	cast_convert(from->base, to);
+}
+
+static void gen_bin(struct brkcc_node *n);
+
 static void gen_expr(struct brkcc_node *n)
 {
 	switch (n->kind) {
@@ -1902,6 +2208,31 @@ static void gen_expr(struct brkcc_node *n)
 	case BRKCC_ND_FLOAT:
 		gen_float_const(n);
 		return;
+	case BRKCC_ND_COMPLEX_CONST:
+		gen_complex_const(n);
+		return;
+	case BRKCC_ND_COMPLEX_MAKE: {
+		bool d = complex_double(n->ty);
+
+		if (!n->ret_tmp)
+			brkcc_fatal("internal error: missing complex temporary for node %d", n->kind);
+		gen_expr(n->rhs);
+		fp_from_int(BRKCC_F1, BRKCC_A0, d);
+		mem_base(BRKCC_T0, BRKCC_S0, -n->ret_tmp->offset);
+		if (d)
+			i_fsd(BRKCC_F1, BRKCC_T0, n->ty->base->size);
+		else
+			i_fsw(BRKCC_F1, BRKCC_T0, n->ty->base->size);
+		gen_expr(n->lhs);
+		fp_from_int(BRKCC_F0, BRKCC_A0, d);
+		mem_base(BRKCC_T0, BRKCC_S0, -n->ret_tmp->offset);
+		if (d)
+			i_fsd(BRKCC_F0, BRKCC_T0, 0);
+		else
+			i_fsw(BRKCC_F0, BRKCC_T0, 0);
+		complex_result(n);
+		return;
+	}
 	case BRKCC_ND_STR:
 		emit_sym_addr(BRKCC_A0, n->sym, 0);
 		return;
@@ -1967,6 +2298,10 @@ static void gen_expr(struct brkcc_node *n)
 		gen_incdec(n);
 		return;
 	case BRKCC_ND_CAST:
+		if (brkcc_is_complex(n->lhs->ty) || brkcc_is_complex(n->ty)) {
+			gen_complex_cast(n);
+			return;
+		}
 		gen_expr(n->lhs);
 		cast_convert(n->lhs->ty, n->ty);
 		return;
@@ -2053,6 +2388,10 @@ static void gen_expr(struct brkcc_node *n)
 		return;
 	}
 	case BRKCC_ND_NEG:
+		if (n->ty && brkcc_is_complex(n->ty)) {
+			gen_complex_unary(n, false);
+			return;
+		}
 		gen_expr(n->lhs);
 		if (n->ty && brkcc_is_float(brkcc_decay(n->ty))) {
 			bool d = brkcc_decay(n->ty)->kind == BRKCC_TY_DOUBLE;
@@ -2071,6 +2410,10 @@ static void gen_expr(struct brkcc_node *n)
 		brkcc_emit32(brkcc_enc_i(0x13, BRKCC_A0, 3, BRKCC_A0, 1)); /* sltiu */
 		return;
 	case BRKCC_ND_BITNOT:
+		if (n->ty && brkcc_is_complex(n->ty)) {
+			gen_complex_unary(n, true);
+			return;
+		}
 		if (n->ty && brkcc_is_float(brkcc_decay(n->ty)))
 			brkcc_fatal("invalid bitwise negation of a floating-point value");
 		gen_expr(n->lhs);

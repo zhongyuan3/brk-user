@@ -150,6 +150,8 @@ cc -std=gnu99 -ffreestanding /home/tests/cc/gnu_builtin_bits.c -o /tmp/gnu_built
 /tmp/gnu_builtin_bits
 cc -std=gnu99 -ffreestanding /home/tests/cc/c99_logic.c -o /tmp/c99_logic
 /tmp/c99_logic
+cc -std=gnu99 -ffreestanding /home/tests/cc/c99_complex.c -o /tmp/c99_complex
+/tmp/c99_complex
 cc -fpic -std=gnu99 -ffreestanding /home/tests/cc/gnu_pic.c -o /tmp/gnu_pic
 /tmp/gnu_pic
 cc -fpic -pie -std=gnu99 -ffreestanding /home/tests/cc/gnu_pic.c -o /tmp/gnu_pie

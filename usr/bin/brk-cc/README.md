@@ -155,9 +155,14 @@ Expressions:
 - Comparison: `== != < <= > >=` (integer and floating point)
 - Logical: `&& || !` (floating-point operands use numeric truth)
 - Assignment, compound assignment: `= += -= *= /= %= &= |= ^= <<= >>=`
-- Increment/decrement: `++ --` (prefix/postfix, integers and floating point)
+- Increment/decrement: `++ --` (prefix/postfix, integers, floating point
+  and complex)
 - Ternary, comma, casts, `sizeof`
 - GNU statement expressions `({ ...; expr; })`
+- C99 `_Complex`/`__complex__` for `float`, `double` and `long double`
+  (the latter uses the 8-byte double representation): arithmetic,
+  comparisons, casts, `i`/`j` imaginary literals, `__builtin_complex`
+  and LP64D function passing/return
 - GNU bit builtins: `__builtin_bswap16/32/64`, `__builtin_clz`,
   `__builtin_ctz`, `__builtin_popcount` and their `l`/`ll` variants
 - GNU `__builtin_types_compatible_p`, `__builtin_choose_expr`,
@@ -190,6 +195,9 @@ Initializers:
 
 Not supported:
 
+- `_Imaginary`; `long double` and `long double _Complex` use the 8-byte
+  double representation, so they must not cross an ABI boundary that
+  expects 128-bit long double
 - File-scope compound literals
 - All edge cases of mixing designated initializers with complex brace elision
 - Global aggregate copy initialization (e.g. file-scope `struct P p = other;`)

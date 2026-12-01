@@ -431,7 +431,7 @@ static bool is_typename_at(int pos)
 		"extern", "register", "inline", "struct", "union",   "enum",
 		"typedef", "__builtin_va_list", "typeof", "__typeof__", "__typeof",
 		"__inline__", "__restrict__", "__const__", "__volatile__",
-		"_Noreturn",
+		"_Noreturn", "_Complex", "__complex__",
 	};
 
 	if (pos < 0 || pos >= brkcc_ntokens || brkcc_tokens[pos].kind != BRKCC_TK_IDENT)
@@ -458,11 +458,13 @@ static struct brkcc_node *parse_cond(void);
 static struct brkcc_node *parse_stmt(void);
 static struct brkcc_node *parse_block(void);
 static long eval_const(struct brkcc_node *n);
+static double eval_const_double(struct brkcc_node *n);
 static struct brkcc_type *parse_declspec(void);
 static struct brkcc_node *parse_local_decl(void);
 static struct brkcc_type *parse_struct_spec(int kind);
 static struct brkcc_type *parse_enum_spec(void);
 static void check_function_type(struct brkcc_type *ty, const char *name);
+static struct brkcc_obj *new_temp_local(struct brkcc_type *ty);
 
 struct declarator {
 	char *name;
@@ -534,12 +536,19 @@ static struct brkcc_node *new_cast(struct brkcc_node *e, struct brkcc_type *ty)
 {
 	struct brkcc_node *n = brkcc_new_node(BRKCC_ND_CAST);
 
-	if (brkcc_is_aggregate(e->ty) || brkcc_is_aggregate(ty))
+	if (e->ty->is_complex || ty->is_complex) {
+		if (ty->kind != BRKCC_TY_VOID &&
+		    (!brkcc_is_arith(e->ty) || !brkcc_is_arith(ty)))
+			brkcc_fatal("invalid complex cast");
+	} else if (brkcc_is_aggregate(e->ty) || brkcc_is_aggregate(ty)) {
 		brkcc_fatal("cannot cast a struct/union value");
+	}
 	if (ty->kind == BRKCC_TY_ARRAY || ty->kind == BRKCC_TY_FUNC)
 		brkcc_fatal("cannot cast to an array or function type");
 	n->lhs = e;
 	n->ty = ty;
+	if (ty->is_complex && brkcc_scope)
+		n->ret_tmp = new_temp_local(ty);
 	return n;
 }
 
@@ -610,6 +619,65 @@ static struct brkcc_type *convert_arith(struct brkcc_node **lhs, struct brkcc_no
 	return t;
 }
 
+static struct brkcc_type *complex_common_type(struct brkcc_type *a,
+					      struct brkcc_type *b)
+{
+	bool d = false;
+
+	if (a->is_complex)
+		d = a->base->kind == BRKCC_TY_DOUBLE;
+	else
+		d = a->kind == BRKCC_TY_DOUBLE;
+	if (b->is_complex)
+		d = d || b->base->kind == BRKCC_TY_DOUBLE;
+	else
+		d = d || b->kind == BRKCC_TY_DOUBLE;
+	return d ? brkcc_ty_cdouble : brkcc_ty_cfloat;
+}
+
+static struct brkcc_node *new_complex_zero(struct brkcc_type *ty)
+{
+	struct brkcc_node *n = brkcc_new_node(BRKCC_ND_COMPLEX_CONST);
+
+	n->fval = 0.0;
+	n->fval_im = 0.0;
+	n->ty = ty;
+	if (brkcc_scope)
+		n->ret_tmp = new_temp_local(ty);
+	return n;
+}
+
+static struct brkcc_node *new_complex_binary(int kind, struct brkcc_node *lhs,
+					     struct brkcc_node *rhs)
+{
+	struct brkcc_node *n;
+	struct brkcc_type *cty;
+
+	if (kind != BRKCC_ND_ADD && kind != BRKCC_ND_SUB &&
+	    kind != BRKCC_ND_MUL && kind != BRKCC_ND_DIV &&
+	    kind != BRKCC_ND_EQ && kind != BRKCC_ND_NE)
+		brkcc_fatal("invalid operator on complex values");
+	cty = complex_common_type(lhs->ty, rhs->ty);
+	lhs = cast_node(lhs, cty);
+	rhs = cast_node(rhs, cty);
+	if (kind == BRKCC_ND_EQ || kind == BRKCC_ND_NE) {
+		n = brkcc_new_node(kind);
+		n->lhs = lhs;
+		n->rhs = rhs;
+		n->ty = brkcc_ty_int;
+		if (brkcc_scope)
+			n->ret_tmp = new_temp_local(cty);
+		return n;
+	}
+	n = brkcc_new_node(kind);
+	n->lhs = lhs;
+	n->rhs = rhs;
+	n->ty = cty;
+	if (brkcc_scope)
+		n->ret_tmp = new_temp_local(cty);
+	return n;
+}
+
 static struct brkcc_node *new_assign(struct brkcc_node *lhs, struct brkcc_node *rhs)
 {
 	struct brkcc_node *n;
@@ -620,7 +688,11 @@ static struct brkcc_node *new_assign(struct brkcc_node *lhs, struct brkcc_node *
 	rhs = decay_node(rhs);
 	lt = lhs->ty;
 	n = brkcc_new_node(BRKCC_ND_ASSIGN);
-	if (brkcc_is_aggregate(lt) || brkcc_is_aggregate(rhs->ty)) {
+	if (brkcc_is_complex(lt) || brkcc_is_complex(rhs->ty)) {
+		if (!brkcc_is_arith(lt) || !brkcc_is_arith(rhs->ty))
+			brkcc_fatal("invalid complex assignment");
+		rhs = cast_node(rhs, lt);
+	} else if (brkcc_is_aggregate(lt) || brkcc_is_aggregate(rhs->ty)) {
 		if (!brkcc_is_aggregate(lt) || !brkcc_is_aggregate(rhs->ty) ||
 		    lt->size != rhs->ty->size)
 			brkcc_fatal("invalid struct/union assignment");
@@ -655,15 +727,16 @@ static struct brkcc_node *new_binary(int kind, struct brkcc_node *lhs, struct br
 	rhs = decay_node(rhs);
 	lt = lhs->ty;
 	rt = rhs->ty;
-	if (brkcc_is_aggregate(lt) || brkcc_is_aggregate(rt))
-		brkcc_fatal("invalid operands to binary operator");
-
 	if (kind == BRKCC_ND_LOGAND || kind == BRKCC_ND_LOGOR) {
 		n->lhs = to_cond(lhs);
 		n->rhs = to_cond(rhs);
 		n->ty = brkcc_ty_int;
 		return n;
 	}
+	if (brkcc_is_complex(lt) || brkcc_is_complex(rt))
+		return new_complex_binary(kind, lhs, rhs);
+	if (brkcc_is_aggregate(lt) || brkcc_is_aggregate(rt))
+		brkcc_fatal("invalid operands to binary operator");
 
 	if (kind == BRKCC_ND_ADD || kind == BRKCC_ND_SUB) {
 		bool lptr = brkcc_is_ptr_like(lt);
@@ -728,6 +801,11 @@ static struct brkcc_node *new_cmp(int kind, struct brkcc_node *lhs, struct brkcc
 
 	lhs = decay_node(lhs);
 	rhs = decay_node(rhs);
+	if (brkcc_is_complex(lhs->ty) || brkcc_is_complex(rhs->ty)) {
+		if (kind != BRKCC_ND_EQ && kind != BRKCC_ND_NE)
+			brkcc_fatal("invalid comparison of complex values");
+		return new_complex_binary(kind, lhs, rhs);
+	}
 	if (brkcc_is_aggregate(lhs->ty) || brkcc_is_aggregate(rhs->ty))
 		brkcc_fatal("cannot compare struct/union values");
 	if (brkcc_is_float(lhs->ty) || brkcc_is_float(rhs->ty)) {
@@ -754,6 +832,9 @@ static struct brkcc_node *to_cond(struct brkcc_node *e)
 	e = decay_node(e);
 	if (brkcc_is_float(e->ty))
 		return new_cmp(BRKCC_ND_NE, e, brkcc_new_float(0.0, e->ty));
+	if (brkcc_is_complex(e->ty))
+		return new_complex_binary(BRKCC_ND_NE, e,
+					  new_complex_zero(e->ty));
 	if (!brkcc_is_scalar(e->ty))
 		brkcc_fatal("scalar value required as a condition");
 	return e;
@@ -767,8 +848,11 @@ static struct brkcc_node *new_unary(int kind, struct brkcc_node *e)
 	if (kind != BRKCC_ND_ADDR && kind != BRKCC_ND_DEREF)
 		e = decay_node(e);
 	t = e->ty;
-	if (kind != BRKCC_ND_DEREF && kind != BRKCC_ND_ADDR && brkcc_is_aggregate(t))
+	if (kind != BRKCC_ND_DEREF && kind != BRKCC_ND_ADDR &&
+	    brkcc_is_aggregate(t) && !brkcc_is_complex(t))
 		brkcc_fatal("invalid unary operator on a struct/union value");
+	if (kind == BRKCC_ND_NOT && brkcc_is_complex(t))
+		return new_complex_binary(BRKCC_ND_NE, e, new_complex_zero(t));
 	n = brkcc_new_node(kind);
 	switch (kind) {
 	case BRKCC_ND_DEREF:
@@ -785,6 +869,13 @@ static struct brkcc_node *new_unary(int kind, struct brkcc_node *e)
 		n->ty = brkcc_ty_ptr(e->ty);
 		break;
 	case BRKCC_ND_NEG:
+		if (brkcc_is_complex(t)) {
+			n->lhs = e;
+			n->ty = t;
+			if (brkcc_scope)
+				n->ret_tmp = new_temp_local(t);
+			break;
+		}
 		if (!brkcc_is_arith(t))
 			brkcc_fatal("invalid operand to unary minus");
 		e = promote_node(e);
@@ -796,6 +887,13 @@ static struct brkcc_node *new_unary(int kind, struct brkcc_node *e)
 		n->ty = brkcc_ty_int;
 		break;
 	case BRKCC_ND_BITNOT:
+		if (brkcc_is_complex(t)) {
+			n->lhs = e;
+			n->ty = t;
+			if (brkcc_scope)
+				n->ret_tmp = new_temp_local(t);
+			break;
+		}
 		if (!brkcc_is_integer(t))
 			brkcc_fatal("operator '~' requires an integer operand");
 		e = promote_node(e);
@@ -836,6 +934,11 @@ static struct brkcc_node *default_promote(struct brkcc_node *e)
 static struct brkcc_node *call_arg_cast(struct brkcc_node *e, struct brkcc_type *pt)
 {
 	e = decay_node(e);
+	if (pt->is_complex || e->ty->is_complex) {
+		if (!brkcc_is_arith(e->ty) || !brkcc_is_arith(pt))
+			brkcc_fatal("invalid complex argument");
+		return cast_node(e, pt);
+	}
 	if (brkcc_is_aggregate(pt)) {
 		if (!brkcc_is_aggregate(e->ty) || e->ty->size != pt->size)
 			brkcc_fatal("incompatible struct/union argument");
@@ -954,6 +1057,38 @@ static struct brkcc_node *new_opassign(struct brkcc_node *lhs, struct brkcc_node
 		seq->rhs->ty = result->ty;
 		return seq;
 	}
+	if (brkcc_is_complex(lt) || brkcc_is_complex(rhs->ty)) {
+		struct brkcc_obj *addr;
+		struct brkcc_node *save;
+		struct brkcc_node *calc;
+		struct brkcc_node *store;
+		struct brkcc_node *result;
+		struct brkcc_node *seq;
+
+		if (op != BRKCC_ND_ADD && op != BRKCC_ND_SUB &&
+		    op != BRKCC_ND_MUL && op != BRKCC_ND_DIV)
+			brkcc_fatal("operator requires integer operands");
+		addr = new_temp_local(brkcc_ty_ptr(lt));
+		save = new_assign(brkcc_new_var_node(addr),
+				  new_unary(BRKCC_ND_ADDR, lhs));
+		calc = new_binary(op,
+				  new_unary(BRKCC_ND_DEREF,
+					    brkcc_new_var_node(addr)),
+				  rhs);
+		store = new_assign(new_unary(BRKCC_ND_DEREF,
+					     brkcc_new_var_node(addr)),
+				   calc);
+		result = new_unary(BRKCC_ND_DEREF,
+				   brkcc_new_var_node(addr));
+		seq = brkcc_new_node(BRKCC_ND_COMMA);
+		seq->lhs = save;
+		seq->rhs = brkcc_new_node(BRKCC_ND_COMMA);
+		seq->rhs->lhs = store;
+		seq->rhs->rhs = result;
+		seq->ty = result->ty;
+		seq->rhs->ty = result->ty;
+		return seq;
+	}
 
 	n = brkcc_new_node(BRKCC_ND_OPASSIGN);
 	n->lhs = lhs;
@@ -1034,6 +1169,7 @@ static struct brkcc_type *parse_declspec_inner(void)
 	bool uns = false;
 	bool has_sign = false;
 	bool seen = false;
+	bool complex_seen = false;
 	int line = cur_token()->line;
 	int col = cur_token()->col;
 
@@ -1091,6 +1227,9 @@ static struct brkcc_type *parse_declspec_inner(void)
 		} else if (consume("_Bool")) {
 			base = BS_BOOL;
 			seen = true;
+		} else if (consume("_Complex") || consume("__complex__")) {
+			complex_seen = true;
+			seen = true;
 		} else if (consume("unsigned")) {
 			uns = true;
 			has_sign = true;
@@ -1147,6 +1286,18 @@ static struct brkcc_type *parse_declspec_inner(void)
 
 	if (!seen)
 		brkcc_fatal("%d:%d: expected a type specifier", line, col);
+
+	if (complex_seen) {
+		if (has_sign)
+			brkcc_fatal("%d:%d: complex type cannot be signed or unsigned",
+			      line, col);
+		if (base == BS_NONE || base == BS_DOUBLE)
+			return brkcc_ty_cdouble;
+		if (base == BS_FLOAT)
+			return brkcc_ty_cfloat;
+		brkcc_fatal("%d:%d: complex integer types are not supported",
+		      line, col);
+	}
 
 	switch (base) {
 	case BS_VOID:
@@ -2448,6 +2599,8 @@ static struct init *parse_designated_value(struct brkcc_type *elem)
 {
 	if (is("{"))
 		return parse_initializer(elem);
+	if (elem->is_complex)
+		return parse_initializer(elem);
 	if (brkcc_is_aggregate(elem) || elem->kind == BRKCC_TY_ARRAY)
 		return parse_flat(elem);
 	return parse_initializer(elem);
@@ -2506,6 +2659,62 @@ static struct init *parse_initializer(struct brkcc_type *ty)
 	    ty->base->size == cur_token()->str_width) {
 		in = new_init(INIT_STRING);
 		in->str_len = concat_strings(&in->str, &in->str_width);
+		return in;
+	}
+
+	if (ty->is_complex && is("{")) {
+		struct brkcc_node *e;
+		struct brkcc_node *e2;
+
+		tok_pos++;
+		if (consume("}"))
+			return new_init(INIT_LIST);
+		if (is("{")) {
+			in = parse_initializer(ty);
+			consume(",");
+			expect("}");
+			return in;
+		}
+		e = parse_assign();
+		if (consume(",")) {
+			if (consume("}")) {
+				in = new_init(INIT_LIST);
+				{
+					struct init *item = new_init(INIT_EXPR);
+
+					item->expr = e;
+					init_add(in, item, 0);
+				}
+				return in;
+			}
+			e2 = parse_assign();
+			consume(",");
+			expect("}");
+			in = new_init(INIT_LIST);
+			{
+				struct init *item = new_init(INIT_EXPR);
+
+				item->expr = e;
+				init_add(in, item, 0);
+				item = new_init(INIT_EXPR);
+				item->expr = e2;
+				init_add(in, item, 1);
+			}
+			return in;
+		}
+		expect("}");
+		if (brkcc_is_complex(e->ty)) {
+			in = new_init(INIT_EXPR);
+			in->expr = e;
+			return in;
+		}
+		in = new_init(INIT_LIST);
+		{
+			struct init *item = new_init(INIT_EXPR);
+
+			item->expr = e;
+			init_add(in, item, 0);
+		}
 		return in;
 	}
 
@@ -2868,6 +3077,102 @@ static void materialize_global_bitfield(struct brkcc_sym *s, struct brkcc_member
 	store_int(s->init + offset, (long)unit, bytes);
 }
 
+static double complex_component(double v, struct brkcc_type *ty)
+{
+	if (ty->kind == BRKCC_TY_FLOAT)
+		return (double)(float)v;
+	return v;
+}
+
+static bool eval_complex_const(struct brkcc_node *n, double *re, double *im)
+{
+	double ar;
+	double ai;
+	double br;
+	double bi;
+
+	if (!n)
+		return false;
+	switch (n->kind) {
+	case BRKCC_ND_COMPLEX_CONST:
+		*re = n->fval;
+		*im = n->fval_im;
+		return true;
+	case BRKCC_ND_NUM:
+		*re = (double)n->val;
+		*im = 0.0;
+		return true;
+	case BRKCC_ND_FLOAT:
+		*re = n->fval;
+		*im = 0.0;
+		return true;
+	case BRKCC_ND_CAST:
+		if (!eval_complex_const(n->lhs, &ar, &ai))
+			return false;
+		if (n->ty->is_complex) {
+			*re = complex_component(ar, n->ty->base);
+			*im = complex_component(ai, n->ty->base);
+		} else {
+			if (n->ty->kind == BRKCC_TY_FLOAT)
+				*re = (double)(float)ar;
+			else if (n->ty->kind == BRKCC_TY_DOUBLE)
+				*re = ar;
+			else
+				*re = (double)(long)ar;
+			*im = 0.0;
+		}
+		return true;
+	case BRKCC_ND_NEG:
+		if (!eval_complex_const(n->lhs, &ar, &ai))
+			return false;
+		*re = -ar;
+		*im = -ai;
+		return true;
+	case BRKCC_ND_BITNOT:
+		if (!n->ty->is_complex)
+			return false;
+		if (!eval_complex_const(n->lhs, &ar, &ai))
+			return false;
+		*re = ar;
+		*im = -ai;
+		return true;
+	case BRKCC_ND_ADD:
+	case BRKCC_ND_SUB:
+	case BRKCC_ND_MUL:
+	case BRKCC_ND_DIV:
+		if (!n->ty->is_complex)
+			return false;
+		if (!eval_complex_const(n->lhs, &ar, &ai) ||
+		    !eval_complex_const(n->rhs, &br, &bi))
+			return false;
+		switch (n->kind) {
+		case BRKCC_ND_ADD:
+			*re = ar + br;
+			*im = ai + bi;
+			return true;
+		case BRKCC_ND_SUB:
+			*re = ar - br;
+			*im = ai - bi;
+			return true;
+		case BRKCC_ND_MUL:
+			*re = ar * br - ai * bi;
+			*im = ar * bi + ai * br;
+			return true;
+		default:
+			*re = (ar * br + ai * bi) / (br * br + bi * bi);
+			*im = (ai * br - ar * bi) / (br * br + bi * bi);
+			return true;
+		}
+	case BRKCC_ND_COND:
+		if (!eval_complex_const(eval_const(n->cond) ? n->then : n->els,
+					re, im))
+			return false;
+		return true;
+	default:
+		return false;
+	}
+}
+
 static void materialize_global_init(struct brkcc_sym *s, struct brkcc_type *ty,
 				    struct init *in, int offset)
 {
@@ -2876,6 +3181,26 @@ static void materialize_global_init(struct brkcc_sym *s, struct brkcc_type *ty,
 	if (!in)
 		return;
 	if (in->kind == INIT_EXPR) {
+		if (ty->is_complex) {
+			double re;
+			double im;
+
+			if (!eval_complex_const(in->expr, &re, &im))
+				brkcc_fatal("complex initialiser is not a constant expression");
+			if (ty->base->kind == BRKCC_TY_FLOAT) {
+				float fr = (float)re;
+				float fi = (float)im;
+
+				memcpy(s->init + offset, &fr, sizeof(fr));
+				memcpy(s->init + offset + sizeof(fr), &fi,
+				       sizeof(fi));
+			} else {
+				memcpy(s->init + offset, &re, sizeof(re));
+				memcpy(s->init + offset + sizeof(re), &im,
+				       sizeof(im));
+			}
+			return;
+		}
 		if (brkcc_is_aggregate(ty))
 			brkcc_fatal("aggregate copy initialiser is not a constant expression");
 		if (ty->kind == BRKCC_TY_PTR) {
@@ -3404,7 +3729,11 @@ static struct brkcc_node *parse_stmt(void)
 			if (current_fn_ret) {
 				struct brkcc_type *rt = current_fn_ret;
 
-				if (brkcc_is_aggregate(rt)) {
+				if (brkcc_is_complex(rt)) {
+					if (!brkcc_is_arith(e->ty))
+						brkcc_fatal("cannot return a non-arithmetic value from a complex function");
+					e = cast_node(e, rt);
+				} else if (brkcc_is_aggregate(rt)) {
 					if (!brkcc_is_aggregate(e->ty) ||
 					    e->ty->size != rt->size)
 						brkcc_fatal("return type mismatch in function returning a struct/union");
@@ -3524,9 +3853,24 @@ static struct brkcc_node *parse_primary(void)
 	}
 	if (is_kind(BRKCC_TK_FLOAT)) {
 		struct brkcc_token *t = cur_token();
-		struct brkcc_node *n = brkcc_new_float(
-			t->fval, t->is_float32 ? brkcc_ty_float : brkcc_ty_double);
+		struct brkcc_node *n;
 
+		if (t->is_imag) {
+			struct brkcc_type *ty = t->is_float32 ?
+						 brkcc_ty_cfloat :
+						 brkcc_ty_cdouble;
+
+			n = brkcc_new_node(BRKCC_ND_COMPLEX_CONST);
+			n->fval = 0.0;
+			n->fval_im = t->fval;
+			n->ty = ty;
+			if (brkcc_scope)
+				n->ret_tmp = new_temp_local(ty);
+			tok_pos++;
+			return n;
+		}
+		n = brkcc_new_float(t->fval, t->is_float32 ? brkcc_ty_float :
+							     brkcc_ty_double);
 		tok_pos++;
 		return n;
 	}
@@ -3726,6 +4070,30 @@ static struct brkcc_node *parse_builtin_call(struct brkcc_node *n)
 		expect(")");
 		return brkcc_new_num(0);
 	}
+	if (!strcmp(name, "__builtin_complex")) {
+		struct brkcc_node *lhs;
+		struct brkcc_node *rhs;
+		struct brkcc_node *n;
+		struct brkcc_type *base;
+
+		lhs = decay_node(parse_assign());
+		expect(",");
+		rhs = decay_node(parse_assign());
+		expect(")");
+		if (!brkcc_is_float(lhs->ty) || !brkcc_is_float(rhs->ty))
+			brkcc_fatal("__builtin_complex requires real floating operands");
+		base = lhs->ty->kind == BRKCC_TY_DOUBLE ||
+			       rhs->ty->kind == BRKCC_TY_DOUBLE ?
+		       brkcc_ty_double :
+		       brkcc_ty_float;
+		n = brkcc_new_node(BRKCC_ND_COMPLEX_MAKE);
+		n->lhs = cast_node(lhs, base);
+		n->rhs = cast_node(rhs, base);
+		n->ty = brkcc_ty_complex(base);
+		if (brkcc_scope)
+			n->ret_tmp = new_temp_local(n->ty);
+		return n;
+	}
 	if (!strcmp(name, "__builtin_types_compatible_p")) {
 		struct brkcc_type *a;
 		struct brkcc_type *b;
@@ -3798,10 +4166,8 @@ static struct brkcc_node *parse_builtin_call(struct brkcc_node *n)
 	return NULL;
 }
 
-static struct brkcc_node *parse_postfix(void)
+static struct brkcc_node *parse_postfix_tail(struct brkcc_node *n)
 {
-	struct brkcc_node *n = parse_primary();
-
 	for (;;) {
 		if (consume("[")) {
 			struct brkcc_node *idx = parse_expr();
@@ -3926,6 +4292,8 @@ static struct brkcc_node *parse_postfix(void)
 			u->lhs = n;
 			u->ty = n->ty;
 			u->val = 1;
+			if (brkcc_is_complex(n->ty) && brkcc_scope)
+				u->ret_tmp = new_temp_local(n->ty);
 			n = u;
 			continue;
 		}
@@ -3937,12 +4305,19 @@ static struct brkcc_node *parse_postfix(void)
 			u->lhs = n;
 			u->ty = n->ty;
 			u->val = -1;
+			if (brkcc_is_complex(n->ty) && brkcc_scope)
+				u->ret_tmp = new_temp_local(n->ty);
 			n = u;
 			continue;
 		}
 		break;
 	}
 	return n;
+}
+
+static struct brkcc_node *parse_postfix(void)
+{
+	return parse_postfix_tail(parse_primary());
 }
 
 static struct brkcc_node *parse_compound_literal(struct brkcc_type *ty)
@@ -4049,6 +4424,8 @@ static struct brkcc_node *parse_unary(void)
 		u->lhs = e;
 		u->ty = e->ty;
 		u->val = 1;
+		if (brkcc_is_complex(e->ty) && brkcc_scope)
+			u->ret_tmp = new_temp_local(e->ty);
 		return u;
 	}
 	if (consume("--")) {
@@ -4060,6 +4437,8 @@ static struct brkcc_node *parse_unary(void)
 		u->lhs = e;
 		u->ty = e->ty;
 		u->val = -1;
+		if (brkcc_is_complex(e->ty) && brkcc_scope)
+			u->ret_tmp = new_temp_local(e->ty);
 		return u;
 	}
 	if (consume("_Alignof") || consume("__alignof__")) {
@@ -4101,7 +4480,7 @@ static struct brkcc_node *parse_unary(void)
 		ty = parse_type_name();
 		expect(")");
 		if (is("{"))
-			return parse_compound_literal(ty);
+			return parse_postfix_tail(parse_compound_literal(ty));
 		return new_cast(parse_unary(), ty);
 	}
 	return parse_postfix();
@@ -4241,7 +4620,16 @@ static struct brkcc_node *parse_cond(void)
 		then = decay_node(parse_expr());
 		expect(":");
 		els = decay_node(parse_cond());
-		if (brkcc_is_float(then->ty) || brkcc_is_float(els->ty)) {
+		if (brkcc_is_complex(then->ty) || brkcc_is_complex(els->ty)) {
+			struct brkcc_type *cty;
+
+			if (!brkcc_is_arith(then->ty) || !brkcc_is_arith(els->ty))
+				brkcc_fatal("invalid conditional operands");
+			cty = complex_common_type(then->ty, els->ty);
+			then = cast_node(then, cty);
+			els = cast_node(els, cty);
+			c->ty = cty;
+		} else if (brkcc_is_float(then->ty) || brkcc_is_float(els->ty)) {
 			if (!brkcc_is_arith(then->ty) || !brkcc_is_arith(els->ty))
 				brkcc_fatal("invalid conditional operands");
 			c->ty = convert_arith(&then, &els);

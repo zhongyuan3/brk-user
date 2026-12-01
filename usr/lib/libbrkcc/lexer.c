@@ -195,6 +195,7 @@ static long lex_hex_float(void)
 	int col = lex_col;
 	int start = lex_pos;
 	bool is32 = false;
+	bool is_imag = false;
 	bool has_digit = false;
 	bool has_exponent = false;
 	bool fractional = false;
@@ -246,11 +247,29 @@ static long lex_hex_float(void)
 	if (!has_exponent)
 		brkcc_fatal("%d:%d: hexadecimal floating literal requires a p exponent",
 		      line, col);
-	if (peekc() == 'f' || peekc() == 'F') {
-		is32 = true;
-		advancec();
-	} else if (peekc() == 'l' || peekc() == 'L') {
-		advancec();
+	for (;;) {
+		if (peekc() == 'f' || peekc() == 'F') {
+			if (is32)
+				brkcc_fatal("%d:%d: duplicate float suffix", line,
+				      col);
+			is32 = true;
+			advancec();
+			continue;
+		}
+		if (peekc() == 'l' || peekc() == 'L' ||
+		    peekc() == 'i' || peekc() == 'I' ||
+		    peekc() == 'j' || peekc() == 'J') {
+			if (peekc() == 'i' || peekc() == 'I' ||
+			    peekc() == 'j' || peekc() == 'J') {
+				if (is_imag)
+					brkcc_fatal("%d:%d: duplicate imaginary suffix",
+					      line, col);
+				is_imag = true;
+			}
+			advancec();
+			continue;
+		}
+		break;
 	}
 	if (peekc() == '.' || brkcc_starts_ident(peekc()) ||
 	    (peekc() >= '0' && peekc() <= '9'))
@@ -277,6 +296,7 @@ static long lex_hex_float(void)
 		   line, col);
 	brkcc_tokens[brkcc_ntokens - 1].fval = v;
 	brkcc_tokens[brkcc_ntokens - 1].is_float32 = is32;
+	brkcc_tokens[brkcc_ntokens - 1].is_imag = is_imag;
 	return 0;
 }
 
@@ -304,6 +324,7 @@ static long lex_float(void)
 	int col = lex_col;
 	int start = lex_pos;
 	bool is32 = false;
+	bool is_imag = false;
 	bool fractional = false;
 	unsigned long long mant = 0;
 	int frac_digits = 0;
@@ -349,11 +370,29 @@ static long lex_float(void)
 		while (peekc() >= '0' && peekc() <= '9')
 			exponent = exponent * 10 + (advancec() - '0');
 	}
-	if (peekc() == 'f' || peekc() == 'F') {
-		is32 = true;
-		advancec();
-	} else if (peekc() == 'l' || peekc() == 'L') {
-		advancec();
+	for (;;) {
+		if (peekc() == 'f' || peekc() == 'F') {
+			if (is32)
+				brkcc_fatal("%d:%d: duplicate float suffix", line,
+				      col);
+			is32 = true;
+			advancec();
+			continue;
+		}
+		if (peekc() == 'l' || peekc() == 'L' ||
+		    peekc() == 'i' || peekc() == 'I' ||
+		    peekc() == 'j' || peekc() == 'J') {
+			if (peekc() == 'i' || peekc() == 'I' ||
+			    peekc() == 'j' || peekc() == 'J') {
+				if (is_imag)
+					brkcc_fatal("%d:%d: duplicate imaginary suffix",
+					      line, col);
+				is_imag = true;
+			}
+			advancec();
+			continue;
+		}
+		break;
 	}
 	if (peekc() == '.' || brkcc_starts_ident(peekc()) ||
 	    (peekc() >= '0' && peekc() <= '9'))
@@ -373,6 +412,7 @@ static long lex_float(void)
 	push_token(BRKCC_TK_FLOAT, text, 0, line, col);
 	brkcc_tokens[brkcc_ntokens - 1].fval = v;
 	brkcc_tokens[brkcc_ntokens - 1].is_float32 = is32;
+	brkcc_tokens[brkcc_ntokens - 1].is_imag = is_imag;
 	return 0;
 }
 
@@ -431,6 +471,10 @@ static long lex_number(void)
 			   brkcc_xstrndup(lex_src + start,
 					  (size_t)(lex_pos - start)),
 			   (long)v, line, col);
+		if (peekc() == 'i' || peekc() == 'I' ||
+		    peekc() == 'j' || peekc() == 'J')
+			brkcc_fatal("%d:%d: integer imaginary constants are not supported",
+			      line, col);
 		brkcc_tokens[brkcc_ntokens - 1].int_unsigned = uns;
 		brkcc_tokens[brkcc_ntokens - 1].int_long = longs;
 		brkcc_tokens[brkcc_ntokens - 1].int_base = base;

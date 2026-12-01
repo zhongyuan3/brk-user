@@ -58,11 +58,15 @@ compiler with common GNU extensions and standard ELF support.
     (`types_compatible_p`, `choose_expr`) and `object_size`.
 20. `DT_RUNPATH` from `-rpath`/`-Wl,-rpath,`, and shared objects that
     the musl dynamic loader can `dlopen`/`dlsym`.
+21. C99 `_Complex` for `float`, `double` and `long double` (the latter
+    aliases the double representation): `i`/`j` imaginary literals,
+    arithmetic, comparisons, conversions, initializers, GNU compound
+    literals, `__builtin_complex`/`CMPLX`, and the LP64D complex ABI.
 
 ## Remaining C99 work
 
 - Wide/prefixed character and string literals, universal character names.
-- `_Complex` and `_Imaginary` (or an explicit conformance exception).
+- `_Imaginary` (an optional C99 feature; rejected explicitly).
 - File-scope compound literals and remaining initializer edge cases.
 - Complete C99 integer literal typing and integer conversion rules.
 - C99 `inline` linkage semantics and remaining constraint diagnostics.

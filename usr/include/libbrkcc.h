@@ -63,6 +63,7 @@ struct brkcc_token {
 	long val;
 	double fval;
 	bool is_float32; /* BRKCC_TK_FLOAT with an f/F suffix */
+	bool is_imag;    /* floating literal with an i/j suffix */
 	bool int_unsigned;
 	int int_long; /* number of L suffixes, capped at 2 */
 	int int_base; /* 8, 10 or 16 for integer literals */
@@ -139,6 +140,7 @@ struct brkcc_type {
 	bool is_complete;
 	bool is_vla;
 	bool is_packed;
+	bool is_complex;
 	int attr_align;
 	struct brkcc_type *base;
 	int array_len;
@@ -163,9 +165,12 @@ extern struct brkcc_type *brkcc_ty_ulong;
 extern struct brkcc_type *brkcc_ty_bool;
 extern struct brkcc_type *brkcc_ty_float;
 extern struct brkcc_type *brkcc_ty_double;
+extern struct brkcc_type *brkcc_ty_cfloat;
+extern struct brkcc_type *brkcc_ty_cdouble;
 
 struct brkcc_type *brkcc_new_type(int kind, int size, int align, bool uns);
 struct brkcc_type *brkcc_ty_ptr(struct brkcc_type *base);
+struct brkcc_type *brkcc_ty_complex(struct brkcc_type *base);
 struct brkcc_type *brkcc_ty_array(struct brkcc_type *base, int len);
 struct brkcc_type *brkcc_ty_vla(struct brkcc_type *base,
 				struct brkcc_node *len);
@@ -175,6 +180,7 @@ struct brkcc_type *brkcc_new_aggregate_type(int kind, const char *tag);
 void brkcc_init_types(void);
 bool brkcc_is_integer(struct brkcc_type *t);
 bool brkcc_is_float(struct brkcc_type *t);
+bool brkcc_is_complex(struct brkcc_type *t);
 bool brkcc_is_arith(struct brkcc_type *t);
 bool brkcc_is_ptr_like(struct brkcc_type *t);
 bool brkcc_is_aggregate(struct brkcc_type *t);
@@ -249,6 +255,8 @@ enum {
 	BRKCC_ND_GOTO,
 	BRKCC_ND_GOTO_EXPR,
 	BRKCC_ND_LABEL,
+	BRKCC_ND_COMPLEX_CONST,
+	BRKCC_ND_COMPLEX_MAKE,
 };
 
 struct brkcc_sym;
@@ -275,6 +283,7 @@ struct brkcc_node {
 	char *label_name;
 	long val;
 	double fval;
+	double fval_im;
 	int member_offset;
 	int bit_offset;
 	int bit_width;
@@ -411,6 +420,11 @@ enum {
 	BRKCC_F0 = 0,
 	BRKCC_F1 = 1,
 	BRKCC_F2 = 2,
+	BRKCC_F3 = 3,
+	BRKCC_F4 = 4,
+	BRKCC_F5 = 5,
+	BRKCC_F6 = 6,
+	BRKCC_F7 = 7,
 };
 
 extern struct brkcc_buf brkcc_code;

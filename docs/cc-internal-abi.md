@@ -16,6 +16,10 @@ GCC-built libc.
 - `double`: IEEE-754 double, `fa` register or one 8-byte stack slot
 - `long double`: currently represented as `double`; 128-bit IEEE quad support
   is a remaining psABI item
+- `float _Complex`/`double _Complex`: two real components, stored as
+  `{ real, imaginary }` with the same size and alignment as GCC; a named
+  complex argument or return value uses two consecutive `fa` registers
+  (`fa0/fa1`), and a variadic complex value uses the integer sequence
 - `char` is unsigned by default; `signed char` is explicit
 
 ## 2. Integer and floating-point arguments
