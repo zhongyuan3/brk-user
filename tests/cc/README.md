@@ -148,6 +148,8 @@ cc -std=gnu99 -ffreestanding /home/tests/cc/gnu_local_label.c -o /tmp/gnu_local_
 /tmp/gnu_local_label
 cc -std=gnu99 -ffreestanding /home/tests/cc/gnu_builtin_bits.c -o /tmp/gnu_builtin_bits
 /tmp/gnu_builtin_bits
+cc -std=gnu99 -ffreestanding /home/tests/cc/c99_logic.c -o /tmp/c99_logic
+/tmp/c99_logic
 cc -fpic -std=gnu99 -ffreestanding /home/tests/cc/gnu_pic.c -o /tmp/gnu_pic
 /tmp/gnu_pic
 cc -fpic -pie -std=gnu99 -ffreestanding /home/tests/cc/gnu_pic.c -o /tmp/gnu_pie

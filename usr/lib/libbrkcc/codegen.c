@@ -2067,7 +2067,8 @@ static void gen_expr(struct brkcc_node *n)
 		return;
 	case BRKCC_ND_NOT:
 		gen_cond_expr(n->lhs);
-		brkcc_emit32(brkcc_enc_i(0x13, BRKCC_A0, 4, BRKCC_A0, 1)); /* xori */
+		/* Logical not must normalize any nonzero scalar to zero. */
+		brkcc_emit32(brkcc_enc_i(0x13, BRKCC_A0, 3, BRKCC_A0, 1)); /* sltiu */
 		return;
 	case BRKCC_ND_BITNOT:
 		if (n->ty && brkcc_is_float(brkcc_decay(n->ty)))
