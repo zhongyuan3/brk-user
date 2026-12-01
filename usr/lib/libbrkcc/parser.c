@@ -301,6 +301,8 @@ struct declarator {
 	char *name;
 	struct brkcc_type *ty;
 	bool is_weak;
+	bool is_inline;
+	bool is_extern;
 };
 
 static struct declarator parse_declarator(struct brkcc_type *base, bool abstract_ok);
@@ -808,6 +810,7 @@ static void patch_calls_for(struct brkcc_obj *fn)
 static bool declspec_static;
 static bool declspec_extern;
 static bool declspec_typedef;
+static bool declspec_inline;
 static struct brkcc_type *current_fn_ret;
 
 static struct brkcc_type *parse_declspec_inner(void)
@@ -832,6 +835,7 @@ static struct brkcc_type *parse_declspec_inner(void)
 	declspec_static = false;
 	declspec_extern = false;
 	declspec_typedef = false;
+	declspec_inline = false;
 	for (;;) {
 		if (is("typeof") || is("__typeof__") || is("__typeof")) {
 			struct brkcc_type *ty;
@@ -893,12 +897,12 @@ static struct brkcc_type *parse_declspec_inner(void)
 			declspec_static = true;
 		} else if (consume("extern")) {
 			declspec_extern = true;
+		} else if (consume("inline") || consume("__inline__")) {
+			declspec_inline = true;
 		} else if (consume("const") || consume("volatile") ||
 			   consume("restrict") || consume("register") ||
-			   consume("inline") || consume("_Noreturn") ||
-			   consume("__const__") || consume("__volatile__") ||
-			   consume("__restrict__") || consume("__inline__")) {
-			/* qualifiers are accepted and ignored */
+			   consume("_Noreturn") || consume("__const__") ||
+			   consume("__volatile__") || consume("__restrict__")) {
 		} else if (consume("typedef")) {
 			declspec_typedef = true;
 		} else if (is("struct") || is("union") || is("enum")) {
@@ -1125,6 +1129,8 @@ static struct declarator parse_declarator_inner(struct brkcc_type *base, bool ab
 	struct declarator d;
 
 	memset(&d, 0, sizeof(d));
+	d.is_inline = declspec_inline;
+	d.is_extern = declspec_extern;
 	while (consume("*")) {
 		base = brkcc_ty_ptr(base);
 		while (consume("const") || consume("volatile") ||
@@ -1579,6 +1585,8 @@ static void declare_function(struct declarator d, bool is_static)
 		brkcc_make_local_sym(fn->sym);
 	if (d.is_weak && !fn->sym->is_static)
 		fn->sym->is_weak = true;
+	if (d.is_inline && !is_static && !d.is_extern)
+		fn->sym->is_weak = true;
 	patch_calls_for(fn);
 }
 
@@ -1597,6 +1605,8 @@ static void parse_function(struct declarator d, bool is_static)
 	if (is_static)
 		brkcc_make_local_sym(fn->sym);
 	if (d.is_weak && !fn->sym->is_static)
+		fn->sym->is_weak = true;
+	if (d.is_inline && !is_static && !d.is_extern)
 		fn->sym->is_weak = true;
 	patch_calls_for(fn);
 	brkcc_locals_size = 24;
