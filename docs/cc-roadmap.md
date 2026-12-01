@@ -103,7 +103,11 @@ compiler with common GNU extensions and standard ELF support.
 40. External GNU RISC-V object relocations: `TPREL_ADD`, the correct
     `R_RISCV_32_PCREL` number, and `SET8`/`SET16`/`SET32`.  GCC
     local-exec and global-dynamic TLS objects link and run.
-41. Self-hosting prerequisites: `-idirafter`/`-isystem` with a separate
+41. Math builtins needed by `<math.h>`: `__builtin_inf`/`huge_val`,
+    `__builtin_nan`/`nans`, `__builtin_isinf`, `__builtin_isfinite`,
+    `__builtin_fabs` and `__builtin_copysign`, with float and double
+    `INFINITY`/`NAN` macros working.
+42. Self-hosting prerequisites: `-idirafter`/`-isystem` with a separate
     after-path search list, escaped and wide character constants in
     `#if`, local names visible in their own initializers, and
     aggregate-to-`void` casts.  All five tools (driver, preprocessor,

@@ -2304,6 +2304,31 @@ static void gen_expr(struct brkcc_node *n)
 	case BRKCC_ND_FLOAT:
 		gen_float_const(n);
 		return;
+	case BRKCC_ND_FABS: {
+		bool d = n->ty->kind == BRKCC_TY_DOUBLE;
+
+		gen_expr(n->lhs);
+		fp_from_int(BRKCC_F0, BRKCC_A0, d);
+		fp_r(d ? 0x11 : 0x10, BRKCC_F0, BRKCC_F0, 2,
+		     BRKCC_F0); /* fsgnjx */
+		fp_to_int(BRKCC_A0, BRKCC_F0, d);
+		return;
+	}
+	case BRKCC_ND_COPYSIGN: {
+		bool d = n->ty->kind == BRKCC_TY_DOUBLE;
+
+		gen_expr(n->lhs);
+		push_reg(BRKCC_A0);
+		gen_expr(n->rhs);
+		brkcc_i_mv(BRKCC_A1, BRKCC_A0);
+		pop_reg(BRKCC_A0);
+		fp_from_int(BRKCC_F0, BRKCC_A0, d);
+		fp_from_int(BRKCC_F1, BRKCC_A1, d);
+		fp_r(d ? 0x11 : 0x10, BRKCC_F1, BRKCC_F0, 0,
+		     BRKCC_F0); /* fsgnj */
+		fp_to_int(BRKCC_A0, BRKCC_F0, d);
+		return;
+	}
 	case BRKCC_ND_FFS: {
 		int loop = brkcc_new_label();
 		int done = brkcc_new_label();

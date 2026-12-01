@@ -171,6 +171,9 @@ Expressions:
   comparisons, casts, `i`/`j` imaginary literals, `__builtin_complex`
   and LP64D function passing/return
 - GNU `__attribute__((cleanup(fn)))` on automatic variables
+- Math builtins: `__builtin_inf`/`huge_val`, `__builtin_nan`/`nans`,
+  `__builtin_isinf`, `__builtin_isfinite`, `__builtin_fabs` and
+  `__builtin_copysign`, including `<math.h>` `INFINITY`/`NAN`
 - GNU overflow builtins: `__builtin_add_overflow`,
   `__builtin_sub_overflow`, `__builtin_mul_overflow`, their `_p`
   forms, and the explicitly typed `s`/`u` `l`/`ll` variants

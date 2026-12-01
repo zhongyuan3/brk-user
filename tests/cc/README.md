@@ -205,6 +205,8 @@ cc -std=gnu99 -ffreestanding /home/tests/cc/c99_local_selfref.c -o /tmp/c99_loca
 /tmp/c99_local_selfref
 cc -std=gnu99 -ffreestanding /home/tests/cc/pp_char_if.c -o /tmp/pp_char_if
 /tmp/pp_char_if
+cc -std=gnu99 -ffreestanding /home/tests/cc/gnu_math_builtins.c -o /tmp/gnu_math_builtins
+/tmp/gnu_math_builtins
 cc -fpic -std=gnu99 -ffreestanding /home/tests/cc/gnu_pic.c -o /tmp/gnu_pic
 /tmp/gnu_pic
 cc -fpic -pie -std=gnu99 -ffreestanding /home/tests/cc/gnu_pic.c -o /tmp/gnu_pie

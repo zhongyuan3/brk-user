@@ -4957,6 +4957,130 @@ static struct brkcc_node *parse_builtin_call(struct brkcc_node *n)
 			return brkcc_new_num(0);
 		return new_cmp(BRKCC_ND_NE, e, e);
 	}
+	if (!strcmp(name, "__builtin_inf") ||
+	    !strcmp(name, "__builtin_inff") ||
+	    !strcmp(name, "__builtin_infl") ||
+	    !strcmp(name, "__builtin_huge_val") ||
+	    !strcmp(name, "__builtin_huge_valf") ||
+	    !strcmp(name, "__builtin_huge_vall")) {
+		union {
+			unsigned long u;
+			double d;
+		} v;
+		struct brkcc_type *ty;
+
+		expect(")");
+		v.u = 0x7ff0000000000000UL;
+		ty = name[strlen(name) - 1] == 'f' ? brkcc_ty_float :
+						       brkcc_ty_double;
+		return brkcc_new_float(v.d, ty);
+	}
+	if (!strcmp(name, "__builtin_nan") ||
+	    !strcmp(name, "__builtin_nanf") ||
+	    !strcmp(name, "__builtin_nanl") ||
+	    !strcmp(name, "__builtin_nans") ||
+	    !strcmp(name, "__builtin_nansf") ||
+	    !strcmp(name, "__builtin_nansl")) {
+		union {
+			unsigned long u;
+			double d;
+		} v;
+		struct brkcc_type *ty;
+		bool signaling = strstr(name, "nans") != NULL;
+
+		(void)parse_assign();
+		expect(")");
+		v.u = signaling ? 0x7ff4000000000000UL :
+				  0x7ff8000000000000UL;
+		ty = (name[strlen(name) - 1] == 'f') ?
+			     brkcc_ty_float :
+			     brkcc_ty_double;
+		return brkcc_new_float(v.d, ty);
+	}
+	if (!strcmp(name, "__builtin_fabs") ||
+	    !strcmp(name, "__builtin_fabsf") ||
+	    !strcmp(name, "__builtin_fabsl")) {
+		struct brkcc_node *n;
+		struct brkcc_node *e = decay_node(parse_assign());
+
+		expect(")");
+		if (!brkcc_is_float(e->ty))
+			brkcc_fatal("__builtin_fabs requires a floating-point argument");
+		n = brkcc_new_node(BRKCC_ND_FABS);
+		n->lhs = e;
+		n->ty = e->ty;
+		return n;
+	}
+	if (!strcmp(name, "__builtin_copysign") ||
+	    !strcmp(name, "__builtin_copysignf") ||
+	    !strcmp(name, "__builtin_copysignl")) {
+		struct brkcc_node *n;
+		struct brkcc_node *a = decay_node(parse_assign());
+		struct brkcc_node *b;
+		struct brkcc_type *ty;
+
+		expect(",");
+		b = decay_node(parse_assign());
+		expect(")");
+		if (!brkcc_is_float(a->ty) || !brkcc_is_float(b->ty))
+			brkcc_fatal("__builtin_copysign requires floating-point arguments");
+		ty = a->ty->kind == BRKCC_TY_DOUBLE ? brkcc_ty_double :
+						      brkcc_ty_float;
+		n = brkcc_new_node(BRKCC_ND_COPYSIGN);
+		n->lhs = cast_node(a, ty);
+		n->rhs = cast_node(b, ty);
+		n->ty = ty;
+		return n;
+	}
+	if (!strcmp(name, "__builtin_isinf")) {
+		struct brkcc_node *e = decay_node(parse_assign());
+		struct brkcc_node *inf;
+		struct brkcc_node *ninf;
+		union {
+			unsigned long u;
+			double d;
+		} v;
+
+		expect(")");
+		if (!brkcc_is_float(e->ty))
+			return brkcc_new_num(0);
+		v.u = 0x7ff0000000000000UL;
+		inf = new_cmp(BRKCC_ND_EQ, e,
+			      brkcc_new_float(v.d, e->ty));
+		v.u = 0xfff0000000000000UL;
+		ninf = new_cmp(BRKCC_ND_EQ, cast_node(e, e->ty),
+			       brkcc_new_float(v.d, e->ty));
+		return new_binary(BRKCC_ND_LOGOR, inf, ninf);
+	}
+	if (!strcmp(name, "__builtin_isfinite")) {
+		struct brkcc_node *e = decay_node(parse_assign());
+		struct brkcc_node *notinf;
+		struct brkcc_node *notnan;
+
+		expect(")");
+		if (!brkcc_is_float(e->ty))
+			return brkcc_new_num(1);
+		{
+			struct brkcc_node *inf;
+			union {
+				unsigned long u;
+				double d;
+			} v;
+
+			v.u = 0x7ff0000000000000UL;
+			inf = new_cmp(BRKCC_ND_EQ, e,
+				      brkcc_new_float(v.d, e->ty));
+			v.u = 0xfff0000000000000UL;
+			inf = new_binary(BRKCC_ND_LOGOR, inf,
+					 new_cmp(BRKCC_ND_EQ,
+						 cast_node(e, e->ty),
+						 brkcc_new_float(v.d, e->ty)));
+			notinf = new_unary(BRKCC_ND_NOT, inf);
+		}
+		notnan = new_unary(BRKCC_ND_NOT,
+				   new_cmp(BRKCC_ND_NE, e, e));
+		return new_binary(BRKCC_ND_LOGAND, notinf, notnan);
+	}
 	if (!strcmp(name, "__builtin_trap")) {
 		struct brkcc_node *n;
 
