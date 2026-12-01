@@ -3154,8 +3154,36 @@ static struct brkcc_node *parse_block(void)
 static struct brkcc_node *parse_primary(void)
 {
 	if (is_kind(BRKCC_TK_NUM)) {
-		struct brkcc_node *n = brkcc_new_num(cur_token()->val);
+		struct brkcc_token *t = cur_token();
+		unsigned long v = (unsigned long)t->val;
+		struct brkcc_type *ty;
+		struct brkcc_node *n;
 
+		if (t->int_base == 10) {
+			if (t->int_long)
+				ty = (t->int_unsigned || v > 0x7fffffffffffffffUL) ?
+					     brkcc_ty_ulong :
+					     brkcc_ty_long;
+			else if (t->int_unsigned)
+				ty = v <= 0xffffffffUL ? brkcc_ty_uint :
+							brkcc_ty_ulong;
+			else
+				ty = v <= 0x7fffffffUL ? brkcc_ty_int :
+							brkcc_ty_long;
+		} else {
+			if (t->int_unsigned)
+				ty = v <= 0xffffffffUL ? brkcc_ty_uint :
+							brkcc_ty_ulong;
+			else if (v <= 0x7fffffffUL)
+				ty = brkcc_ty_int;
+			else if (v <= 0xffffffffUL)
+				ty = brkcc_ty_uint;
+			else if (v <= 0x7fffffffffffffffUL)
+				ty = brkcc_ty_long;
+			else
+				ty = brkcc_ty_ulong;
+		}
+		n = brkcc_new_num_type(t->val, ty);
 		tok_pos++;
 		return n;
 	}

@@ -130,6 +130,8 @@ cc -std=c11 -ffreestanding /home/tests/cc/c11_static_assert.c -o /tmp/c11_static
 /tmp/c11_static_assert
 cc -std=c99 -ffreestanding /home/tests/cc/c99_inline_a.c /home/tests/cc/c99_inline_b.c -o /tmp/c99_inline
 /tmp/c99_inline
+cc -std=c99 -ffreestanding /home/tests/cc/c99_literals.c -o /tmp/c99_literals
+/tmp/c99_literals
 
 # Front-end feature fixtures
 cc -ffreestanding /home/tests/cc/front_float.c -o /tmp/front_float

@@ -161,6 +161,15 @@ struct brkcc_node *brkcc_new_num(long val)
 	return n;
 }
 
+struct brkcc_node *brkcc_new_num_type(long val, struct brkcc_type *ty)
+{
+	struct brkcc_node *n = brkcc_new_node(BRKCC_ND_NUM);
+
+	n->val = val;
+	n->ty = ty;
+	return n;
+}
+
 struct brkcc_node *brkcc_new_float(double val, struct brkcc_type *ty)
 {
 	struct brkcc_node *n = brkcc_new_node(BRKCC_ND_FLOAT);

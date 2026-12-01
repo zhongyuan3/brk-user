@@ -63,6 +63,9 @@ struct brkcc_token {
 	long val;
 	double fval;
 	bool is_float32; /* BRKCC_TK_FLOAT with an f/F suffix */
+	bool int_unsigned;
+	int int_long; /* number of L suffixes, capped at 2 */
+	int int_base; /* 8, 10 or 16 for integer literals */
 	unsigned char *str;
 	int str_len;
 	int str_width; /* 1, 2 or 4 bytes per code unit */
@@ -282,6 +285,7 @@ struct brkcc_case_entry {
 
 struct brkcc_node *brkcc_new_node(int kind);
 struct brkcc_node *brkcc_new_num(long val);
+struct brkcc_node *brkcc_new_num_type(long val, struct brkcc_type *ty);
 struct brkcc_node *brkcc_new_float(double val, struct brkcc_type *ty);
 struct brkcc_node *brkcc_new_var_node(struct brkcc_obj *var);
 

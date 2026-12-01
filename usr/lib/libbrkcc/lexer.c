@@ -171,6 +171,7 @@ static void lex_char(void)
 	if (advancec() != '\'')
 		brkcc_fatal("%d:%d: malformed character literal", line, col);
 	push_token(BRKCC_TK_NUM, brkcc_xstrdup("0"), (long)(unsigned char)c, line, col);
+	brkcc_tokens[brkcc_ntokens - 1].int_base = 10;
 }
 
 static bool hex_is_float(void)
@@ -407,11 +408,33 @@ static long lex_number(void)
 			v = v * (unsigned long)base + (unsigned long)d;
 		}
 	}
-	while (peekc() == 'u' || peekc() == 'U' || peekc() == 'l' ||
-	       peekc() == 'L')
-		advancec();
-	push_token(BRKCC_TK_NUM, brkcc_xstrndup(lex_src + start, (size_t)(lex_pos - start)),
-		   (long)v, line, col);
+	{
+		bool uns = false;
+		int longs = 0;
+
+		while (peekc() == 'u' || peekc() == 'U' || peekc() == 'l' ||
+		       peekc() == 'L') {
+			int sfx = advancec();
+
+			if (sfx == 'u' || sfx == 'U') {
+				if (uns)
+					brkcc_fatal("%d:%d: duplicate integer suffix",
+					      line, col);
+				uns = true;
+			} else {
+				if (++longs > 2)
+					brkcc_fatal("%d:%d: invalid integer suffix",
+					      line, col);
+			}
+		}
+		push_token(BRKCC_TK_NUM,
+			   brkcc_xstrndup(lex_src + start,
+					  (size_t)(lex_pos - start)),
+			   (long)v, line, col);
+		brkcc_tokens[brkcc_ntokens - 1].int_unsigned = uns;
+		brkcc_tokens[brkcc_ntokens - 1].int_long = longs;
+		brkcc_tokens[brkcc_ntokens - 1].int_base = base;
+	}
 	return (long)v;
 }
 
