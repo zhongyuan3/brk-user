@@ -56,6 +56,8 @@ compiler with common GNU extensions and standard ELF support.
     block-scoped `__label__` declarations.
 19. GNU bit builtins (`bswap`, `clz`, `ctz`, `popcount`), type queries
     (`types_compatible_p`, `choose_expr`) and `object_size`.
+20. `DT_RUNPATH` from `-rpath`/`-Wl,-rpath,`, and shared objects that
+    the musl dynamic loader can `dlopen`/`dlsym`.
 
 ## Remaining C99 work
 
@@ -80,7 +82,7 @@ compiler with common GNU extensions and standard ELF support.
 - Symbol visibility, aliases, weak/common merging and absolute symbols.
 - Remaining PIC/TLS relocations: initial-exec/TLSDESC, `SET*` and `PLT32`.
 - Section-aware executable layout and read-only segments.
-- `dlopen`/`dlsym` runtime helpers and symbol versioning.
+- Symbol versioning.
 - `TLS_TPREL64`/initial-exec and TLSDESC for dynamic `dlopen`.
 
 ## Verification gates

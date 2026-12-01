@@ -605,6 +605,7 @@ void brkcc_ld_add_library(const char *name);
 void brkcc_ld_set_shared(bool shared);
 void brkcc_ld_set_dynamic_interp(const char *path);
 void brkcc_ld_set_soname(const char *name);
+void brkcc_ld_set_rpath(const char *path);
 void brkcc_ld_set_symbolic(bool symbolic);
 void brkcc_ld_add_lib_dir(const char *dir);
 void brkcc_ld_resolve_libraries(void);

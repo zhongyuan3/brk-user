@@ -75,6 +75,7 @@ static bool link_pie_mode;
 static bool shared_mode;
 static const char *dynamic_interp;
 static const char *dynamic_soname;
+static char *dynamic_rpath;
 static bool link_dynamic_mode;
 static bool link_symbolic;
 
@@ -122,6 +123,22 @@ void brkcc_ld_set_dynamic_interp(const char *path)
 void brkcc_ld_set_soname(const char *name)
 {
 	dynamic_soname = name;
+}
+
+void brkcc_ld_set_rpath(const char *path)
+{
+	char *joined;
+	size_t len;
+
+	if (!dynamic_rpath) {
+		dynamic_rpath = brkcc_xstrdup(path);
+		return;
+	}
+	len = strlen(dynamic_rpath) + strlen(path) + 2;
+	joined = brkcc_xmalloc(len);
+	snprintf(joined, len, "%s:%s", dynamic_rpath, path);
+	free(dynamic_rpath);
+	dynamic_rpath = joined;
 }
 
 void brkcc_ld_set_symbolic(bool symbolic)
@@ -1410,6 +1427,7 @@ void brkcc_link_dynamic(const char *path)
 	unsigned int phnum;
 	unsigned int *needed_offs;
 	unsigned int soname_off = 0;
+	unsigned int rpath_off = 0;
 	int nneeded;
 	bool has_tls;
 	int i;
@@ -1513,6 +1531,8 @@ void brkcc_link_dynamic(const char *path)
 		needed_offs[i] = dynamic_str_add(&dynstr, needed_names[i]);
 	if (dynamic_soname)
 		soname_off = dynamic_str_add(&dynstr, dynamic_soname);
+	if (dynamic_rpath)
+		rpath_off = dynamic_str_add(&dynstr, dynamic_rpath);
 	dynstr_len = (unsigned long)dynstr.len;
 
 	layout_sections();
@@ -1958,6 +1978,8 @@ void brkcc_link_dynamic(const char *path)
 			dynamic_put_entry(p, &off, 1, needed_offs[i]);
 		if (dynamic_soname)
 			dynamic_put_entry(p, &off, 14, soname_off);
+		if (dynamic_rpath)
+			dynamic_put_entry(p, &off, 29, rpath_off);
 		dynamic_put_entry(p, &off, 4, hash_addr);
 		dynamic_put_entry(p, &off, 5, dynstr_addr);
 		dynamic_put_entry(p, &off, 6, dynsym_addr);

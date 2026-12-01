@@ -395,6 +395,17 @@ if command -v readelf >/dev/null 2>&1; then
 	else
 		fail "visibility shared-object link"
 	fi
+	if run_cc -shared -fpic -rpath /opt/lib "$src_dir/gnu_shared.c" \
+		-o "$TMP/librpath.so"; then
+		if readelf -dW "$TMP/librpath.so" 2>/dev/null |
+				grep -q 'RUNPATH.*\[/opt/lib\]'; then
+			note "DT_RUNPATH from -rpath"
+		else
+			fail "missing DT_RUNPATH"
+		fi
+	else
+		fail "rpath shared-object link"
+	fi
 	if run_cc -shared -fpic "$src_dir/gnu_tls_shared.c" \
 		-o "$TMP/libtls.so"; then
 		if readelf -sW "$TMP/libtls.so" 2>/dev/null |

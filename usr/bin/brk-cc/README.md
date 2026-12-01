@@ -277,6 +277,10 @@ cc -fpic -dynamic-linker /lib/ld-musl-riscv64.so.1 \
     -crt1 /usr/lib/crt1.o main.c -L. -lexample -o example
 ```
 
+`-rpath DIR` (or `-Wl,-rpath,DIR`) records a `DT_RUNPATH` entry, and
+repeated options are joined with `:`.  The musl loader uses it to find
+dependencies and modules passed to `dlopen` at runtime.
+
 Multiple `.c` files in the same invocation are compiled as independent translation units and then merged by the built-in simple linker:
 
 ```sh

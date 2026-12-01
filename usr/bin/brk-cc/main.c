@@ -240,6 +240,7 @@ struct driver {
 	const char *interp;
 	const char *soname;
 	const char *crt1;
+	const char *rpath;
 	int pic_level;
 	bool cco2_object;
 	bool preprocess_only;
@@ -262,7 +263,7 @@ static void usage(const char *argv0)
 		"[-std=c99|gnu99|c11|gnu11|c17|gnu17] "
 		"[-fpic|-fPIC] [-ftls-model=...] [-pie] [-shared] "
 		"[-dynamic-linker path] [-soname name] [-crt1 path] "
-		"[-Bsymbolic] "
+		"[-rpath path] [-Bsymbolic] "
 		"[--cco2-object] [--save-temps] [-v] "
 		"input.c|input.s|input.o [...]\n",
 		argv0);
@@ -476,6 +477,10 @@ static void link_inputs(struct driver *d, const char *out)
 	args_push(&a, d->hosted ? "-fhosted" : "-ffreestanding");
 	if (d->symbolic)
 		args_push(&a, "-Bsymbolic");
+	if (d->rpath) {
+		args_push(&a, "-rpath");
+		args_push(&a, d->rpath);
+	}
 	if (d->pie)
 		args_push(&a, "-pie");
 	if (d->shared)
@@ -559,6 +564,12 @@ int main(int argc, char **argv)
 			if (i + 1 >= argc)
 				usage(argv[0]);
 			d.soname = argv[++i];
+		} else if (!strcmp(argv[i], "-rpath") || !strcmp(argv[i], "-R")) {
+			if (i + 1 >= argc)
+				usage(argv[0]);
+			d.rpath = argv[++i];
+		} else if (!strncmp(argv[i], "-Wl,-rpath,", 11)) {
+			d.rpath = argv[i] + 11;
 		} else if (!strcmp(argv[i], "-Bsymbolic")) {
 			d.symbolic = true;
 		} else if (!strcmp(argv[i], "-ftls-model=global-dynamic")) {
