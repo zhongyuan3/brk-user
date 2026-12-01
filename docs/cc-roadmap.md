@@ -28,6 +28,7 @@ compiler with common GNU extensions and standard ELF support.
 8. GNU preprocessor operators (`__COUNTER__`, `__has_*`,
    `#include_next`), `_Static_assert`, `_Alignof` and C99 inline
    definitions as weak symbols.
+9. C99 integer literal typing from base and suffix.
 
 ## Remaining C99 work
 
