@@ -91,6 +91,8 @@ compiler with common GNU extensions and standard ELF support.
     carried through the internal assembler.
 35. C99 `__func__` and the GNU `__FUNCTION__`/`__PRETTY_FUNCTION__`
     aliases.
+36. C11 `_Generic`, with `const`/`volatile`/`restrict` tracked in type
+    identity and plain `char`/`long long` kept distinct.
 
 ## Remaining C99 work
 
@@ -116,10 +118,10 @@ compiler with common GNU extensions and standard ELF support.
 ## Verification gates
 
 - `c-testsuite`, selected GCC C99 tests and TCC `tests/tests2`.
-  Current `c-testsuite` single-exec result: 217 of 218 compilable
-  tests pass.  The only failure is the 128-bit `long double` ABI
-  fixture.  Two fixtures are not compiled: GNU empty-struct/flexible
-  array initialization and C11 `_Generic`.
+  Current `c-testsuite` single-exec result: 219 of 220 fixtures
+  compile and all 219 run with status 0 on target.  The only compile
+  exclusion is GNU empty-struct/flexible-array initialization; the
+  known output mismatch is the 128-bit `long double` ABI fixture.
 - Existing `tests/cc` fixtures, including the new C99 cases.
 - `readelf`, `objdump`, `nm`, `ar` and `ld -r` format checks.
 - On-target `brk-cc` compile/run and, eventually, self-hosting.

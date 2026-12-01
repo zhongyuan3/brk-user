@@ -1232,6 +1232,8 @@ static struct brkcc_type *parse_declspec_inner(void)
 	bool has_sign = false;
 	bool seen = false;
 	bool complex_seen = false;
+	bool long_long_seen = false;
+	unsigned int quals = 0;
 	int line = cur_token()->line;
 	int col = cur_token()->col;
 
@@ -1255,20 +1257,22 @@ static struct brkcc_type *parse_declspec_inner(void)
 				ty = e->ty;
 			}
 			expect(")");
-			return ty;
+			return brkcc_qualify(ty, quals);
 		}
 		if (!seen && is_kind(BRKCC_TK_IDENT)) {
 			struct brkcc_type *td = find_typedef(cur_token()->text);
 
 			if (td) {
 				tok_pos++;
-				while (consume("const") || consume("volatile") ||
-				       consume("restrict") ||
-				       consume("__const__") ||
-				       consume("__volatile__") ||
+				while (consume("const") || consume("__const__"))
+					quals |= BRKCC_QUAL_CONST;
+				while (consume("volatile") ||
+				       consume("__volatile__"))
+					quals |= BRKCC_QUAL_VOLATILE;
+				while (consume("restrict") ||
 				       consume("__restrict__"))
-					;
-				return td;
+					quals |= BRKCC_QUAL_RESTRICT;
+				return brkcc_qualify(td, quals);
 			}
 		}
 		if (consume("void")) {
@@ -1285,6 +1289,8 @@ static struct brkcc_type *parse_declspec_inner(void)
 				base = BS_INT;
 			seen = true;
 		} else if (consume("long")) {
+			if (base == BS_LONG)
+				long_long_seen = true;
 			base = BS_LONG;
 			seen = true;
 		} else if (consume("_Bool")) {
@@ -1315,10 +1321,13 @@ static struct brkcc_type *parse_declspec_inner(void)
 			declspec_inline = true;
 		} else if (consume("__thread") || consume("_Thread_local")) {
 			declspec_thread = true;
-		} else if (consume("const") || consume("volatile") ||
-			   consume("restrict") || consume("register") ||
-			   consume("_Noreturn") || consume("__const__") ||
-			   consume("__volatile__") || consume("__restrict__")) {
+		} else if (consume("const") || consume("__const__")) {
+			quals |= BRKCC_QUAL_CONST;
+		} else if (consume("volatile") || consume("__volatile__")) {
+			quals |= BRKCC_QUAL_VOLATILE;
+		} else if (consume("restrict") || consume("__restrict__")) {
+			quals |= BRKCC_QUAL_RESTRICT;
+		} else if (consume("register") || consume("_Noreturn")) {
 		} else if (consume("typedef")) {
 			declspec_typedef = true;
 		} else if (is("struct") || is("union") || is("enum")) {
@@ -1338,14 +1347,16 @@ static struct brkcc_type *parse_declspec_inner(void)
 			declspec_static = saved_static;
 			declspec_extern = saved_extern;
 			declspec_typedef = saved_typedef;
-			while (consume("const") || consume("volatile") ||
-			       consume("restrict") || consume("__const__") ||
-			       consume("__volatile__") ||
-			       consume("__restrict__"))
-				;
-			return ty;
+			while (consume("const") || consume("__const__"))
+				quals |= BRKCC_QUAL_CONST;
+			while (consume("volatile") || consume("__volatile__"))
+				quals |= BRKCC_QUAL_VOLATILE;
+			while (consume("restrict") || consume("__restrict__"))
+				quals |= BRKCC_QUAL_RESTRICT;
+			return brkcc_qualify(ty, quals);
 		} else if (consume("__builtin_va_list")) {
-			return brkcc_ty_ptr(brkcc_ty_void);
+			return brkcc_qualify(brkcc_ty_ptr(brkcc_ty_void),
+					     quals);
 		} else if (consume("float")) {
 			base = base == BS_LONG ? BS_DOUBLE : BS_FLOAT;
 			seen = true;
@@ -1374,41 +1385,53 @@ static struct brkcc_type *parse_declspec_inner(void)
 			brkcc_fatal("%d:%d: complex type cannot be signed or unsigned",
 			      line, col);
 		if (base == BS_NONE || base == BS_DOUBLE)
-			return brkcc_ty_cdouble;
+			return brkcc_qualify(brkcc_ty_cdouble, quals);
 		if (base == BS_FLOAT)
-			return brkcc_ty_cfloat;
+			return brkcc_qualify(brkcc_ty_cfloat, quals);
 		brkcc_fatal("%d:%d: complex integer types are not supported",
 		      line, col);
 	}
 
 	switch (base) {
 	case BS_VOID:
-		return brkcc_ty_void;
+		return brkcc_qualify(brkcc_ty_void, quals);
 	case BS_CHAR:
-		/* Plain char is unsigned on RISC-V; "signed char" is explicit. */
-		if (!has_sign || uns)
-			return brkcc_ty_char;
-		return brkcc_ty_schar;
+		/* Plain char is unsigned on RISC-V but a distinct type. */
+		if (!has_sign)
+			return brkcc_qualify(brkcc_ty_char, quals);
+		if (uns)
+			return brkcc_qualify(brkcc_ty_uchar, quals);
+		return brkcc_qualify(brkcc_ty_schar, quals);
 	case BS_SHORT:
-		return uns ? brkcc_ty_ushort : brkcc_ty_short;
+		return brkcc_qualify(uns ? brkcc_ty_ushort : brkcc_ty_short,
+				     quals);
 	case BS_LONG:
-		return uns ? brkcc_ty_ulong : brkcc_ty_long;
+		if (long_long_seen)
+			return brkcc_qualify(uns ? brkcc_ty_ullong :
+						   brkcc_ty_llong,
+					     quals);
+		return brkcc_qualify(uns ? brkcc_ty_ulong : brkcc_ty_long,
+				     quals);
 	case BS_BOOL:
 		if (has_sign)
 			brkcc_fatal("%d:%d: _Bool cannot be signed or unsigned",
 			      line, col);
-		return brkcc_ty_bool;
+		return brkcc_qualify(brkcc_ty_bool, quals);
 	case BS_INT:
-		return uns ? brkcc_ty_uint : brkcc_ty_int;
+		return brkcc_qualify(uns ? brkcc_ty_uint : brkcc_ty_int,
+				     quals);
 	case BS_FLOAT:
 	case BS_DOUBLE:
 		if (has_sign)
 			brkcc_fatal("%d:%d: floating point type cannot be signed or unsigned",
 			      line, col);
-		return base == BS_FLOAT ? brkcc_ty_float : brkcc_ty_double;
+		return brkcc_qualify(base == BS_FLOAT ? brkcc_ty_float :
+						       brkcc_ty_double,
+				     quals);
 	case BS_NONE:
 	default:
-		return uns ? brkcc_ty_uint : brkcc_ty_int;
+		return brkcc_qualify(uns ? brkcc_ty_uint : brkcc_ty_int,
+				     quals);
 	}
 }
 
@@ -1436,19 +1459,27 @@ static struct brkcc_type *replace_placeholder(struct brkcc_type *t, struct brkcc
 	if (t->kind == BRKCC_TY_PTR) {
 		struct brkcc_type *b = replace_placeholder(t->base, ph, repl);
 
-		return b == t->base ? t : brkcc_ty_ptr(b);
+		return b == t->base ?
+			       t :
+			       brkcc_qualify(brkcc_ty_ptr(b), t->quals);
 	}
 	if (t->kind == BRKCC_TY_ARRAY) {
 		struct brkcc_type *b = replace_placeholder(t->base, ph, repl);
 
-		return b == t->base ? t : brkcc_ty_array(b, t->array_len);
+		return b == t->base ?
+			       t :
+			       brkcc_qualify(brkcc_ty_array(b, t->array_len),
+					     t->quals);
 	}
 	if (t->kind == BRKCC_TY_FUNC) {
 		struct brkcc_type *b = replace_placeholder(t->base, ph, repl);
 
 		return b == t->base ?
 			       t :
-			       brkcc_ty_func(b, t->params, t->nparams, t->variadic);
+			       brkcc_qualify(brkcc_ty_func(b, t->params,
+							   t->nparams,
+							   t->variadic),
+					     t->quals);
 	}
 	return t;
 }
@@ -1584,11 +1615,16 @@ static struct declarator parse_declarator_inner(struct brkcc_type *base, bool ab
 	d.is_tls = declspec_thread;
 	(void)parse_attributes();
 	while (consume("*")) {
+		unsigned int pquals = 0;
+
 		base = brkcc_ty_ptr(base);
-		while (consume("const") || consume("volatile") ||
-		       consume("restrict") || consume("__const__") ||
-		       consume("__volatile__") || consume("__restrict__"))
-			;
+		while (consume("const") || consume("__const__"))
+			pquals |= BRKCC_QUAL_CONST;
+		while (consume("volatile") || consume("__volatile__"))
+			pquals |= BRKCC_QUAL_VOLATILE;
+		while (consume("restrict") || consume("__restrict__"))
+			pquals |= BRKCC_QUAL_RESTRICT;
+		base = brkcc_qualify(base, pquals);
 		(void)parse_attributes();
 	}
 	if (is("(") &&
@@ -2072,39 +2108,58 @@ static void check_function_type(struct brkcc_type *ty, const char *name)
 	}
 }
 
-static bool types_compatible(struct brkcc_type *a, struct brkcc_type *b)
+static bool types_compatible_at(struct brkcc_type *a, struct brkcc_type *b,
+				bool ignore_top_quals)
 {
 	int i;
 
 	if (a == b)
 		return true;
+	if (!ignore_top_quals && a->quals != b->quals)
+		return false;
 	if (a->kind != b->kind)
 		return false;
 	switch (a->kind) {
 	case BRKCC_TY_PTR:
-		return types_compatible(a->base, b->base);
+		return types_compatible_at(a->base, b->base, false);
 	case BRKCC_TY_ARRAY:
 		return a->array_len == b->array_len &&
-		       types_compatible(a->base, b->base);
+		       types_compatible_at(a->base, b->base, false);
 	case BRKCC_TY_FUNC:
-		if (!types_compatible(a->base, b->base))
+		if (!types_compatible_at(a->base, b->base, true))
 			return false;
 		if (a->nparams != b->nparams ||
 		    a->variadic != b->variadic)
 			return false;
 		for (i = 0; i < a->nparams; i++) {
-			if (!types_compatible(a->params[i].ty,
-					      b->params[i].ty))
+			if (!types_compatible_at(a->params[i].ty,
+						 b->params[i].ty, true))
 				return false;
 		}
 		return true;
 	case BRKCC_TY_STRUCT:
 	case BRKCC_TY_UNION:
-		return false;
+		return brkcc_unqualify(a) == brkcc_unqualify(b);
 	default:
 		return a->size == b->size &&
-		       a->is_unsigned == b->is_unsigned;
+		       a->is_unsigned == b->is_unsigned &&
+		       a->is_complex == b->is_complex &&
+		       a->is_plain_char == b->is_plain_char &&
+		       a->is_long_long == b->is_long_long;
 	}
+}
+
+/* GCC's __builtin_types_compatible_p ignores top-level qualifiers. */
+static bool types_compatible(struct brkcc_type *a, struct brkcc_type *b)
+{
+	return types_compatible_at(a, b, true);
+}
+
+/* C11 generic selection compares complete types, qualifiers included. */
+static bool types_compatible_generic(struct brkcc_type *a,
+				     struct brkcc_type *b)
+{
+	return types_compatible_at(a, b, false);
 }
 
 static void check_redeclaration(struct brkcc_obj *fn, struct brkcc_type *ty)
@@ -4054,38 +4109,89 @@ static struct brkcc_node *parse_block(void)
 /* expressions                                                         */
 /* ------------------------------------------------------------------ */
 
+static struct brkcc_type *integer_literal_type(struct brkcc_token *t,
+					       unsigned long v)
+{
+	bool dec = t->int_base == 10;
+	bool u = t->int_unsigned;
+	int nl = t->int_long;
+
+	if (nl >= 2) {
+		if (u || v > 0x7fffffffffffffffUL)
+			return brkcc_ty_ullong;
+		return brkcc_ty_llong;
+	}
+	if (nl == 1) {
+		if (u || v > 0x7fffffffffffffffUL)
+			return brkcc_ty_ulong;
+		return brkcc_ty_long;
+	}
+	if (u) {
+		if (v <= 0xffffffffUL)
+			return brkcc_ty_uint;
+		return brkcc_ty_ulong;
+	}
+	if (v <= 0x7fffffffUL)
+		return brkcc_ty_int;
+	if (!dec && v <= 0xffffffffUL)
+		return brkcc_ty_uint;
+	if (v <= 0x7fffffffffffffffUL)
+		return brkcc_ty_long;
+	return brkcc_ty_ulong;
+}
+
 static struct brkcc_node *parse_primary(void)
 {
+	if (consume("_Generic")) {
+		struct brkcc_node *ctrl;
+		struct brkcc_node *chosen = NULL;
+		struct brkcc_node *dflt = NULL;
+		struct brkcc_type *ct;
+
+		expect("(");
+		ctrl = parse_assign();
+		ct = brkcc_unqualify(brkcc_decay(ctrl->ty));
+		expect(",");
+		for (;;) {
+			struct brkcc_node *e;
+
+			if (consume("default")) {
+				expect(":");
+				e = parse_assign();
+				if (dflt)
+					brkcc_fatal("duplicate default association in _Generic");
+				dflt = e;
+			} else {
+				struct brkcc_type *aty = parse_type_name();
+
+				expect(":");
+				e = parse_assign();
+				if (types_compatible_generic(ct, aty)) {
+					if (chosen)
+						brkcc_fatal("%d:%d: multiple compatible associations in _Generic",
+							    cur_token()->line,
+							    cur_token()->col);
+					chosen = e;
+				}
+			}
+			if (!consume(","))
+				break;
+		}
+		expect(")");
+		if (!chosen)
+			chosen = dflt;
+		if (!chosen)
+			brkcc_fatal("%d:%d: no compatible association in _Generic",
+				    cur_token()->line, cur_token()->col);
+		return chosen;
+	}
 	if (is_kind(BRKCC_TK_NUM)) {
 		struct brkcc_token *t = cur_token();
 		unsigned long v = (unsigned long)t->val;
 		struct brkcc_type *ty;
 		struct brkcc_node *n;
 
-		if (t->int_base == 10) {
-			if (t->int_long)
-				ty = (t->int_unsigned || v > 0x7fffffffffffffffUL) ?
-					     brkcc_ty_ulong :
-					     brkcc_ty_long;
-			else if (t->int_unsigned)
-				ty = v <= 0xffffffffUL ? brkcc_ty_uint :
-							brkcc_ty_ulong;
-			else
-				ty = v <= 0x7fffffffUL ? brkcc_ty_int :
-							brkcc_ty_long;
-		} else {
-			if (t->int_unsigned)
-				ty = v <= 0xffffffffUL ? brkcc_ty_uint :
-							brkcc_ty_ulong;
-			else if (v <= 0x7fffffffUL)
-				ty = brkcc_ty_int;
-			else if (v <= 0xffffffffUL)
-				ty = brkcc_ty_uint;
-			else if (v <= 0x7fffffffffffffffUL)
-				ty = brkcc_ty_long;
-			else
-				ty = brkcc_ty_ulong;
-		}
+		ty = integer_literal_type(t, v);
 		n = brkcc_new_num_type(t->val, ty);
 		tok_pos++;
 		return n;

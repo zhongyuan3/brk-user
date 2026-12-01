@@ -3,12 +3,15 @@
 struct brkcc_type *brkcc_ty_void;
 struct brkcc_type *brkcc_ty_char;
 struct brkcc_type *brkcc_ty_schar;
+struct brkcc_type *brkcc_ty_uchar;
 struct brkcc_type *brkcc_ty_short;
 struct brkcc_type *brkcc_ty_ushort;
 struct brkcc_type *brkcc_ty_int;
 struct brkcc_type *brkcc_ty_uint;
 struct brkcc_type *brkcc_ty_long;
 struct brkcc_type *brkcc_ty_ulong;
+struct brkcc_type *brkcc_ty_llong;
+struct brkcc_type *brkcc_ty_ullong;
 struct brkcc_type *brkcc_ty_bool;
 struct brkcc_type *brkcc_ty_float;
 struct brkcc_type *brkcc_ty_double;
@@ -42,6 +45,24 @@ struct brkcc_type *brkcc_ty_ptr(struct brkcc_type *base)
 
 	t->base = base;
 	return t;
+}
+
+struct brkcc_type *brkcc_qualify(struct brkcc_type *ty, unsigned int quals)
+{
+	struct brkcc_type *copy;
+
+	if (!quals || (ty->quals & quals) == quals)
+		return ty;
+	copy = brkcc_xmalloc(sizeof(*copy));
+	*copy = *ty;
+	copy->quals = ty->quals | quals;
+	copy->unqual = ty->unqual ? ty->unqual : ty;
+	return copy;
+}
+
+struct brkcc_type *brkcc_unqualify(struct brkcc_type *ty)
+{
+	return ty->unqual ? ty->unqual : ty;
 }
 
 struct brkcc_type *brkcc_ty_array(struct brkcc_type *base, int len)
@@ -93,13 +114,19 @@ void brkcc_init_types(void)
 {
 	brkcc_ty_void = brkcc_new_type(BRKCC_TY_VOID, 1, 1, false);
 	brkcc_ty_char = brkcc_new_type(BRKCC_TY_CHAR, 1, 1, true);
+	brkcc_ty_char->is_plain_char = true;
 	brkcc_ty_schar = brkcc_new_type(BRKCC_TY_CHAR, 1, 1, false);
+	brkcc_ty_uchar = brkcc_new_type(BRKCC_TY_CHAR, 1, 1, true);
 	brkcc_ty_short = brkcc_new_type(BRKCC_TY_SHORT, 2, 2, false);
 	brkcc_ty_ushort = brkcc_new_type(BRKCC_TY_SHORT, 2, 2, true);
 	brkcc_ty_int = brkcc_new_type(BRKCC_TY_INT, 4, 4, false);
 	brkcc_ty_uint = brkcc_new_type(BRKCC_TY_INT, 4, 4, true);
 	brkcc_ty_long = brkcc_new_type(BRKCC_TY_LONG, 8, 8, false);
 	brkcc_ty_ulong = brkcc_new_type(BRKCC_TY_LONG, 8, 8, true);
+	brkcc_ty_llong = brkcc_new_type(BRKCC_TY_LONG, 8, 8, false);
+	brkcc_ty_llong->is_long_long = true;
+	brkcc_ty_ullong = brkcc_new_type(BRKCC_TY_LONG, 8, 8, true);
+	brkcc_ty_ullong->is_long_long = true;
 	brkcc_ty_bool = brkcc_new_type(BRKCC_TY_BOOL, 1, 1, true);
 	brkcc_ty_float = brkcc_new_type(BRKCC_TY_FLOAT, 4, 4, false);
 	brkcc_ty_double = brkcc_new_type(BRKCC_TY_DOUBLE, 8, 8, false);

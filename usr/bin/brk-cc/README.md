@@ -111,6 +111,9 @@ Not supported:
 Types:
 
 - `void`, `char`, `short`, `int`, `long`, `long long`, `_Bool`
+  (plain `char` and `long long` keep distinct type identity while
+  sharing the RISC-V LP64 representation; `const`, `volatile` and
+  `restrict` are tracked for type matching)
 - `float`, `double` (`long double` temporarily uses the double representation)
 - `signed` / `unsigned`
 - Pointers, arrays (including multidimensional arrays), functions, function pointers
@@ -198,6 +201,8 @@ Initializers:
   - Remaining parts not explicitly initialized are automatically zeroed
 - Designated initializers: `.field = ...`, `[index] = ...` (single level)
 - C99 `__func__`, plus `__FUNCTION__` and `__PRETTY_FUNCTION__`
+- C11 `_Generic` with lvalue conversion, array/function decay and
+  qualifier-aware association matching
 - Brace elision: e.g. `int a[2][2] = {1,2,3,4};`
 - Struct copy assignment: `a = b`
 
@@ -208,8 +213,7 @@ Not supported:
   expects 128-bit long double
 - All edge cases of mixing designated initializers with complex brace elision
 - Global aggregate copy initialization (e.g. file-scope `struct P p = other;`)
-- C11 `_Generic`, GNU empty structs and GNU initialization of flexible
-  array members
+- GNU empty structs and GNU initialization of flexible array members
 - `__int128`, `__builtin_alloca`, overflow builtins and
   `__attribute__((cleanup))`
 

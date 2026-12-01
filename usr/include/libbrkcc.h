@@ -133,15 +133,22 @@ struct brkcc_member {
 	int bit_access; /* bytes touched by a bit-field access */
 };
 
+#define BRKCC_QUAL_CONST 1u
+#define BRKCC_QUAL_VOLATILE 2u
+#define BRKCC_QUAL_RESTRICT 4u
+
 struct brkcc_type {
 	int kind;
 	int size;
 	int align;
+	unsigned int quals;
 	bool is_unsigned;
 	bool is_complete;
 	bool is_vla;
 	bool is_packed;
 	bool is_complex;
+	bool is_plain_char;
+	bool is_long_long;
 	int attr_align;
 	struct brkcc_type *base;
 	int array_len;
@@ -152,17 +159,21 @@ struct brkcc_type {
 	struct brkcc_member *members;
 	int nmembers;
 	char *tag;
+	struct brkcc_type *unqual;
 };
 
 extern struct brkcc_type *brkcc_ty_void;
 extern struct brkcc_type *brkcc_ty_char;
 extern struct brkcc_type *brkcc_ty_schar;
+extern struct brkcc_type *brkcc_ty_uchar;
 extern struct brkcc_type *brkcc_ty_short;
 extern struct brkcc_type *brkcc_ty_ushort;
 extern struct brkcc_type *brkcc_ty_int;
 extern struct brkcc_type *brkcc_ty_uint;
 extern struct brkcc_type *brkcc_ty_long;
 extern struct brkcc_type *brkcc_ty_ulong;
+extern struct brkcc_type *brkcc_ty_llong;
+extern struct brkcc_type *brkcc_ty_ullong;
 extern struct brkcc_type *brkcc_ty_bool;
 extern struct brkcc_type *brkcc_ty_float;
 extern struct brkcc_type *brkcc_ty_double;
@@ -171,6 +182,8 @@ extern struct brkcc_type *brkcc_ty_cdouble;
 
 struct brkcc_type *brkcc_new_type(int kind, int size, int align, bool uns);
 struct brkcc_type *brkcc_ty_ptr(struct brkcc_type *base);
+struct brkcc_type *brkcc_qualify(struct brkcc_type *ty, unsigned int quals);
+struct brkcc_type *brkcc_unqualify(struct brkcc_type *ty);
 struct brkcc_type *brkcc_ty_complex(struct brkcc_type *base);
 struct brkcc_type *brkcc_ty_array(struct brkcc_type *base, int len);
 struct brkcc_type *brkcc_ty_vla(struct brkcc_type *base,
