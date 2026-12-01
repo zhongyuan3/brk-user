@@ -191,6 +191,8 @@ cc -std=gnu99 -ffreestanding /home/tests/cc/c99_flex_array.c -o /tmp/c99_flex_ar
 /tmp/c99_flex_array
 cc -std=gnu99 -ffreestanding /home/tests/cc/c99_ucn_ident.c -o /tmp/c99_ucn_ident
 /tmp/c99_ucn_ident
+cc -std=gnu99 -ffreestanding /home/tests/cc/c99_func_name.c -o /tmp/c99_func_name
+/tmp/c99_func_name
 cc -fpic -std=gnu99 -ffreestanding /home/tests/cc/gnu_pic.c -o /tmp/gnu_pic
 /tmp/gnu_pic
 cc -fpic -pie -std=gnu99 -ffreestanding /home/tests/cc/gnu_pic.c -o /tmp/gnu_pie

@@ -89,6 +89,8 @@ compiler with common GNU extensions and standard ELF support.
     access.
 34. Universal character names in identifiers, with UTF-8 symbol names
     carried through the internal assembler.
+35. C99 `__func__` and the GNU `__FUNCTION__`/`__PRETTY_FUNCTION__`
+    aliases.
 
 ## Remaining C99 work
 

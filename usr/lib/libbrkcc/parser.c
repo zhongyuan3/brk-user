@@ -1213,6 +1213,7 @@ static bool declspec_thread;
 static bool declspec_auto;
 static struct brkcc_type *auto_placeholder;
 static struct brkcc_type *current_fn_ret;
+static const char *current_fn_name;
 
 static struct brkcc_type *parse_declspec_inner(void)
 {
@@ -2236,8 +2237,10 @@ static void parse_function(struct declarator d, bool is_static)
 	else
 		fn->ret_ptr = NULL;
 	current_fn_ret = d.ty->base;
+	current_fn_name = d.name;
 	fn->body = parse_block();
 	current_fn_ret = NULL;
+	current_fn_name = NULL;
 	fn->frame_size = brkcc_align_to(brkcc_locals_size, 16);
 	brkcc_leave_scope();
 }
@@ -4129,9 +4132,27 @@ static struct brkcc_node *parse_primary(void)
 	}
 	if (is_kind(BRKCC_TK_IDENT)) {
 		char *name = brkcc_xstrdup(cur_token()->text);
-		struct brkcc_obj *v = brkcc_find_local(name);
+		struct brkcc_obj *v;
 		long cval;
 
+		if (current_fn_name &&
+		    (!strcmp(name, "__func__") ||
+		     !strcmp(name, "__FUNCTION__") ||
+		     !strcmp(name, "__PRETTY_FUNCTION__"))) {
+			struct brkcc_sym *s;
+			struct brkcc_node *n;
+			int len = (int)strlen(current_fn_name) + 1;
+
+			s = new_string_sym((const unsigned char *)current_fn_name,
+					   len, 1);
+			n = brkcc_new_node(BRKCC_ND_STR);
+			n->sym = s;
+			n->ty = brkcc_ty_array(brkcc_ty_char, len);
+			free(name);
+			tok_pos++;
+			return n;
+		}
+		v = brkcc_find_local(name);
 		if (!v)
 			v = brkcc_find_global(name);
 		if (v) {

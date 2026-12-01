@@ -197,6 +197,7 @@ Initializers:
   - `char[]` string initialization
   - Remaining parts not explicitly initialized are automatically zeroed
 - Designated initializers: `.field = ...`, `[index] = ...` (single level)
+- C99 `__func__`, plus `__FUNCTION__` and `__PRETTY_FUNCTION__`
 - Brace elision: e.g. `int a[2][2] = {1,2,3,4};`
 - Struct copy assignment: `a = b`
 
